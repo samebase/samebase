@@ -9,8 +9,13 @@
 # - Each job checks GitHub after it gets its turn, so it sees what the runs ahead of it did. An old
 #   commit fails instead of putting older code over newer code. A closed pull request gets no
 #   preview, and a reopened one keeps its preview.
-# - Only the steps that run Alchemy get the secrets, so install and the build step do not see them.
-#   A build inside the deploy, such as `source.command`, runs under Alchemy and does.
+# - Only the steps that run Alchemy get the secret, and only when they run. Install, the build step
+#   and the cleanup of the setup actions do not see it. A build inside the deploy, such as
+#   `source.command`, runs under Alchemy and does.
+#
+# The file names no provider and no state store. The caller gives the variables of the Alchemy steps
+# in the one secret `ALCHEMY_ENV`: the token of each provider of the stack, which includes its state
+# store. The stack's package installs `@samebase/alchemy-kit`, for the comment on the pull request.
 #
 # The lockfile at the repository root picks the install: pnpm-lock.yaml or package-lock.json. With
 # pnpm, package.json names the version in `packageManager`. Another package manager needs a copy of
@@ -52,17 +57,13 @@ on:
         type: string
         default: ""
     secrets:
-      CONVEX_ACCESS_TOKEN:
-        required: true
-      CLOUDFLARE_API_TOKEN:
-        required: false
-      CLOUDFLARE_ACCOUNT_ID:
+      ALCHEMY_ENV:
+        description: The variables of the Alchemy steps, one `NAME=value` on each line
         required: false
 
 env:
   STAGE:
     ${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.number) || 'prod' }}
-  CONVEX_TEAM_ID: ${{ vars.CONVEX_TEAM_ID }}
 
 jobs:
   changes:
@@ -149,21 +150,44 @@ jobs:
         env:
           BUILD: ${{ inputs.build }}
         run: bash -eo pipefail -c "$BUILD"
+      # The script that a step which runs Alchemy reads first. It turns ALCHEMY_ENV, one NAME=value
+      # on each line, into the variables of that step and no other. A value is not a secret of
+      # this job, so the script masks each one; `%` is the escape of a workflow command. A line of
+      # any other shape stops the step, and is never printed. The script holds no value.
+      - &alchemy-env
+        name: Write the script that reads ALCHEMY_ENV
+        run: |
+          cat > "$RUNNER_TEMP/alchemy-env.sh" <<'SCRIPT'
+          while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            if ! [[ "$line" =~ ^[A-Za-z_][A-Za-z0-9_]*=[^[:cntrl:]]*$ ]]; then
+              echo "::error::ALCHEMY_ENV: each line is NAME=value, with the whole value on that line."
+              exit 1
+            fi
+            value=${line#*=}
+            if [[ "$value" =~ [^[:space:]] ]]; then echo "::add-mask::${value//%/%25}"; fi
+            export "$line"
+          done <<< "$ALCHEMY_ENV"
+          unset ALCHEMY_ENV line value
+          SCRIPT
       - name: Deploy
         if: steps.current.outputs.deploy == 'true'
-        run: $TOOLS/alchemy deploy --stage "$STAGE" --yes --no-input $ADOPT $DRIFT
-        env: &deploy-env
+        run: |
+          . "$RUNNER_TEMP/alchemy-env.sh"
+          $TOOLS/alchemy deploy --stage "$STAGE" --yes --no-input $ADOPT $DRIFT
+        env:
           ADOPT: ${{ inputs.adopt && github.event_name != 'pull_request' && '--adopt' || '' }}
           DRIFT: ${{ inputs.detect-drift && '--detect-drift' || '' }}
-          CONVEX_ACCESS_TOKEN: ${{ secrets.CONVEX_ACCESS_TOKEN }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ALCHEMY_ENV: ${{ secrets.ALCHEMY_ENV }}
           GITHUB_TOKEN: ${{ github.token }}
+      # One comment with a diagram of the stacks of the pull request, read from the state store.
       - name: Update the stack comment
         if: github.event_name == 'pull_request' && steps.current.outputs.deploy == 'true'
-        run: $TOOLS/alchemy-convex stack-comment
+        run: |
+          . "$RUNNER_TEMP/alchemy-env.sh"
+          $TOOLS/alchemy-kit stack-comment
         env:
-          CONVEX_ACCESS_TOKEN: ${{ secrets.CONVEX_ACCESS_TOKEN }}
+          ALCHEMY_ENV: ${{ secrets.ALCHEMY_ENV }}
           GITHUB_TOKEN: ${{ github.token }}
 
   destroy-preview:
@@ -213,15 +237,15 @@ jobs:
               exit 1
               ;;
           esac
+      - *alchemy-env
       - name: Destroy the stage of the pull request
         if: steps.current.outputs.destroy == 'true'
         run: |
           [[ "$STAGE" =~ ^pr-[0-9]+$ ]] || exit 1
+          . "$RUNNER_TEMP/alchemy-env.sh"
           $TOOLS/alchemy destroy --stage "$STAGE" --yes --no-input
         env:
-          CONVEX_ACCESS_TOKEN: ${{ secrets.CONVEX_ACCESS_TOKEN }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ALCHEMY_ENV: ${{ secrets.ALCHEMY_ENV }}
           GITHUB_TOKEN: ${{ github.token }}
 
   skip-fork-preview:
