@@ -22,8 +22,9 @@ on Cloudflare. A stack with a Convex deployment can keep it in Convex.
    `samebase/samebase`, pinned to a commit. That file holds the order of a run: one run per stage, a
    destroy that waits for its deploy, and a check of GitHub after each run gets its turn. It names
    no provider. The caller gives the variables of the Alchemy steps in the one secret `ALCHEMY_ENV`,
-   one `NAME=value` on each line. A value is one line, and the log masks it. A repository with
-   several stacks, or with its own step after the deploy, keeps its own workflow and the same rules.
+   one `NAME=value` on each line. The workflow masks each value in the log, and stops at a line of
+   another shape. A repository with several stacks, or with its own step after the deploy, keeps its
+   own workflow and the same rules.
 
    ```yaml
    on:
