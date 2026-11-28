@@ -68,7 +68,10 @@ export const broker = convexBroker(
   components.identityBroker,
   brokerRuntime(
     settings,
-    [githubActions([{ repositoryId: "1", ownerId: "65" }]), clientIdMetadataDocuments()],
+    [
+      githubActions([{ repositoryId: "1", ownerId: "65" }]),
+      clientIdMetadataDocuments({ hosts: "any" }),
+    ],
     undefined,
     moderation({ key: Config.Redacted("MODERATION_KEY") }),
   ),

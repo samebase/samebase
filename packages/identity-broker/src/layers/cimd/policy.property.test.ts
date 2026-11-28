@@ -4,6 +4,8 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
 import { checkDocument } from "../../cimd/reader.ts";
+import { isDnsName } from "../dnsName.ts";
+import { patternKeys } from "./clients.ts";
 import { acceptDocument, hostMatches, hostRefusal, readClientId } from "./policy.ts";
 
 const RUNS = { numRuns: 400, seed: 2_0901 };
@@ -184,6 +186,18 @@ describe("hosts: README, The CIMD layer", () => {
     fc.assert(
       fc.property(fc.array(pattern, { maxLength: 3 }), dnsHost, (patterns, host) => {
         expect(hostMatches(patterns, host)).toBe(matchesByLabels(patterns, host));
+      }),
+      RUNS,
+    );
+  });
+
+  test("the point lookups of the sign-in page hosts find a pattern of two or more labels exactly when `hostMatches` matches it", () => {
+    const twoLabels = pattern.filter((p) => isDnsName(p.startsWith("*.") ? p.slice(2) : p));
+    const host = dnsHost.filter(isDnsName);
+    fc.assert(
+      fc.property(fc.array(twoLabels, { maxLength: 3 }), host, (patterns, host) => {
+        const keys = patternKeys(host);
+        expect(patterns.some((p) => keys.includes(p))).toBe(hostMatches(patterns, host));
       }),
       RUNS,
     );

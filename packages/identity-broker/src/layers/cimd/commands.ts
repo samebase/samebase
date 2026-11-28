@@ -45,6 +45,24 @@ const definitions = {
     readOnly: true,
     rule: clients.hostBlocks,
   }),
+  "cimd.skipSignInPage": define({
+    args: clients.PatternArgs,
+    result: clients.HostResult,
+    readOnly: false,
+    rule: clients.skipSignInPage,
+  }),
+  "cimd.showSignInPage": define({
+    args: clients.PatternArgs,
+    result: clients.HostResult,
+    readOnly: false,
+    rule: clients.showSignInPage,
+  }),
+  "cimd.skipSignInPageHosts": define({
+    args: Schema.Struct({}),
+    result: Api.SignInPageHostList,
+    readOnly: true,
+    rule: clients.skipSignInPageHosts,
+  }),
   "cimd.clients": define({
     args: Schema.Struct({}),
     result: Api.CimdClientList,

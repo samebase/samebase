@@ -233,6 +233,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
             connectors: Array<string>;
             fetches: { capacity: number; periodMs: number; rate: number };
             redirectUri: string;
+            skipSignInPage: Array<string>;
           };
           now: number;
         },
@@ -285,6 +286,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
             newClients: { capacity: number; periodMs: number; rate: number };
             redirectUri: string;
             redirectUris: Array<string>;
+            skipSignInPage: Array<string>;
           };
           now: number;
         },
@@ -301,6 +303,30 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         "internal",
         { args: { clientId: string; fetchStartedAt: number }; now: number },
         { removed: boolean },
+        Name
+      >;
+      showSignInPage: FunctionReference<
+        "mutation",
+        "internal",
+        { args: { pattern: string }; now: number },
+        { changed: boolean },
+        Name
+      >;
+      skipSignInPage: FunctionReference<
+        "mutation",
+        "internal",
+        { args: { pattern: string }; now: number },
+        { changed: boolean },
+        Name
+      >;
+      skipSignInPageHosts: FunctionReference<
+        "query",
+        "internal",
+        { args: {}; now: number },
+        {
+          hosts: Array<{ createdAt: number; pattern: string }>;
+          limitReached: boolean;
+        },
         Name
       >;
       unblockHost: FunctionReference<

@@ -18,11 +18,12 @@ import type {
   Registration,
 } from "../../core/router.ts";
 import { BrokerConfig, Fetch } from "../../core/services.ts";
-import { isDnsName } from "../clientRegistration.ts";
+import { isHostPattern, skipPatternRefusal } from "../dnsName.ts";
 import { command } from "./commands.ts";
 import {
   acceptDocument,
   acceptsRedirectUri,
+  covers,
   hostRefusal,
   policyRefusals,
   readClientId,
@@ -32,9 +33,14 @@ import {
 export type ClientIdMetadataDocumentOptions = {
   /**
    * The hosts whose clients may sign in, such as `["app.example.com", "*.previews.example.com"]`:
-   * `*.` matches one or more labels to the left. Without it, any host: the layer is public.
+   * `*.` matches one or more labels to the left. `"any"`: any host, and the layer is public.
    */
-  readonly hosts?: ReadonlyArray<string>;
+  readonly hosts: "any" | ReadonlyArray<string>;
+  /**
+   * The hosts whose clients skip the broker's sign-in page, beside the rows of the moderation
+   * list. Each pattern is inside `hosts` and covers no whole public suffix, such as `*.com`.
+   */
+  readonly skipSignInPage?: ReadonlyArray<string>;
   /** The connectors of the layer's clients. Default: every configured connector. */
   readonly connectors?: ReadonlyArray<string>;
   /** Fetches of documents for the whole broker. Default: 120 each minute. */
@@ -62,9 +68,23 @@ const perPeriod = (count: number, periodMs: number, name: string) => {
 };
 
 const checkPattern = (pattern: string) => {
-  if (!isDnsName(pattern.startsWith("*.") ? `x${pattern.slice(1)}` : pattern)) {
+  if (!isHostPattern(pattern)) {
     throw new Error(
       `clientIdMetadataDocuments: "${pattern}" is not a host in lower case or *.<host>`,
+    );
+  }
+  return pattern;
+};
+
+/** A pattern of `skipSignInPage`; `hosts` is undefined for any host. */
+const checkSkipPattern = (hosts: ReadonlyArray<string> | undefined) => (pattern: string) => {
+  const refusal = skipPatternRefusal(pattern);
+  if (refusal !== undefined) {
+    throw new Error(`clientIdMetadataDocuments: skipSignInPage "${pattern}" ${refusal}`);
+  }
+  if (hosts !== undefined && !covers(hosts, pattern)) {
+    throw new Error(
+      `clientIdMetadataDocuments: skipSignInPage "${pattern}" matches hosts that hosts does not`,
     );
   }
   return pattern;
@@ -73,6 +93,7 @@ const checkPattern = (pattern: string) => {
 /** The resolver of the layer, in the order of design section C.2. */
 const resolver = (settings: {
   readonly hosts: ReadonlyArray<string> | undefined;
+  readonly skipSignInPage: ReadonlyArray<string>;
   readonly connectors: ReadonlyArray<string> | undefined;
   readonly fetches: { rate: number; periodMs: number; capacity: number };
   readonly clientsPerHost: number;
@@ -121,6 +142,7 @@ const resolver = (settings: {
       clientId,
       redirectUri: request.redirectUri,
       connectors,
+      skipSignInPage: settings.skipSignInPage,
       fetches: settings.fetches,
     });
     switch (begun.next) {
@@ -174,6 +196,7 @@ const resolver = (settings: {
       freshUntil: fetched.freshUntil,
       redirectUris: accepted.redirectUris,
       connectors,
+      skipSignInPage: settings.skipSignInPage,
       clientsPerHost: settings.clientsPerHost,
       newClients: settings.newClients,
     });
@@ -206,27 +229,33 @@ const invalid = (code: RefusalCode | PolicyCode) =>
   ({ reason: "invalid", description: descriptions[code] }) as const;
 
 /**
- * The CIMD layer, beside another layer or alone. With `hosts`, only clients of those hosts;
- * without it, the clients of any host, so the layer is public and the broker needs its `service`.
+ * The CIMD layer, beside another layer or alone. With a list of `hosts`, only clients of those
+ * hosts; with `"any"`, the clients of any host, so the layer is public and the broker needs its
+ * `service`.
  */
 export function clientIdMetadataDocuments(
   options: ClientIdMetadataDocumentOptions & { readonly hosts: ReadonlyArray<string> },
 ): PrivateRegistration;
 export function clientIdMetadataDocuments(
-  options?: ClientIdMetadataDocumentOptions,
+  options: ClientIdMetadataDocumentOptions & { readonly hosts: "any" },
 ): PublicRegistration;
-export function clientIdMetadataDocuments(
-  options: ClientIdMetadataDocumentOptions = {},
-): Registration {
+export function clientIdMetadataDocuments(options: ClientIdMetadataDocumentOptions): Registration;
+// Optional here for a caller in plain JavaScript, which the error names.
+export function clientIdMetadataDocuments(options?: ClientIdMetadataDocumentOptions): Registration {
+  if (options?.hosts === undefined) {
+    throw new Error('clientIdMetadataDocuments: hosts is required, "any" or a list of patterns');
+  }
+  const hosts = options.hosts === "any" ? undefined : options.hosts.map(checkPattern);
   const resolveClient = resolver({
-    hosts: options.hosts?.map(checkPattern),
+    hosts,
+    skipSignInPage: (options.skipSignInPage ?? []).map(checkSkipPattern(hosts)),
     connectors: options.connectors,
     fetches: perPeriod(options.fetchesPerMinute ?? 120, MINUTE_MS, "fetchesPerMinute"),
     clientsPerHost: wholeNumber(options.clientsPerHost ?? 5, "clientsPerHost"),
     newClients: perPeriod(options.newClientsPerHour ?? 200, HOUR_MS, "newClientsPerHour"),
   });
   const moderation = { layer: "cimd" } as const;
-  return options.hosts === undefined
+  return hosts === undefined
     ? { routes: [], resolveClient, public: true, moderation }
     : { routes: [], resolveClient, moderation };
 }

@@ -56,6 +56,8 @@ const owners = {
   deleteClient: ["github"],
   hostBlocks: ["cimd"],
   changeHostBlock: ["cimd"],
+  signInPageHosts: ["cimd"],
+  changeSignInPageHost: ["cimd"],
 } satisfies Record<keyof typeof Moderation.endpoints, ReadonlyArray<ModerationPart["layer"]>>;
 
 /** A change of a grant or an exemption: `owner_changed` while the broker records another owner. */
@@ -142,6 +144,14 @@ const handlers = (parts: ReadonlyArray<ModerationPart>) => {
           payload.action === "block"
             ? cimdCommand("cimd.blockHost", { host: payload.host })
             : cimdCommand("cimd.unblockHost", { host: payload.host }),
+        ),
+      )
+      .handle("signInPageHosts", () => Effect.orDie(cimdCommand("cimd.skipSignInPageHosts", {})))
+      .handle("changeSignInPageHost", ({ payload }) =>
+        Effect.orDie(
+          payload.skip
+            ? cimdCommand("cimd.skipSignInPage", { pattern: payload.pattern })
+            : cimdCommand("cimd.showSignInPage", { pattern: payload.pattern }),
         ),
       ),
   );

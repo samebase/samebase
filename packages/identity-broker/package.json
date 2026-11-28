@@ -1,6 +1,6 @@
 {
   "name": "@samebase/identity-broker",
-  "version": "0.47.0",
+  "version": "0.48.0",
   "description": "An OpenID Provider that holds a team's upstream sign-in connections once and keeps no user accounts. It runs on any platform with your own storage, with ready hosts for Convex and Cloudflare.",
   "license": "Apache-2.0",
   "repository": {
@@ -107,7 +107,8 @@
   },
   "dependencies": {
     "jose": "6.2.13",
-    "oauth4webapi": "3.8.8"
+    "oauth4webapi": "3.8.8",
+    "tldts": "7.5.5"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.87",

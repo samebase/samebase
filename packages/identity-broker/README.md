@@ -41,7 +41,7 @@ decides who may have a client:
 - `Registration.clientIdMetadataDocuments(options)`: a client with no registration, whose id is the
   address of its Client ID Metadata Document (CIMD) ([The CIMD layer](#the-cimd-layer)). It mounts
   no route, so it goes beside either layer above:
-  `registration: [Registration.githubActions(...), Registration.clientIdMetadataDocuments()]`.
+  `registration: [Registration.githubActions(...), Registration.clientIdMetadataDocuments({ hosts: "any" })]`.
 
 All are exports of `@samebase/identity-broker/registration`
 (`import * as Registration from "@samebase/identity-broker/registration"`).
@@ -71,8 +71,9 @@ The broker reads the file at the first sign-in, and again at the first sign-in a
 the address has no query and no port, and its scheme and host are in lower case; `client_id` is the
 address, character for character; the file offers `none`; and each return address is https on the
 file's origin. The broker ignores other return addresses, such as a loopback address, and keeps at
-most 8. The user sees the broker's page with the app's host before the provider. A file that answers
-404 or is refused ends the app's sign-ins at the next read.
+most 8. The user sees the broker's page with the app's host before the provider, unless the broker's
+owner lets the host skip that page. A file that answers 404 or is refused ends the app's sign-ins at
+the next read.
 
 ## The CIMD layer
 
@@ -84,17 +85,64 @@ in with goes 24 hours after its last good read; after a sign-in it stays 14 days
 clients.
 
 ```ts
-Registration.clientIdMetadataDocuments(); // any host: the broker needs `service`
-Registration.clientIdMetadataDocuments({ hosts: ["app.example.com", "*.previews.example.com"] });
+Registration.clientIdMetadataDocuments({ hosts: "any" }); // any host: the broker needs `service`
+Registration.clientIdMetadataDocuments({
+  hosts: ["*.example.com"],
+  skipSignInPage: ["app.example.com", "*.previews.example.com"],
+});
 ```
 
-| Option              | Default                    | What it does                                                 |
-| ------------------- | -------------------------- | ------------------------------------------------------------ |
-| `hosts`             | any host                   | The hosts that may sign in. `*.` matches one or more labels. |
-| `connectors`        | every configured connector | The connectors of the layer's clients.                       |
-| `fetchesPerMinute`  | 120                        | Reads of files for the whole broker. More get 429.           |
-| `clientsPerHost`    | 5                          | Clients of one host at a time. More get 429.                 |
-| `newClientsPerHour` | 200                        | New clients for the whole broker. More get 429.              |
+| Option              | Default                    | What it does                                         |
+| ------------------- | -------------------------- | ---------------------------------------------------- |
+| `hosts`             | required                   | `"any"`, or the hosts that may sign in, as patterns. |
+| `skipSignInPage`    | none                       | The hosts that skip the sign-in page, as patterns.   |
+| `connectors`        | every configured connector | The connectors of the layer's clients.               |
+| `fetchesPerMinute`  | 120                        | Reads of files for the whole broker. More get 429.   |
+| `clientsPerHost`    | 5                          | Clients of one host at a time. More get 429.         |
+| `newClientsPerHour` | 200                        | New clients for the whole broker. More get 429.      |
+
+The two lists answer two questions:
+
+| Option           | Question                   | Rule for a pattern                                          |
+| ---------------- | -------------------------- | ----------------------------------------------------------- |
+| `hosts`          | Who may sign in            | Broad patterns are fine, such as `*.workers.dev` or `*.md`. |
+| `skipSignInPage` | Who skips the sign-in page | No wildcard over a public suffix, and inside `hosts`.       |
+
+A pattern is a host in lower case, or `*.` and a host: `*.example.com` matches each subdomain of
+`example.com`, such as `a.example.com` and `a.b.example.com`, and not `example.com`. A public suffix
+is a name of the [Public Suffix List](https://publicsuffix.org/) (both sections), where strangers
+own the hosts.
+
+| Pattern               | In `hosts` | For skip |
+| --------------------- | ---------- | -------- |
+| `example.com`         | yes        | yes      |
+| `*.example.com`       | yes        | yes      |
+| `*.example.co.uk`     | yes        | yes      |
+| `*.me.workers.dev`    | yes        | yes      |
+| `xn--mnchen-3ya.de`   | yes        | yes      |
+| `*.com`               | yes        | no       |
+| `*.co.uk`             | yes        | no       |
+| `*.md`                | yes        | no       |
+| `*.workers.dev`       | yes        | no       |
+| `*.github.io`         | yes        | no       |
+| `com`                 | no         | no       |
+| `*`, `*.`             | no         | no       |
+| `*example.com`        | no         | no       |
+| `a.*.com`             | no         | no       |
+| `*.*.example.com`     | no         | no       |
+| `Example.com`         | no         | no       |
+| `example.com.`        | no         | no       |
+| `https://example.com` | no         | no       |
+| `example.com:8443`    | no         | no       |
+| `1.2.3.4`             | no         | no       |
+| `localhost`           | no         | no       |
+| `*.localhost`         | no         | no       |
+| `münchen.de`          | no         | no       |
+
+A skip pattern is inside `hosts` when each host that it matches is matched by `hosts` too: with
+`hosts: ["*.md"]`, `*.example.md` is inside; with `hosts: ["example.com"]`, `*.example.com` is not.
+A missing `hosts`, or a pattern in either list that breaks a rule, stops the broker at start. The
+error of a pattern names the pattern.
 
 When no read is possible (`fetchesPerMinute` is spent), a card that holds the return address is used
 as it is. Each host also has the sign-in budget of every client, 120 each minute, shared by every
@@ -102,6 +150,19 @@ file of the host. To block a host at once, `POST /moderation/host-blocks` with
 `{ "action": "block", "host": "app.example.com" }` (`"unblock"` undoes it), on the moderation API
 ([Moderation](#moderation)). The block refuses each next step of its sign-ins; an access token that
 is already issued lives its 5 minutes.
+
+A host skips the sign-in page when it matches `skipSignInPage` or a pattern of the moderation list:
+`POST /moderation/sign-in-page-hosts` with `{ "pattern": "app.example.com", "skip": true }` (`false`
+removes it), with the rule of `skipSignInPage` (the list is not checked against `hosts`). When the
+sign-in has one connector (the layer has one, or the site sends `connector=`), it goes straight to
+it; with two and no choice, the page shows to choose. A change of the moderation list applies from
+the next sign-in, and a block still wins. For each pattern, accept that:
+
+- The person does not see the site's host on the broker before the provider.
+- It covers every file on its hosts that can serve JSON, also one in an upload folder.
+- A wildcard covers every subdomain, also one that someone else takes over later. Use only a domain
+  that one owner holds; the public suffix rule refuses only the names on the list.
+- A pattern does not expire. When a domain changes owner, remove its pattern.
 
 On Convex the broker must run in an HTTP action (as `convexBroker` mounts it), never in a
 `"use node"` action: only the default runtime refuses a fetch to a private address. Cloudflare
@@ -539,22 +600,24 @@ of `Registration.keys` are bound.
 Each endpoint belongs to a registration layer: while the broker does not mount that layer, it
 answers 404.
 
-| Request                                    | Layer        | Answer                                                               |
-| ------------------------------------------ | ------------ | -------------------------------------------------------------------- |
-| `GET /moderation/counts`                   | GitHub       | The registrations of the last day and of the last week               |
-| `GET`, `POST /moderation/blocks`           | GitHub       | The blocks and their history; block or unblock a repository or owner |
-| `GET`, `POST /moderation/sign-in-page`     | GitHub       | The exemptions from the sign-in page; set or remove one              |
-| `GET`, `POST /moderation/connector-grants` | GitHub       | The connector grants; grant or revoke one                            |
-| `GET /moderation/clients`                  | GitHub, CIMD | The newest clients (below)                                           |
-| `DELETE /moderation/clients/<client id>`   | GitHub       | Deletes one client                                                   |
-| `GET`, `POST /moderation/host-blocks`      | CIMD         | The newest blocks of hosts; block or unblock every client of a host  |
+| Request                                      | Layer        | Answer                                                                |
+| -------------------------------------------- | ------------ | --------------------------------------------------------------------- |
+| `GET /moderation/counts`                     | GitHub       | The registrations of the last day and of the last week                |
+| `GET`, `POST /moderation/blocks`             | GitHub       | The blocks and their history; block or unblock a repository or owner  |
+| `GET`, `POST /moderation/sign-in-page`       | GitHub       | The exemptions from the sign-in page; set or remove one               |
+| `GET`, `POST /moderation/connector-grants`   | GitHub       | The connector grants; grant or revoke one                             |
+| `GET /moderation/clients`                    | GitHub, CIMD | The newest clients (below)                                            |
+| `DELETE /moderation/clients/<client id>`     | GitHub       | Deletes one client                                                    |
+| `GET`, `POST /moderation/host-blocks`        | CIMD         | The newest blocks of hosts; block or unblock every client of a host   |
+| `GET`, `POST /moderation/sign-in-page-hosts` | CIMD         | The hosts that skip the sign-in page, newest first; add or remove one |
 
 `GET /moderation/clients` lists the GitHub layer's clients in `clients`, or with `?owner=` those of
 one GitHub owner. Without `?owner=`, while the broker mounts the CIMD layer, `cimd.clients` lists
 that layer's clients: each with its `clientId`, `host`, `createdAt` and `lastSignInAt`.
 
-A change applies at once: a block refuses the next step of each sign-in, and a grant or an exemption
-rewrites the clients it covers.
+A change applies at once: a block refuses the next step of each sign-in, a grant or an exemption
+rewrites the clients it covers, and a host that skips the sign-in page applies from the next sign-in
+of its hosts.
 
 `@samebase/identity-broker/moderation-api` declares the API with `HttpApi` of `effect/http-api` and
 imports no server code, so a browser or a Convex action can import it alone. The same declaration

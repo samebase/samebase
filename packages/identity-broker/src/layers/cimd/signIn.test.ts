@@ -1,7 +1,7 @@
 // The CIMD layer in a broker: openid-client as an independent public client whose client id is
 // the address of its document, through the whole sign-in, with the layer alone, beside the
-// integrations part, and beside the GitHub layer; and a stored card that gives no new sign-in once
-// the broker no longer accepts its host.
+// integrations part, and beside the GitHub layer; a stored card that gives no new sign-in once
+// the broker no longer accepts its host; and the hosts of `skipSignInPage`.
 import { createLocalJWKSet, jwtVerify } from "jose";
 import * as client from "openid-client";
 import { Schema } from "effect";
@@ -65,12 +65,15 @@ const Jwks = Schema.Struct({
 });
 
 describe.each([
-  ["the layer alone", () => brokerWith([clientIdMetadataDocuments()])],
+  ["the layer alone", () => brokerWith([clientIdMetadataDocuments({ hosts: "any" })])],
   [
     "the integrations part",
-    () => brokerWith([clientIdMetadataDocuments()], integrationsPart(PROVIDERS)),
+    () => brokerWith([clientIdMetadataDocuments({ hosts: "any" })], integrationsPart(PROVIDERS)),
   ],
-  ["the GitHub layer", () => brokerWith([githubActions([]), clientIdMetadataDocuments()])],
+  [
+    "the GitHub layer",
+    () => brokerWith([githubActions([]), clientIdMetadataDocuments({ hosts: "any" })]),
+  ],
 ])("with %s", (_name, make) => {
   test("openid-client signs in as a public client whose client id is the address of its file", async () => {
     const h = await make();
@@ -140,7 +143,7 @@ describe.each([
 
 describe("a stored card of the layer", () => {
   /** A fresh card of the app, written by the layer's own step. */
-  const storeCard = (h: Broker) =>
+  const storeCard = (h: Broker, skipSignInPage: ReadonlyArray<string> = []) =>
     h.memory.run("cimd.put", {
       clientId: CLIENT_ID,
       redirectUri: REDIRECT_URI,
@@ -148,6 +151,7 @@ describe("a stored card of the layer", () => {
       freshUntil: h.clock.now() + 3_600_000,
       redirectUris: [REDIRECT_URI],
       connectors: ["fake"],
+      skipSignInPage,
       clientsPerHost: 20,
       newClients: { rate: 30, periodMs: 3_600_000, capacity: 30 },
     });
@@ -171,7 +175,7 @@ describe("a stored card of the layer", () => {
   });
 
   test("a return address that no document of the id can give: refused with no read and no spent fetch", async () => {
-    const h = await brokerWith([clientIdMetadataDocuments()]);
+    const h = await brokerWith([clientIdMetadataDocuments({ hosts: "any" })]);
     expect(storeCard(h)).toBe("inserted");
     const page = await authorize(h, "https://other.example.com/auth/callback");
     expect([page.status, await page.text()]).toEqual([
@@ -191,6 +195,18 @@ describe("a stored card of the layer", () => {
     expect([page.status, await page.text()]).toEqual([400, expect.stringContaining("Unknown")]);
   });
 
+  test("follows `skipSignInPage` of the code now, not the one it was stored with", async () => {
+    const shown = await brokerWith([clientIdMetadataDocuments({ hosts: "any" })]);
+    expect(storeCard(shown, ["app.example.com"])).toBe("inserted");
+    expect((await authorize(shown)).status).toBe(200);
+
+    const skipped = await brokerWith([
+      clientIdMetadataDocuments({ hosts: "any", skipSignInPage: ["app.example.com"] }),
+    ]);
+    expect(storeCard(skipped)).toBe("inserted");
+    expect((await authorize(skipped)).status).toBe(302);
+  });
+
   test("gives no new sign-in once its host is removed from `hosts`", async () => {
     const h = await brokerWith([clientIdMetadataDocuments({ hosts: ["other.example.com"] })]);
     expect(storeCard(h)).toBe("inserted");
@@ -201,4 +217,73 @@ describe("a stored card of the layer", () => {
     ]);
     expect(h.fetch.requests).toEqual([]);
   });
+});
+
+test("with no rows of the moderation list, a site on a host of `skipSignInPage` goes straight to the one connector, and a site on another allowed host gets the page", async () => {
+  const fetch = stubFetch();
+  const { connector } = fakeUpstream(fetch);
+  const sites = ["app.example.com", "other.example.com"].map((host) => {
+    const clientId = `https://${host}/oauth-client.json`;
+    const redirectUri = `https://${host}/auth/callback`;
+    fetch.json(clientId, { ...DOCUMENT, client_id: clientId, redirect_uris: [redirectUri] });
+    return { clientId, redirectUri };
+  });
+  const h = await createBroker({
+    fetch,
+    config: { connectors: [connector] },
+    registration: [
+      clientIdMetadataDocuments({ hosts: ["*.example.com"], skipSignInPage: ["app.example.com"] }),
+    ],
+  });
+  const [skipped, shown] = await Promise.all(
+    sites.map(({ clientId, redirectUri }) =>
+      h.fetchBroker(
+        `${h.issuer}/authorize?${new URLSearchParams({
+          client_id: clientId,
+          redirect_uri: redirectUri,
+          response_type: "code",
+          scope: "openid",
+          code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+          code_challenge_method: "S256",
+        }).toString()}`,
+      ),
+    ),
+  );
+  expect(skipped?.status).toBe(302);
+  expect(new URL(skipped?.headers.get("location") ?? "").origin).toBe("https://upstream.test");
+  expect(shown?.status).toBe(200);
+  expect(await shown?.text()).toContain("other.example.com");
+});
+
+test("a host that skips the sign-in page, with two connectors: the chooser without the review text, or straight to the named connector", async () => {
+  const fetch = stubFetch();
+  const { connector } = fakeUpstream(fetch);
+  fetch.json(CLIENT_ID, DOCUMENT);
+  const h = await createBroker({
+    fetch,
+    config: { connectors: [connector, { ...connector, name: "other", label: "Other" }] },
+    registration: [
+      clientIdMetadataDocuments({ hosts: "any", skipSignInPage: ["app.example.com"] }),
+    ],
+  });
+  const authorize = (more: Record<string, string>) =>
+    h.fetchBroker(
+      `${h.issuer}/authorize?${new URLSearchParams({
+        client_id: CLIENT_ID,
+        redirect_uri: REDIRECT_URI,
+        response_type: "code",
+        scope: "openid",
+        code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+        code_challenge_method: "S256",
+        ...more,
+      }).toString()}`,
+    );
+  const chooser = await authorize({});
+  expect(chooser.status).toBe(200);
+  const html = await chooser.text();
+  expect(html).toContain("Continue with Other");
+  expect(html).not.toContain("has not reviewed this app");
+  const named = await authorize({ connector: "other" });
+  expect(named.status).toBe(302);
+  expect(new URL(named.headers.get("location") ?? "").origin).toBe("https://upstream.test");
 });

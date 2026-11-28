@@ -2,7 +2,8 @@
 // origin"), on what the reader of src/cimd/ gives: which client ids it accepts, and which part of a
 // checked document it takes. Each refusal has a fixed code.
 import { parseClientId, type CheckedDocument, type ClientId } from "../../cimd/reader.ts";
-import { isDnsName, readRedirectUri } from "../clientRegistration.ts";
+import { readRedirectUri } from "../clientRegistration.ts";
+import { isDnsName } from "../dnsName.ts";
 
 /** One sentence for each reason why the layer refuses a client that the reader accepts. */
 export const policyRefusals = {
@@ -69,6 +70,15 @@ export const hostMatches = (patterns: ReadonlyArray<string>, host: string) =>
   patterns.some((pattern) =>
     pattern.startsWith("*.") ? host.endsWith(pattern.slice(1)) : host === pattern,
   );
+
+/**
+ * Whether each host that `pattern` matches is matched by `patterns` too. A host is inside when
+ * `patterns` matches it; `*.X` is inside when `patterns` has `*.X` or `*.` and a parent of `X`.
+ */
+export const covers = (patterns: ReadonlyArray<string>, pattern: string) =>
+  pattern.startsWith("*.")
+    ? patterns.some((outer) => outer.startsWith("*.") && pattern.endsWith(outer.slice(1)))
+    : hostMatches(patterns, pattern);
 
 /** Undefined when the host of `id` may use the layer, else the code that refuses it. */
 export const hostRefusal = (

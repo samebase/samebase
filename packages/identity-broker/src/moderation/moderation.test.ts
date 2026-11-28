@@ -293,7 +293,7 @@ describe("each endpoint belongs to a layer", () => {
     return await createBroker({
       fetch,
       config: { connectors: [connector] },
-      registration: clientIdMetadataDocuments(),
+      registration: clientIdMetadataDocuments({ hosts: "any" }),
       moderation: moderation({ key: Config.succeed(Redacted.make(KEY)) }),
     });
   };
@@ -349,6 +349,48 @@ describe("each endpoint belongs to a layer", () => {
       limitReached: false,
     });
     expect(await authorizeCimd(h)).toBe(400);
+  });
+
+  test("a pattern of hosts skips the sign-in page from the next sign-in of a host it matches, until it is removed", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const h = await cimdBroker();
+    const { moderation: api } = await clientOf(h);
+    expect(await authorizeCimd(h)).toBe(200);
+
+    const skip = { pattern: "*.example.com", skip: true };
+    expect(await run(api.changeSignInPageHost({ payload: skip }))).toEqual({ changed: true });
+    expect(await run(api.changeSignInPageHost({ payload: skip }))).toEqual({ changed: false });
+    expect(await run(api.signInPageHosts())).toEqual({
+      hosts: [{ pattern: "*.example.com", createdAt: h.clock.now() }],
+      limitReached: false,
+    });
+    // One connector and no page: straight to it.
+    expect(await authorizeCimd(h)).toBe(302);
+
+    const show = { ...skip, skip: false };
+    expect(await run(api.changeSignInPageHost({ payload: show }))).toEqual({ changed: true });
+    expect(await authorizeCimd(h)).toBe(200);
+
+    // A wildcard over a public suffix: strangers own its hosts.
+    const headers = { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" };
+    const body = JSON.stringify({ pattern: "*.co.uk", skip: true });
+    const refused = await h.fetchBroker(`${h.issuer}/moderation/sign-in-page-hosts`, {
+      method: "POST",
+      headers,
+      body,
+    });
+    expect(refused.status).toBe(400);
+  });
+
+  test("a removal takes a stored pattern that the list refuses now, such as one on a public suffix", async () => {
+    const h = await cimdBroker();
+    const { moderation: api } = await clientOf(h);
+    await h.memory.seed((tx) =>
+      Effect.asVoid(tx.insert("skipSignInPageHosts", { pattern: "*.co.uk", at: h.clock.now() })),
+    );
+    const show = { pattern: "*.co.uk", skip: false };
+    expect(await run(api.changeSignInPageHost({ payload: show }))).toEqual({ changed: true });
+    expect(await run(api.signInPageHosts())).toEqual({ hosts: [], limitReached: false });
   });
 
   test("an endpoint of a layer that the broker does not mount answers 404 before decoding", async () => {

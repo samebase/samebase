@@ -11,6 +11,7 @@ import {
 } from "../core/protocol.ts";
 import { invalidToken, json, noToken } from "../core/responses.ts";
 import { randomToken, sha256HexEffect } from "../core/subject.ts";
+import { isDnsName } from "./dnsName.ts";
 
 /** The return addresses of one client: a handler per flow of the app, with room to spare. */
 const MAX_REDIRECT_URIS = 8;
@@ -96,14 +97,6 @@ export const insufficientScope = (description: string, more: { reason?: string }
   json({ error: "insufficient_scope", error_description: description, ...more }, 403, {
     "WWW-Authenticate": 'Bearer error="insufficient_scope"',
   });
-
-/**
- * A host as the URL parser writes it that is a DNS name: not an IP address and not a localhost
- * name. The parser lowercases a host and writes an IPv4 address in dotted decimal, so a DNS name
- * is the one form whose last label starts with a letter.
- */
-export const isDnsName = (hostname: string) =>
-  /^(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]*$/.test(hostname) && !hostname.endsWith(".localhost");
 
 /**
  * The return address, if `parseRedirectUri` takes it, with no fragment and no user info, and either

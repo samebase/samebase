@@ -9,6 +9,7 @@
 //   cards of a host     at most clientsPerHost at a time
 //   sign-in budget      the row of a host's key, shared by its cards
 //   sign-ins            pending, at the provider, or finished
+//   sign-in page hosts  the patterns whose hosts skip the sign-in page
 // Events (store commands):
 //   a read starts       cimd.begin: "stopped", "fresh" (a sign-in starts at once), "fetch" (a read),
 //                       "rate_limited"
@@ -16,6 +17,7 @@
 //   a read ends, gone   cimd.remove: the file answers 404, or the reader or the policy refuses it
 //   a read ends, short  nothing: no answer, 429 or 5xx, and the card stays
 //   block, unblock      cimd.blockHost, cimd.unblockHost
+//   skip, show          cimd.skipSignInPage, cimd.showSignInPage
 //   time passes         the step clock moves on
 //   the cleanup runs    lifecycle.cleanup
 //   a person continues  authRequests.startUpstream
@@ -24,6 +26,7 @@ import fc from "fast-check";
 import { describe, expect, test } from "vite-plus/test";
 import { makeMemoryStore } from "../../hosts/memory.ts";
 import { rowsOf } from "../../rules/testing.ts";
+import { hostMatches } from "./policy.ts";
 
 const T0 = 1_700_000_000_000;
 const MINUTE = 60_000;
@@ -43,6 +46,8 @@ const CLIENTS = [
   { id: "https://b.example.com/c.json", host: "b.example.com" },
 ] as const;
 const HOSTS = ["a.example.com", "a.example.co", "b.example.com"] as const;
+/** `*.example.com` matches two of the hosts, and not `a.example.co`. */
+const PATTERNS = ["a.example.com", "*.example.com", "a.example.co"] as const;
 const PATHS = ["/cb1", "/cb2"] as const;
 /** The return addresses of each document a read can find, as paths on the client's origin. */
 const DOCUMENTS = [["/cb1"], ["/cb2"], ["/cb1", "/cb2"]] as const;
@@ -61,6 +66,8 @@ type Event =
   | { kind: "readShort"; read: number }
   | { kind: "block"; host: number }
   | { kind: "unblock"; host: number }
+  | { kind: "skip"; pattern: number }
+  | { kind: "show"; pattern: number }
   | { kind: "tick"; ms: number }
   | { kind: "cleanup" }
   | { kind: "continue"; signIn: number }
@@ -110,6 +117,20 @@ const event: fc.Arbitrary<Event> = fc.oneof(
     }),
   },
   {
+    weight: 1,
+    arbitrary: fc.record({
+      kind: fc.constant("skip" as const),
+      pattern: fc.nat({ max: PATTERNS.length - 1 }),
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      kind: fc.constant("show" as const),
+      pattern: fc.nat({ max: PATTERNS.length - 1 }),
+    }),
+  },
+  {
     weight: 4,
     arbitrary: fc.record({ kind: fc.constant("tick" as const), ms: fc.constantFrom(...TICKS) }),
   },
@@ -126,7 +147,8 @@ const event: fc.Arbitrary<Event> = fc.oneof(
 
 /** A good read that the store took (inserted, replaced, or older), as the model knows it. */
 type StoredRead = { start: number; redirectUris: ReadonlyArray<string>; freshUntil: number };
-type Read = { client: number; start: number; redirectUri: string };
+/** `skips`: each answer of "the host skips the page" from the read's begin to now. */
+type Read = { client: number; start: number; redirectUri: string; skips: Set<boolean> };
 type SignIn = {
   requestId: string;
   client: number;
@@ -176,6 +198,7 @@ function play(events: ReadonlyArray<Event>, strict = false) {
   const t = makeMemoryStore({ now: T0 });
   let now = T0;
   const blocked = new Set<string>();
+  const patterns = new Set<string>();
   const reads: Read[] = [];
   const signIns: SignIn[] = [];
   const fetchStarts: number[] = [];
@@ -185,6 +208,10 @@ function play(events: ReadonlyArray<Event>, strict = false) {
     `${new URL(CLIENTS[client]?.id ?? "").origin}${path}`;
   const hostOf = (client: number) => CLIENTS[client]?.host ?? "";
   const model = (client: number) => clients[client] ?? emptyModel();
+  /** The rule of `hosts`: the design takes it for the patterns of the sign-in page. */
+  const skips = (client: number) => hostMatches([...patterns], hostOf(client));
+  const cardRow = (client: number) =>
+    rowsOf(t, "clients", "by_client_id").find((row) => row.clientId === CLIENTS[client]?.id);
 
   /** No read of `client` that started after the read of its card found the file gone. */
   const laterGoodRead = (client: number) => {
@@ -206,7 +233,11 @@ function play(events: ReadonlyArray<Event>, strict = false) {
   /** No read could start in the last minute: the fetch bucket is empty only then. */
   const fetchesSpent = () => now - (fetchStarts.at(-1) ?? -Infinity) < FETCHES.periodMs;
 
-  const startSignIn = (client: number, redirectUri: string) => {
+  /**
+   * `skipped`: each answer of "the host skips the page" from the sign-in's begin to now. A sign-in
+   * with no page had a matching pattern at some moment of it, and one with the page had none.
+   */
+  const startSignIn = (client: number, redirectUri: string, skipped: ReadonlySet<boolean>) => {
     const requestId = `r${signIns.length}`;
     const created = t.run("authRequests.create", {
       requestId,
@@ -225,6 +256,7 @@ function play(events: ReadonlyArray<Event>, strict = false) {
       expect(created.ok).toBe(false);
     }
     if (created.ok) {
+      expect(skipped.has(!created.confirm)).toBe(true);
       signIns.push({ requestId, client, redirectUri, step: "pending" });
     }
   };
@@ -244,6 +276,7 @@ function play(events: ReadonlyArray<Event>, strict = false) {
           clientId: CLIENTS[e.client]?.id ?? "",
           redirectUri,
           connectors: ["g"],
+          skipSignInPage: [],
           fetches: FETCHES,
         });
         if (blocked.has(hostOf(e.client))) {
@@ -251,6 +284,10 @@ function play(events: ReadonlyArray<Event>, strict = false) {
           return;
         }
         expect(begun.next).not.toBe("stopped");
+        // A stored card gets its `confirm` from the patterns of now, on each answer.
+        if (card !== undefined) {
+          expect(cardRow(e.client)?.confirm).toBe(!skips(e.client));
+        }
         // README: a card that holds the address is used while its file is fresh, and when no read
         // can start (the fetch budget is empty); else the file is read. With no such card and no
         // read possible, the answer is 429.
@@ -270,7 +307,12 @@ function play(events: ReadonlyArray<Event>, strict = false) {
           expect(fetchesSpent()).toBe(true);
         }
         if (begun.next === "fetch") {
-          reads.push({ client: e.client, start: begun.fetchStartedAt, redirectUri });
+          reads.push({
+            client: e.client,
+            start: begun.fetchStartedAt,
+            redirectUri,
+            skips: new Set([skips(e.client)]),
+          });
           fetchStarts.push(now);
         }
         if (begun.next === "fresh") {
@@ -282,7 +324,7 @@ function play(events: ReadonlyArray<Event>, strict = false) {
           if (card !== undefined && gone.some((start) => start > card.start)) {
             expect(now < card.freshUntil || fetchesSpent()).toBe(true);
           }
-          startSignIn(e.client, redirectUri);
+          startSignIn(e.client, redirectUri, new Set([skips(e.client)]));
         }
         return;
       }
@@ -305,6 +347,7 @@ function play(events: ReadonlyArray<Event>, strict = false) {
           freshUntil: now + e.freshMs,
           redirectUris,
           connectors: ["g"],
+          skipSignInPage: [],
           clientsPerHost: CLIENTS_PER_HOST,
           newClients: NEW_CLIENTS,
         });
@@ -326,7 +369,7 @@ function play(events: ReadonlyArray<Event>, strict = false) {
           }
           // The resolver refuses; a sign-in that tried anyway with an address off the card would not start.
           if (!onCard(read.client, read.redirectUri)) {
-            startSignIn(read.client, read.redirectUri);
+            startSignIn(read.client, read.redirectUri, read.skips);
           }
           return;
         }
@@ -361,7 +404,11 @@ function play(events: ReadonlyArray<Event>, strict = false) {
           client.card = stored;
           client.lastGoodAt = now;
         }
-        startSignIn(read.client, read.redirectUri);
+        // A written card gets its `confirm` from the patterns of now; `older` keeps the card.
+        if (put !== "older") {
+          expect(cardRow(read.client)?.confirm).toBe(!skips(read.client));
+        }
+        startSignIn(read.client, read.redirectUri, read.skips);
         return;
       }
       case "readGone": {
@@ -398,6 +445,24 @@ function play(events: ReadonlyArray<Event>, strict = false) {
         t.run("cimd.unblockHost", { host: HOSTS[e.host] ?? "" });
         blocked.delete(HOSTS[e.host] ?? "");
         return;
+      case "skip":
+      case "show": {
+        const pattern = PATTERNS[e.pattern] ?? "";
+        const changed = e.kind === "skip" ? !patterns.has(pattern) : patterns.has(pattern);
+        const command = e.kind === "skip" ? "cimd.skipSignInPage" : "cimd.showSignInPage";
+        // Idempotent: one row for each pattern at most.
+        expect(t.run(command, { pattern })).toEqual({ changed });
+        if (e.kind === "skip") {
+          patterns.add(pattern);
+        } else {
+          patterns.delete(pattern);
+        }
+        expect(rowsOf(t, "skipSignInPageHosts", "by_pattern")).toHaveLength(patterns.size);
+        for (const read of reads) {
+          read.skips.add(skips(read.client));
+        }
+        return;
+      }
       case "tick":
         now += e.ms;
         t.setNow(now);
@@ -505,7 +570,6 @@ function play(events: ReadonlyArray<Event>, strict = false) {
       expect(row.tokenEndpointAuthMethod).toBe("none");
       expect(row.secretHash).toBeNull();
       expect(row.connections).toEqual([]);
-      expect(row.confirm).toBe(true);
       for (const uri of row.redirectUris) {
         expect(new URL(uri).protocol).toBe("https:");
         expect(new URL(uri).origin).toBe(new URL(row.clientId).origin);
@@ -533,7 +597,7 @@ function play(events: ReadonlyArray<Event>, strict = false) {
 const stories = fc.array(event, { minLength: 1, maxLength: 40, size: "max" });
 
 describe("the stored state of the CIMD layer", () => {
-  test("blocks, card shape, the later read wins, freshness, a held card when no read can start, the two budgets as token buckets, the cards of a host, the host's budget after a removal, and the card's lifetime hold after every event", () => {
+  test("blocks, the sign-in page of each sign-in from the patterns between its begin and its start, card shape, the later read wins, freshness, a held card when no read can start, the two budgets as token buckets, the cards of a host, the host's budget after a removal, and the card's lifetime hold after every event", () => {
     fc.assert(
       fc.property(stories, (events) => {
         play(events);
