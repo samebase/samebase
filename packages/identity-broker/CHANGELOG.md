@@ -2,16 +2,25 @@
 
 ## 0.48.0
 
-- New in the CIMD layer: hosts that skip the sign-in page. `POST /moderation/sign-in-page-hosts`
-  with `{ pattern, skip }` adds (`skip: true`) or removes a pattern, a host of two or more labels or
-  `*.` and such a host (typed client: `moderation.changeSignInPageHost`). `GET` lists the patterns,
-  newest first (`moderation.signInPageHosts`). A sign-in of a matching host with one connector goes
-  straight to it, from the next sign-in on; a blocked host stays blocked. See
+- Changed: `hosts` of `Registration.clientIdMetadataDocuments` is required. `hosts: "any"` gives the
+  public layer, which `clientIdMetadataDocuments()` gave before; a list of patterns gives the
+  private layer, as before. A call without `hosts` is a type error, and throws at start.
+- New in the CIMD layer: hosts that skip the sign-in page. A sign-in of a matching host with one
+  connector goes straight to it; a blocked host stays blocked. Two places list them:
+  - the option `skipSignInPage`, a list of patterns in code, with `hosts: "any"` or a list. Each
+    pattern must be inside `hosts`: each host that it matches is matched by `hosts` too.
+  - `POST /moderation/sign-in-page-hosts` with `{ pattern, skip }`, which adds (`skip: true`) or
+    removes a pattern (typed client: `moderation.changeSignInPageHost`). `GET` lists the patterns,
+    newest first (`moderation.signInPageHosts`). A change applies from the next sign-in.
+- New rule for both skip lists: a wildcard over a public suffix of the Public Suffix List (both
+  sections), such as `*.com`, `*.co.uk` or `*.workers.dev`, is refused; `*.example.com` and
+  `*.me.workers.dev` are fine. The rule does not apply to `hosts`. A bad pattern of `skipSignInPage`
+  throws at start with an error that names it. New dependency: `tldts`. See
   [The CIMD layer](./README.md#the-cimd-layer).
 - For a store of your own: the table `signInPageHosts` (`pattern`, `at`, index `by_pattern`) and the
   commands `cimd.skipSignInPage`, `cimd.showSignInPage` and `cimd.signInPageHosts` join the catalog.
-  `cimd.begin` and `cimd.put` now write a card's `confirm`. A SQL store of 0.47.0 gets the table at
-  its start and keeps its rows.
+  `cimd.begin` and `cimd.put` take the layer's `skipSignInPage` and now write a card's `confirm`. A
+  SQL store of 0.47.0 gets the table at its start and keeps its rows.
 
 ## 0.47.0
 

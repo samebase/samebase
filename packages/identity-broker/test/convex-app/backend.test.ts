@@ -256,7 +256,7 @@ const memoryBroker = async (): Promise<TestBroker> => {
   const h = await createBroker({
     fetch: upstream,
     config: { issuer: siteUrl, connectors: [idp.connector] },
-    registration: [githubActions(ALLOW_LIST), clientIdMetadataDocuments()],
+    registration: [githubActions(ALLOW_LIST), clientIdMetadataDocuments({ hosts: "any" })],
   });
   h.clock.set(Date.now());
   return {
@@ -630,6 +630,7 @@ test("the cleanup runs batches until none is left", async () => {
         freshUntil: at,
         redirectUris: [`https://${host}/cb`],
         connectors: ["idp"],
+        skipSignInPage: [],
         clientsPerHost: 1,
         newClients: { rate: 1, periodMs: 1, capacity: 1 },
       },

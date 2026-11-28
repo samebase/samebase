@@ -276,6 +276,7 @@ function play(events: ReadonlyArray<Event>, strict = false) {
           clientId: CLIENTS[e.client]?.id ?? "",
           redirectUri,
           connectors: ["g"],
+          skipSignInPage: [],
           fetches: FETCHES,
         });
         if (blocked.has(hostOf(e.client))) {
@@ -346,6 +347,7 @@ function play(events: ReadonlyArray<Event>, strict = false) {
           freshUntil: now + e.freshMs,
           redirectUris,
           connectors: ["g"],
+          skipSignInPage: [],
           clientsPerHost: CLIENTS_PER_HOST,
           newClients: NEW_CLIENTS,
         });

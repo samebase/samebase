@@ -233,6 +233,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
             connectors: Array<string>;
             fetches: { capacity: number; periodMs: number; rate: number };
             redirectUri: string;
+            skipSignInPage: Array<string>;
           };
           now: number;
         },
@@ -285,6 +286,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
             newClients: { capacity: number; periodMs: number; rate: number };
             redirectUri: string;
             redirectUris: Array<string>;
+            skipSignInPage: Array<string>;
           };
           now: number;
         },

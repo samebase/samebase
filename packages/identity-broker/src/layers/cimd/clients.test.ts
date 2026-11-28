@@ -18,7 +18,13 @@ const HOST_BUDGET = hostKey("app.example.com");
 
 /** The fetch that `begin` started, or its refusal. */
 const begin = (t: TestHost, redirectUri = OLD_URI, fetches = LIMITS) =>
-  t.run("cimd.begin", { clientId: ID, redirectUri, connectors: ["g"], fetches });
+  t.run("cimd.begin", {
+    clientId: ID,
+    redirectUri,
+    connectors: ["g"],
+    skipSignInPage: [],
+    fetches,
+  });
 
 const startedAt = (t: TestHost, redirectUri = OLD_URI) => {
   const begun = begin(t, redirectUri);
@@ -41,6 +47,7 @@ const put = (
     freshUntil: fetchStartedAt + 3_600_000,
     redirectUris,
     connectors: ["g"],
+    skipSignInPage: [],
     clientsPerHost: 20,
     newClients: { rate: 30, periodMs: 3_600_000, capacity: 30 },
     ...more,

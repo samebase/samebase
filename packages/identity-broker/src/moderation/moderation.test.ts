@@ -293,7 +293,7 @@ describe("each endpoint belongs to a layer", () => {
     return await createBroker({
       fetch,
       config: { connectors: [connector] },
-      registration: clientIdMetadataDocuments(),
+      registration: clientIdMetadataDocuments({ hosts: "any" }),
       moderation: moderation({ key: Config.succeed(Redacted.make(KEY)) }),
     });
   };
@@ -371,9 +371,9 @@ describe("each endpoint belongs to a layer", () => {
     expect(await run(api.changeSignInPageHost({ payload: show }))).toEqual({ changed: true });
     expect(await authorizeCimd(h)).toBe(200);
 
-    // The host after `*.` needs two labels.
+    // A wildcard over a public suffix: strangers own its hosts.
     const headers = { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" };
-    const body = JSON.stringify({ pattern: "*.com", skip: true });
+    const body = JSON.stringify({ pattern: "*.co.uk", skip: true });
     const refused = await h.fetchBroker(`${h.issuer}/moderation/sign-in-page-hosts`, {
       method: "POST",
       headers,

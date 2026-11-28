@@ -7,7 +7,7 @@ import { spendBudget } from "../../rules/authRequests.ts";
 import type { Step } from "../../rules/commands.ts";
 import { UrlClientId } from "../../rules/tables.ts";
 import { first, unique } from "../../store/Tx.ts";
-import { readClientId } from "./policy.ts";
+import { hostMatches, readClientId } from "./policy.ts";
 import { CimdTx } from "./tables.ts";
 
 const Str = Schema.String;
@@ -35,6 +35,8 @@ export const BeginArgs = Schema.Struct({
   redirectUri: Str,
   /** The layer's connectors of now: a card with others is read again. */
   connectors: Strs,
+  /** The layer's `skipSignInPage`, beside the rows of `signInPageHosts`. */
+  skipSignInPage: Strs,
   fetches: Limits,
 });
 export const BeginResult = Schema.Union([
@@ -50,6 +52,7 @@ export const PutArgs = Schema.Struct({
   freshUntil: Schema.Finite,
   redirectUris: Strs,
   connectors: Strs,
+  skipSignInPage: Strs,
   /** The most cards of one host at a time. */
   clientsPerHost: Schema.Finite,
   newClients: Limits,
@@ -108,8 +111,17 @@ export const patternKeys = (host: string) => {
   return [host, ...labels.slice(1, -1).map((_, at) => `*.${labels.slice(at + 1).join(".")}`)];
 };
 
-/** Whether a row of `signInPageHosts` matches `host`: one point lookup for each key. */
-const skipsPage = Effect.fnUntraced(function* (host: string) {
+/**
+ * Whether a pattern of the layer's `skipSignInPage` or a row of `signInPageHosts` matches `host`:
+ * one point lookup for each key of the rows.
+ */
+const skipsPage = Effect.fnUntraced(function* (
+  host: string,
+  skipSignInPage: ReadonlyArray<string>,
+) {
+  if (hostMatches(skipSignInPage, host)) {
+    return true;
+  }
   const tx = yield* CimdTx;
   for (const pattern of patternKeys(host)) {
     if ((yield* first(tx, "signInPageHosts", "by_pattern", [pattern])) !== undefined) {
@@ -123,8 +135,8 @@ const skipsPage = Effect.fnUntraced(function* (host: string) {
  * The step before a fetch: a blocked host stops here; a card that holds the request's return
  * address and the layer's connectors of now is used as it is when it is fresh, or when the
  * broker-wide fetch budget is empty; else the fetch takes a token of that budget, and its start is
- * the step clock. A stored card gets its `confirm` from the rows of `signInPageHosts` of now, so a
- * change of that list applies from the next sign-in on.
+ * the step clock. A stored card gets its `confirm` from `skipsPage` of now, so a change of either
+ * list applies from the next sign-in on.
  */
 export const begin = Effect.fnUntraced(function* (args: typeof BeginArgs.Type, step: Step) {
   const host = yield* hostOf(args.clientId);
@@ -133,7 +145,7 @@ export const begin = Effect.fnUntraced(function* (args: typeof BeginArgs.Type, s
   }
   const card = yield* cardOf(args.clientId);
   if (card !== undefined) {
-    const confirm = !(yield* skipsPage(host));
+    const confirm = !(yield* skipsPage(host, args.skipSignInPage));
     if (card.doc.confirm !== confirm) {
       yield* (yield* CimdTx).replace("clients", card.id, { ...card.doc, confirm });
     }
@@ -172,7 +184,7 @@ const hostCards = Effect.fnUntraced(function* (host: string, limit: number) {
  * changes nothing. A document that does not list the sign-in's
  * address still replaces a card, but makes none, and the answer is `not_listed`. The block and the
  * id are checked again here, so no other path writes a public card of a blocked host or of another
- * kind of id. A written card gets its `confirm` from the rows of `signInPageHosts` of now.
+ * kind of id. A written card gets its `confirm` from `skipsPage` of now.
  */
 export const put = Effect.fnUntraced(function* (args: typeof PutArgs.Type, step: Step) {
   const tx = yield* CimdTx;
@@ -201,7 +213,7 @@ export const put = Effect.fnUntraced(function* (args: typeof PutArgs.Type, step:
       connectors: args.connectors,
       connections: [],
       gates: [hostKey(host)],
-      confirm: !(yield* skipsPage(host)),
+      confirm: !(yield* skipsPage(host, args.skipSignInPage)),
       budget: hostKey(host),
       ref: `cimd:${args.clientId}`,
       removeAt: step.now + UNUSED_MS,
@@ -217,7 +229,7 @@ export const put = Effect.fnUntraced(function* (args: typeof PutArgs.Type, step:
     ...card.doc,
     redirectUris: args.redirectUris,
     connectors: args.connectors,
-    confirm: !(yield* skipsPage(host)),
+    confirm: !(yield* skipsPage(host, args.skipSignInPage)),
     // The lease of a sign-in (`used` of src/rules/clients.ts) can be the later one.
     removeAt: Math.max(card.doc.removeAt ?? 0, step.now + UNUSED_MS),
     cimd,

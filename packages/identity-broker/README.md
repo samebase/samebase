@@ -41,7 +41,7 @@ decides who may have a client:
 - `Registration.clientIdMetadataDocuments(options)`: a client with no registration, whose id is the
   address of its Client ID Metadata Document (CIMD) ([The CIMD layer](#the-cimd-layer)). It mounts
   no route, so it goes beside either layer above:
-  `registration: [Registration.githubActions(...), Registration.clientIdMetadataDocuments()]`.
+  `registration: [Registration.githubActions(...), Registration.clientIdMetadataDocuments({ hosts: "any" })]`.
 
 All are exports of `@samebase/identity-broker/registration`
 (`import * as Registration from "@samebase/identity-broker/registration"`).
@@ -84,17 +84,64 @@ in with goes 24 hours after its last good read; after a sign-in it stays 14 days
 clients.
 
 ```ts
-Registration.clientIdMetadataDocuments(); // any host: the broker needs `service`
-Registration.clientIdMetadataDocuments({ hosts: ["app.example.com", "*.previews.example.com"] });
+Registration.clientIdMetadataDocuments({ hosts: "any" }); // any host: the broker needs `service`
+Registration.clientIdMetadataDocuments({
+  hosts: ["*.example.com"],
+  skipSignInPage: ["app.example.com", "*.previews.example.com"],
+});
 ```
 
-| Option              | Default                    | What it does                                                 |
-| ------------------- | -------------------------- | ------------------------------------------------------------ |
-| `hosts`             | any host                   | The hosts that may sign in. `*.` matches one or more labels. |
-| `connectors`        | every configured connector | The connectors of the layer's clients.                       |
-| `fetchesPerMinute`  | 120                        | Reads of files for the whole broker. More get 429.           |
-| `clientsPerHost`    | 5                          | Clients of one host at a time. More get 429.                 |
-| `newClientsPerHour` | 200                        | New clients for the whole broker. More get 429.              |
+| Option              | Default                    | What it does                                         |
+| ------------------- | -------------------------- | ---------------------------------------------------- |
+| `hosts`             | required                   | `"any"`, or the hosts that may sign in, as patterns. |
+| `skipSignInPage`    | none                       | The hosts that skip the sign-in page, as patterns.   |
+| `connectors`        | every configured connector | The connectors of the layer's clients.               |
+| `fetchesPerMinute`  | 120                        | Reads of files for the whole broker. More get 429.   |
+| `clientsPerHost`    | 5                          | Clients of one host at a time. More get 429.         |
+| `newClientsPerHour` | 200                        | New clients for the whole broker. More get 429.      |
+
+The two lists answer two questions:
+
+| Option           | Question                   | Rule for a pattern                                          |
+| ---------------- | -------------------------- | ----------------------------------------------------------- |
+| `hosts`          | Who may sign in            | Broad patterns are fine, such as `*.workers.dev` or `*.md`. |
+| `skipSignInPage` | Who skips the sign-in page | No wildcard over a public suffix, and inside `hosts`.       |
+
+A pattern is a host in lower case, or `*.` and a host: `*.example.com` matches each subdomain of
+`example.com`, such as `a.example.com` and `a.b.example.com`, and not `example.com`. A public suffix
+is a name of the [Public Suffix List](https://publicsuffix.org/) (both sections), where strangers
+own the hosts.
+
+| Pattern               | In `hosts` | For skip |
+| --------------------- | ---------- | -------- |
+| `example.com`         | yes        | yes      |
+| `*.example.com`       | yes        | yes      |
+| `*.example.co.uk`     | yes        | yes      |
+| `*.me.workers.dev`    | yes        | yes      |
+| `xn--mnchen-3ya.de`   | yes        | yes      |
+| `*.com`               | yes        | no       |
+| `*.co.uk`             | yes        | no       |
+| `*.md`                | yes        | no       |
+| `*.workers.dev`       | yes        | no       |
+| `*.github.io`         | yes        | no       |
+| `com`                 | no         | no       |
+| `*`, `*.`             | no         | no       |
+| `*example.com`        | no         | no       |
+| `a.*.com`             | no         | no       |
+| `*.*.example.com`     | no         | no       |
+| `Example.com`         | no         | no       |
+| `example.com.`        | no         | no       |
+| `https://example.com` | no         | no       |
+| `example.com:8443`    | no         | no       |
+| `1.2.3.4`             | no         | no       |
+| `localhost`           | no         | no       |
+| `*.localhost`         | no         | no       |
+| `münchen.de`          | no         | no       |
+
+A skip pattern is inside `hosts` when each host that it matches is matched by `hosts` too: with
+`hosts: ["*.md"]`, `*.example.md` is inside; with `hosts: ["example.com"]`, `*.example.com` is not.
+A missing `hosts`, or a skip pattern that breaks a rule, stops the broker at start with an error
+that names the pattern.
 
 When no read is possible (`fetchesPerMinute` is spent), a card that holds the return address is used
 as it is. Each host also has the sign-in budget of every client, 120 each minute, shared by every
@@ -103,17 +150,17 @@ file of the host. To block a host at once, `POST /moderation/host-blocks` with
 ([Moderation](#moderation)). The block refuses each next step of its sign-ins; an access token that
 is already issued lives its 5 minutes.
 
-To let the sites of a host skip the sign-in page, `POST /moderation/sign-in-page-hosts` with
-`{ "pattern": "app.example.com", "skip": true }` (`false` removes it). A pattern is a host of two or
-more labels, or `*.` and such a host: `*.example.com` matches each subdomain of `example.com`, and
-not `example.com`. When the sign-in has one connector (the layer has one, or the site sends
-`connector=`), it goes straight to it; with two and no choice, the page shows to choose. A change
-applies from the next sign-in, and a block still wins. For each pattern, accept that:
+A host skips the sign-in page when it matches `skipSignInPage` or a pattern of the moderation list:
+`POST /moderation/sign-in-page-hosts` with `{ "pattern": "app.example.com", "skip": true }` (`false`
+removes it), with the rule of `skipSignInPage` (the list is not checked against `hosts`). When the
+sign-in has one connector (the layer has one, or the site sends `connector=`), it goes straight to
+it; with two and no choice, the page shows to choose. A change of the moderation list applies from
+the next sign-in, and a block still wins. For each pattern, accept that:
 
 - The person does not see the site's host on the broker before the provider.
 - It covers every file on its hosts that can serve JSON, also one in an upload folder.
-- A wildcard covers every subdomain, also one that someone else takes over later. Never add a host
-  where others publish, such as `*.workers.dev`. The broker does not check a public suffix list.
+- A wildcard covers every subdomain, also one that someone else takes over later. Use only a domain
+  that one owner holds; the public suffix rule refuses only the names on the list.
 - A pattern does not expire. When a domain changes owner, remove its pattern.
 
 On Convex the broker must run in an HTTP action (as `convexBroker` mounts it), never in a

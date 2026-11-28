@@ -71,6 +71,15 @@ export const hostMatches = (patterns: ReadonlyArray<string>, host: string) =>
     pattern.startsWith("*.") ? host.endsWith(pattern.slice(1)) : host === pattern,
   );
 
+/**
+ * Whether each host that `pattern` matches is matched by `patterns` too. A host is inside when
+ * `patterns` matches it; `*.X` is inside when `patterns` has `*.X` or `*.` and a parent of `X`.
+ */
+export const covers = (patterns: ReadonlyArray<string>, pattern: string) =>
+  pattern.startsWith("*.")
+    ? patterns.some((outer) => outer.startsWith("*.") && pattern.endsWith(outer.slice(1)))
+    : hostMatches(patterns, pattern);
+
 /** Undefined when the host of `id` may use the layer, else the code that refuses it. */
 export const hostRefusal = (
   id: ClientId,
