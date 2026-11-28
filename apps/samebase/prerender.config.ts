@@ -13,9 +13,9 @@ type ExpectedPublicPrerenderMetadata = {
 
 const expectedPublicPrerenderMetadataByPath = {
   "/": {
-    title: "Samebase | A dashboard for Alchemy",
+    title: "Samebase | Tools for shipping fast, in your own accounts",
     description:
-      "Samebase reads the Alchemy state and displays all the stacks alongside the repo, commit, and PR that deployed them.",
+      "An Alchemy dashboard for your deployments, a zero-API-key sign-in service at login.samebase.com, and the open-source packages behind them.",
     robots: "index,follow",
   },
   "/docs": {

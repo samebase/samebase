@@ -1,8 +1,9 @@
 # Samebase
 
-A dashboard for [Alchemy](https://alchemy.run). [samebase.com](https://samebase.com) reads the
-Alchemy state and displays all the stacks alongside the repo, commit, and PR that deployed them.
-This repository is the dashboard and the packages built along the way.
+Tools for shipping fast, in your own accounts. [samebase.com](https://samebase.com) is an
+[Alchemy](https://alchemy.run) dashboard for your deployments,
+[login.samebase.com](https://login.samebase.com) is a zero-API-key sign-in service for your sites,
+and this repository is the dashboard and the open-source packages behind them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/samebase/.github/main/profile/map-dark.svg">
@@ -10,7 +11,8 @@ This repository is the dashboard and the packages built along the way.
 </picture>
 
 I'm Nicu. I like building stuff, from static pages to distributed systems. With coding agents I
-build fast, but I lose track of what is deployed where. Samebase is how I keep track.
+build fast, and I got tired of recreating OAuth apps for every prototype and losing track of what is
+deployed where. Samebase is the shared base my apps run on.
 
 ## Start an app
 

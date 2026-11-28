@@ -1,4 +1,4 @@
-const socialCardTaglineLines = ["A dashboard", "for Alchemy"] as const;
+const socialCardTaglineLines = ["Tools for shipping fast,", "in your own accounts"] as const;
 const tagline = `${socialCardTaglineLines[0]} ${socialCardTaglineLines[1]}`;
 
 export const SAMEBASE_BRAND_COPY = {
@@ -6,9 +6,9 @@ export const SAMEBASE_BRAND_COPY = {
   siteName: "samebase.com",
   tagline,
   homepage: {
-    title: "Samebase | A dashboard for Alchemy",
+    title: "Samebase | Tools for shipping fast, in your own accounts",
     description:
-      "Samebase reads the Alchemy state and displays all the stacks alongside the repo, commit, and PR that deployed them.",
+      "An Alchemy dashboard for your deployments, a zero-API-key sign-in service at login.samebase.com, and the open-source packages behind them.",
   },
   socialCard: {
     title: "samebase.com social card",
