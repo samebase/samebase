@@ -2055,6 +2055,7 @@ export const trackedFilePaths = [
   "packages/identity-broker/src/layers/cimd/clients.test.ts",
   "packages/identity-broker/src/layers/cimd/clients.ts",
   "packages/identity-broker/src/layers/cimd/commands.ts",
+  "packages/identity-broker/src/layers/cimd/patterns.test.ts",
   "packages/identity-broker/src/layers/cimd/policy.property.test.ts",
   "packages/identity-broker/src/layers/cimd/policy.test.ts",
   "packages/identity-broker/src/layers/cimd/policy.ts",

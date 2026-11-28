@@ -457,7 +457,7 @@ function play(events: ReadonlyArray<Event>, strict = false) {
         } else {
           patterns.delete(pattern);
         }
-        expect(rowsOf(t, "signInPageHosts", "by_pattern")).toHaveLength(patterns.size);
+        expect(rowsOf(t, "skipSignInPageHosts", "by_pattern")).toHaveLength(patterns.size);
         for (const read of reads) {
           read.skips.add(skips(read.client));
         }

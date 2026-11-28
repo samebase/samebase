@@ -48,7 +48,7 @@ const copyRows = (rows: Partial<Rows>): Rows => ({
   blocks: new Map(rows.blocks),
   blockEvents: new Map(rows.blockEvents),
   everyAppExemptions: new Map(rows.everyAppExemptions),
-  signInPageHosts: new Map(rows.signInPageHosts),
+  skipSignInPageHosts: new Map(rows.skipSignInPageHosts),
 });
 
 const keysOf = (table: TableName, doc: unknown): Record<string, ReadonlyArray<IndexValue>> => {
@@ -150,7 +150,7 @@ export class MemoryDb {
       blocks: docs("blocks"),
       blockEvents: docs("blockEvents"),
       everyAppExemptions: docs("everyAppExemptions"),
-      signInPageHosts: docs("signInPageHosts"),
+      skipSignInPageHosts: docs("skipSignInPageHosts"),
     };
   }
 

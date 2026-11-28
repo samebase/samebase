@@ -146,7 +146,7 @@ const handlers = (parts: ReadonlyArray<ModerationPart>) => {
             : cimdCommand("cimd.unblockHost", { host: payload.host }),
         ),
       )
-      .handle("signInPageHosts", () => Effect.orDie(cimdCommand("cimd.signInPageHosts", {})))
+      .handle("signInPageHosts", () => Effect.orDie(cimdCommand("cimd.skipSignInPageHosts", {})))
       .handle("changeSignInPageHost", ({ payload }) =>
         Effect.orDie(
           payload.skip

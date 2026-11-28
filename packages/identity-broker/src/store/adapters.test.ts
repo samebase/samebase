@@ -301,10 +301,10 @@ test("a store of 0.44.0 keeps its cards and gets the table that this build adds,
       ),
     ).flat();
   expect(byClientId(sqliteStep(database, read))).toEqual(cards044);
-  expect(store.db.contents().signInPageHosts).toEqual([]);
+  expect(store.db.contents().skipSignInPageHosts).toEqual([]);
   expect(store.run("cimd.skipSignInPage", { pattern: "app.test" })).toEqual({ changed: true });
   // The upgraded layout is this build's: the store opens again as it is.
-  expect(sqliteTestStore(database, 3).db.contents().signInPageHosts).toHaveLength(1);
+  expect(sqliteTestStore(database, 3).db.contents().skipSignInPageHosts).toHaveLength(1);
 
   // Convex: convex-test checks each raw document against the component's schema, and the
   // adapter decodes it on its read.

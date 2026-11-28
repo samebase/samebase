@@ -35,7 +35,7 @@ export const BeginArgs = Schema.Struct({
   redirectUri: Str,
   /** The layer's connectors of now: a card with others is read again. */
   connectors: Strs,
-  /** The layer's `skipSignInPage`, beside the rows of `signInPageHosts`. */
+  /** The layer's `skipSignInPage`, beside the rows of `skipSignInPageHosts`. */
   skipSignInPage: Strs,
   fetches: Limits,
 });
@@ -112,7 +112,7 @@ export const patternKeys = (host: string) => {
 };
 
 /**
- * Whether a pattern of the layer's `skipSignInPage` or a row of `signInPageHosts` matches `host`:
+ * Whether a pattern of the layer's `skipSignInPage` or a row of `skipSignInPageHosts` matches `host`:
  * one point lookup for each key of the rows.
  */
 const skipsPage = Effect.fnUntraced(function* (
@@ -124,7 +124,7 @@ const skipsPage = Effect.fnUntraced(function* (
   }
   const tx = yield* CimdTx;
   for (const pattern of patternKeys(host)) {
-    if ((yield* first(tx, "signInPageHosts", "by_pattern", [pattern])) !== undefined) {
+    if ((yield* first(tx, "skipSignInPageHosts", "by_pattern", [pattern])) !== undefined) {
       return true;
     }
   }
@@ -317,27 +317,27 @@ export const skipSignInPage = Effect.fnUntraced(function* (
   step: Step,
 ) {
   const tx = yield* CimdTx;
-  if ((yield* first(tx, "signInPageHosts", "by_pattern", [args.pattern])) !== undefined) {
+  if ((yield* first(tx, "skipSignInPageHosts", "by_pattern", [args.pattern])) !== undefined) {
     return { changed: false };
   }
-  yield* tx.insert("signInPageHosts", { pattern: args.pattern, at: step.now });
+  yield* tx.insert("skipSignInPageHosts", { pattern: args.pattern, at: step.now });
   return { changed: true };
 });
 
 /** Removes a pattern: its hosts see the sign-in page again. */
 export const showSignInPage = Effect.fnUntraced(function* (args: typeof PatternArgs.Type) {
   const tx = yield* CimdTx;
-  const row = yield* first(tx, "signInPageHosts", "by_pattern", [args.pattern]);
+  const row = yield* first(tx, "skipSignInPageHosts", "by_pattern", [args.pattern]);
   if (row === undefined) {
     return { changed: false };
   }
-  yield* tx.delete("signInPageHosts", row.id);
+  yield* tx.delete("skipSignInPageHosts", row.id);
   return { changed: true };
 });
 
 /** The newest patterns that skip the sign-in page; `limitReached` when the read or the list is full. */
-export const signInPageHosts = Effect.fnUntraced(function* () {
-  const rows = yield* (yield* CimdTx).query("signInPageHosts", "by_pattern", {
+export const skipSignInPageHosts = Effect.fnUntraced(function* () {
+  const rows = yield* (yield* CimdTx).query("skipSignInPageHosts", "by_pattern", {
     eq: [],
     order: "asc",
     limit: MAX_LISTED_ROWS,

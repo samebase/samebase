@@ -307,7 +307,7 @@ const contentsOf = (store: Pick<TestStore, "withTx">) => () =>
         blocks: yield* all("blocks", "by_kind_and_github_id"),
         blockEvents: yield* all("blockEvents", "by_at"),
         everyAppExemptions: yield* all("everyAppExemptions", "by_reason"),
-        signInPageHosts: yield* all("signInPageHosts", "by_pattern"),
+        skipSignInPageHosts: yield* all("skipSignInPageHosts", "by_pattern"),
       };
     }),
   );

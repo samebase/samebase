@@ -145,9 +145,9 @@ export const commandFunctions = (component: ComponentApi | typeof api): CommandF
     kind: "mutation",
     reference: component.cimd.showSignInPage,
   },
-  "cimd.signInPageHosts": {
+  "cimd.skipSignInPageHosts": {
     kind: "query",
-    reference: component.cimd.signInPageHosts,
+    reference: component.cimd.skipSignInPageHosts,
   },
   "cimd.clients": {
     kind: "query",

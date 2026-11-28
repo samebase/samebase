@@ -57,7 +57,7 @@ export const tableNames = [
   "blocks",
   "blockEvents",
   "everyAppExemptions",
-  "signInPageHosts",
+  "skipSignInPageHosts",
 ] as const satisfies ReadonlyArray<TableName>;
 
 /** Fails to compile when a table is missing from `tableNames`. */

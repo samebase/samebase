@@ -57,11 +57,11 @@ const definitions = {
     readOnly: false,
     rule: clients.showSignInPage,
   }),
-  "cimd.signInPageHosts": define({
+  "cimd.skipSignInPageHosts": define({
     args: Schema.Struct({}),
     result: Api.SignInPageHostList,
     readOnly: true,
-    rule: clients.signInPageHosts,
+    rule: clients.skipSignInPageHosts,
   }),
   "cimd.clients": define({
     args: Schema.Struct({}),

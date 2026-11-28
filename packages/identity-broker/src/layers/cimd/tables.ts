@@ -10,7 +10,7 @@ export const cimdTables = {
    * One row per pattern of hosts whose cards skip the sign-in page: a host, or `*.` and a host.
    * `begin` and `put` write each card's `confirm` from these rows.
    */
-  signInPageHosts: {
+  skipSignInPageHosts: {
     schema: Schema.Struct({ pattern: Schema.String, at: Schema.Finite }),
     indexes: { by_pattern: [s("pattern")] },
   },

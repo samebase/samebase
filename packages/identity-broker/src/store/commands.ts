@@ -75,7 +75,7 @@ export const commandNames = [
   "cimd.hostBlocks",
   "cimd.skipSignInPage",
   "cimd.showSignInPage",
-  "cimd.signInPageHosts",
+  "cimd.skipSignInPageHosts",
   "cimd.clients",
   "connections.create",
   "connections.claim",

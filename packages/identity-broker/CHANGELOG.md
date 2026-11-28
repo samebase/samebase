@@ -17,10 +17,10 @@
   `*.me.workers.dev` are fine. The rule does not apply to `hosts`. A bad pattern of `skipSignInPage`
   throws at start with an error that names it. New dependency: `tldts`. See
   [The CIMD layer](./README.md#the-cimd-layer).
-- For a store of your own: the table `signInPageHosts` (`pattern`, `at`, index `by_pattern`) and the
-  commands `cimd.skipSignInPage`, `cimd.showSignInPage` and `cimd.signInPageHosts` join the catalog.
-  `cimd.begin` and `cimd.put` take the layer's `skipSignInPage` and now write a card's `confirm`. A
-  SQL store of 0.47.0 gets the table at its start and keeps its rows.
+- For a store of your own: the table `skipSignInPageHosts` (`pattern`, `at`, index `by_pattern`) and
+  the commands `cimd.skipSignInPage`, `cimd.showSignInPage` and `cimd.skipSignInPageHosts` join the
+  catalog. `cimd.begin` and `cimd.put` take the layer's `skipSignInPage` and now write a card's
+  `confirm`. A SQL store of 0.47.0 gets the table at its start and keeps its rows.
 
 ## 0.47.0
 
