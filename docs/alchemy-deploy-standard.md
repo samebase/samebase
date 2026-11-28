@@ -23,8 +23,10 @@ on Cloudflare. A stack with a Convex deployment can keep it in Convex.
    destroy that waits for its deploy, and a check of GitHub after each run gets its turn. It names
    no provider. The caller gives the variables of the Alchemy steps in the one secret `ALCHEMY_ENV`,
    one `NAME=value` on each line. The workflow masks each value in the log, and stops at a line of
-   another shape. A repository with several stacks, or with its own step after the deploy, keeps its
-   own workflow and the same rules.
+   another shape. While no line has a value, as in a new repository from the starter, a run deploys
+   nothing and says so. The inputs of the file add a build, a plan, adoption, drift repair and
+   GitHub deployments. A repository with several stacks, or with its own step after the deploy,
+   keeps its own workflow and the same rules.
 
    ```yaml
    on:

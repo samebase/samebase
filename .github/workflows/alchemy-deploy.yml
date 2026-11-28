@@ -16,6 +16,9 @@
 # The file names no provider and no state store. The caller gives the variables of the Alchemy steps
 # in the one secret `ALCHEMY_ENV`: the token of each provider of the stack, which includes its state
 # store. The stack's package installs `@samebase/alchemy-kit`, for the comment on the pull request.
+# While no line of `ALCHEMY_ENV` has a value, as in a new repository from a template, the first job
+# says so and no deploy or destroy runs. That job has no checkout and no install, so no code of the
+# repository runs near the secret.
 #
 # The lockfile at the repository root picks the install: pnpm-lock.yaml or package-lock.json. With
 # pnpm, package.json names the version in `packageManager`. Another package manager needs a copy of
@@ -45,6 +48,11 @@ on:
         description: The folder of alchemy.run.ts. The lockfile stays at the repository root
         type: string
         default: "."
+      environment:
+        description:
+          Record each deploy as a GitHub deployment to the environment `production` or `preview`
+        type: boolean
+        default: false
       fetch-depth:
         description: The commits to check out. 0 is the full history, for a build that counts them
         type: number
@@ -52,6 +60,10 @@ on:
       node-version:
         type: string
         default: "24"
+      plan:
+        description: On the default branch, run `alchemy plan` in place of the deploy
+        type: boolean
+        default: false
       shared-paths:
         description: Files and folders outside the workspace packages that change this app
         type: string
@@ -73,16 +85,50 @@ jobs:
       directory: ${{ inputs.directory }}
       shared-paths: ${{ inputs.shared-paths }}
 
+  # A pull request from a fork gets no secrets, and its own notice.
+  credentials:
+    name: Check ALCHEMY_ENV
+    if: >-
+      github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name ==
+      github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    outputs:
+      set: ${{ steps.check.outputs.set }}
+    steps:
+      - name: Check that ALCHEMY_ENV has a value
+        id: check
+        env:
+          ALCHEMY_ENV: ${{ secrets.ALCHEMY_ENV }}
+        run: |
+          while IFS= read -r line; do
+            [ -n "$line" ] || continue
+            if ! [[ "$line" =~ ^[A-Za-z_][A-Za-z0-9_]*=[^[:cntrl:]]*$ ]]; then
+              echo "::error::ALCHEMY_ENV: each line is NAME=value, with the whole value on that line."
+              exit 1
+            fi
+            if [[ "${line#*=}" =~ [^[:space:]] ]]; then set=true; fi
+          done <<< "$ALCHEMY_ENV"
+          if [ "${set:-}" = true ]; then echo "set=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::ALCHEMY_ENV has no value, so no deploy and no destroy runs. Set the secrets that the workflow passes in it."; fi
+
   deploy:
     name: Deploy ${{ github.event_name == 'pull_request' && 'the preview' || 'production' }}
-    needs: changes
+    needs: [changes, credentials]
     if: >-
-      !cancelled() && needs.changes.outputs.affected != 'false' && github.event.action != 'closed'
-      && (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name ==
-      github.repository || github.event_name != 'pull_request' && github.ref_name ==
-      github.event.repository.default_branch)
+      !cancelled() && needs.credentials.outputs.set == 'true' && needs.changes.outputs.affected !=
+      'false' && github.event.action != 'closed' && (github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository || github.event_name !=
+      'pull_request' && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # A deploy, not a plan. The address is the step output `url` of the deploy, which a deploy
+    # command can write.
+    environment:
+      name:
+        ${{ inputs.environment && !(inputs.plan && github.event_name != 'pull_request') &&
+        (github.event_name == 'pull_request' && 'preview' || 'production') || '' }}
+      url: ${{ steps.deploy.outputs.url }}
     concurrency: &stage
       group:
         alchemy-${{ github.event.pull_request.number && format('pr-{0}',
@@ -170,8 +216,22 @@ jobs:
           done <<< "$ALCHEMY_ENV"
           unset ALCHEMY_ENV line value
           SCRIPT
+      - name: Show the plan
+        if: >-
+          steps.current.outputs.deploy == 'true' && inputs.plan && github.event_name !=
+          'pull_request'
+        run: |
+          . "$RUNNER_TEMP/alchemy-env.sh"
+          $TOOLS/alchemy plan --stage "$STAGE" --no-input $ADOPT
+        env:
+          ADOPT: ${{ inputs.adopt && '--adopt' || '' }}
+          ALCHEMY_ENV: ${{ secrets.ALCHEMY_ENV }}
+          GITHUB_TOKEN: ${{ github.token }}
       - name: Deploy
-        if: steps.current.outputs.deploy == 'true'
+        id: deploy
+        if: >-
+          steps.current.outputs.deploy == 'true' && !(inputs.plan && github.event_name !=
+          'pull_request')
         run: |
           . "$RUNNER_TEMP/alchemy-env.sh"
           $TOOLS/alchemy deploy --stage "$STAGE" --yes --no-input $ADOPT $DRIFT
@@ -195,10 +255,11 @@ jobs:
     env:
       # Cleanup runs no install scripts, so a broken pull request cannot stop it.
       INSTALL_FLAGS: --ignore-scripts
+    needs: credentials
     # A pull request from a fork got no preview.
     if: >-
-      github.event.action == 'closed' && github.event.pull_request.head.repo.full_name ==
-      github.repository
+      needs.credentials.outputs.set == 'true' && github.event.action == 'closed' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency: *stage
