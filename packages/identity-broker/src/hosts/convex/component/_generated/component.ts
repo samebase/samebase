@@ -303,6 +303,30 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         { removed: boolean },
         Name
       >;
+      showSignInPage: FunctionReference<
+        "mutation",
+        "internal",
+        { args: { pattern: string }; now: number },
+        { changed: boolean },
+        Name
+      >;
+      signInPageHosts: FunctionReference<
+        "query",
+        "internal",
+        { args: {}; now: number },
+        {
+          hosts: Array<{ createdAt: number; pattern: string }>;
+          limitReached: boolean;
+        },
+        Name
+      >;
+      skipSignInPage: FunctionReference<
+        "mutation",
+        "internal",
+        { args: { pattern: string }; now: number },
+        { changed: boolean },
+        Name
+      >;
       unblockHost: FunctionReference<
         "mutation",
         "internal",

@@ -2,7 +2,8 @@
 // origin"), on what the reader of src/cimd/ gives: which client ids it accepts, and which part of a
 // checked document it takes. Each refusal has a fixed code.
 import { parseClientId, type CheckedDocument, type ClientId } from "../../cimd/reader.ts";
-import { isDnsName, readRedirectUri } from "../clientRegistration.ts";
+import { readRedirectUri } from "../clientRegistration.ts";
+import { isDnsName } from "../dnsName.ts";
 
 /** One sentence for each reason why the layer refuses a client that the reader accepts. */
 export const policyRefusals = {

@@ -27,26 +27,28 @@ interface Stored<T extends TableName> {
 
 type Rows = { [T in TableName]: Map<number, Stored<T>> };
 
-const copyRows = (rows: Rows | undefined): Rows => ({
-  clients: new Map(rows?.clients),
-  stops: new Map(rows?.stops),
-  authRequests: new Map(rows?.authRequests),
-  authorizationCodes: new Map(rows?.authorizationCodes),
-  signIns: new Map(rows?.signIns),
-  signInBudgets: new Map(rows?.signInBudgets),
-  apps: new Map(rows?.apps),
-  tenants: new Map(rows?.tenants),
-  signInPageExemptions: new Map(rows?.signInPageExemptions),
-  connectorGrants: new Map(rows?.connectorGrants),
-  events: new Map(rows?.events),
-  initialAccessTokens: new Map(rows?.initialAccessTokens),
-  rateLimits: new Map(rows?.rateLimits),
-  connectionRequests: new Map(rows?.connectionRequests),
-  connectionCodes: new Map(rows?.connectionCodes),
-  registrations: new Map(rows?.registrations),
-  blocks: new Map(rows?.blocks),
-  blockEvents: new Map(rows?.blockEvents),
-  everyAppExemptions: new Map(rows?.everyAppExemptions),
+/** A copy of `rows`; a table that `rows` lacks is empty. */
+const copyRows = (rows: Partial<Rows>): Rows => ({
+  clients: new Map(rows.clients),
+  stops: new Map(rows.stops),
+  authRequests: new Map(rows.authRequests),
+  authorizationCodes: new Map(rows.authorizationCodes),
+  signIns: new Map(rows.signIns),
+  signInBudgets: new Map(rows.signInBudgets),
+  apps: new Map(rows.apps),
+  tenants: new Map(rows.tenants),
+  signInPageExemptions: new Map(rows.signInPageExemptions),
+  connectorGrants: new Map(rows.connectorGrants),
+  events: new Map(rows.events),
+  initialAccessTokens: new Map(rows.initialAccessTokens),
+  rateLimits: new Map(rows.rateLimits),
+  connectionRequests: new Map(rows.connectionRequests),
+  connectionCodes: new Map(rows.connectionCodes),
+  registrations: new Map(rows.registrations),
+  blocks: new Map(rows.blocks),
+  blockEvents: new Map(rows.blockEvents),
+  everyAppExemptions: new Map(rows.everyAppExemptions),
+  signInPageHosts: new Map(rows.signInPageHosts),
 });
 
 const keysOf = (table: TableName, doc: unknown): Record<string, ReadonlyArray<IndexValue>> => {
@@ -90,7 +92,7 @@ export class MemorySnapshot {
 }
 
 export class MemoryDb {
-  private rows: Rows = copyRows(undefined);
+  private rows: Rows = copyRows({});
   private seq = 0;
 
   /**
@@ -148,6 +150,7 @@ export class MemoryDb {
       blocks: docs("blocks"),
       blockEvents: docs("blockEvents"),
       everyAppExemptions: docs("everyAppExemptions"),
+      signInPageHosts: docs("signInPageHosts"),
     };
   }
 

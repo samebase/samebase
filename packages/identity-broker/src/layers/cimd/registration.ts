@@ -18,7 +18,7 @@ import type {
   Registration,
 } from "../../core/router.ts";
 import { BrokerConfig, Fetch } from "../../core/services.ts";
-import { isDnsName } from "../clientRegistration.ts";
+import { isDnsName } from "../dnsName.ts";
 import { command } from "./commands.ts";
 import {
   acceptDocument,

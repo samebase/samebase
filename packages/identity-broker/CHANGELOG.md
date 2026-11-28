@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.48.0
+
+- New in the CIMD layer: hosts that skip the sign-in page. `POST /moderation/sign-in-page-hosts`
+  with `{ pattern, skip }` adds (`skip: true`) or removes a pattern, a host of two or more labels or
+  `*.` and such a host (typed client: `moderation.changeSignInPageHost`). `GET` lists the patterns,
+  newest first (`moderation.signInPageHosts`). A sign-in of a matching host with one connector goes
+  straight to it, from the next sign-in on; a blocked host stays blocked. See
+  [The CIMD layer](./README.md#the-cimd-layer).
+- For a store of your own: the table `signInPageHosts` (`pattern`, `at`, index `by_pattern`) and the
+  commands `cimd.skipSignInPage`, `cimd.showSignInPage` and `cimd.signInPageHosts` join the catalog.
+  `cimd.begin` and `cimd.put` now write a card's `confirm`. A SQL store of 0.47.0 gets the table at
+  its start and keeps its rows.
+
 ## 0.47.0
 
 - Changed in the CIMD layer: when the read budget (`fetchesPerMinute`) is empty, a card that holds

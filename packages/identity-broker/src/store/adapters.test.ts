@@ -17,7 +17,7 @@ import { convexTx } from "../hosts/convex/tx.ts";
 import { sqliteStep } from "../hosts/nodeSqlite.ts";
 import { decodeCommand } from "./commands.ts";
 import { MemoryDb } from "./memory.ts";
-import { ensureLayout, layoutStatements } from "./sql.ts";
+import { ensureLayout } from "./sql.ts";
 import { microtaskScheduler, Store } from "./Store.ts";
 import { tables, type Tables } from "./tables.ts";
 import type { TxShape } from "./Tx.ts";
@@ -87,15 +87,17 @@ test("a database with another stored layout is refused", () => {
   expect(() => sqliteStep(database, () => ensureLayout(exec))).toThrow("layout");
 });
 
+/** A database as a build with `layout` saved it, with no rows. */
+const saved = (layout: string) => {
+  const database = new DatabaseSync(":memory:");
+  database.exec(`${layout};\nCREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
+  database.prepare(`INSERT INTO meta (key, value) VALUES ('layout', ?)`).run(layout);
+  return database;
+};
+
 test("a store saved by 0.36.0 keeps every row and gets the tables that this build adds", () => {
   // The layout text that 0.36.0 records in `meta`, read from that version's `layoutStatements`.
   const stored = readFileSync(new URL("./layout-0.36.0.sql", import.meta.url), "utf8").trimEnd();
-  const saved = (layout: string) => {
-    const database = new DatabaseSync(":memory:");
-    database.exec(`${layout};\nCREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
-    database.prepare(`INSERT INTO meta (key, value) VALUES ('layout', ?)`).run(layout);
-    return database;
-  };
   const database = saved(stored);
   const tenant = { tenantId: "gh-1", ownerId: "65", ownerProofIssuedAt: 0 };
   const app = { appId: "gh-1-app", tenantId: "gh-1" };
@@ -261,11 +263,9 @@ const cards044 = [
   },
 ];
 
-test("a store of 0.44.0 opens as it is: the same SQL layout, and its cards decode on every store", async () => {
-  // The layout text that 0.44.0 records in `meta`, read from that version's `layoutStatements`: a
-  // changed layout would stop a live Durable Object until a migration.
+test("a store of 0.44.0 keeps its cards and gets the table that this build adds, and its cards decode on every store", async () => {
+  // The layout text that 0.44.0 records in `meta`, read from that version's `layoutStatements`.
   const stored = readFileSync(new URL("./layout-0.44.0.sql", import.meta.url), "utf8").trimEnd();
-  expect(layoutStatements.join(";\n")).toBe(stored);
   const decode = Schema.decodeUnknownSync(tables.clients.schema);
   const byClientId = (rows: ReadonlyArray<{ readonly doc: unknown }>) => rows.map((row) => row.doc);
 
@@ -278,7 +278,7 @@ test("a store of 0.44.0 opens as it is: the same SQL layout, and its cards decod
   expect(memory.contents().clients).toEqual(cards044);
 
   // SQL: the rows as 0.44.0 wrote them, the document text and its key columns.
-  const database = freshSqlite();
+  const database = saved(stored);
   for (const card of cards044) {
     database
       .prepare(
@@ -293,6 +293,7 @@ test("a store of 0.44.0 opens as it is: the same SQL layout, and its cards decod
         card.github?.deploymentType ?? null,
       );
   }
+  const store = sqliteTestStore(database, 2);
   const read = (tx: TxShape<Tables>) =>
     Effect.runSync(
       Effect.forEach(cards044, (card) =>
@@ -300,6 +301,10 @@ test("a store of 0.44.0 opens as it is: the same SQL layout, and its cards decod
       ),
     ).flat();
   expect(byClientId(sqliteStep(database, read))).toEqual(cards044);
+  expect(store.db.contents().signInPageHosts).toEqual([]);
+  expect(store.run("cimd.skipSignInPage", { pattern: "app.test" })).toEqual({ changed: true });
+  // The upgraded layout is this build's: the store opens again as it is.
+  expect(sqliteTestStore(database, 3).db.contents().signInPageHosts).toHaveLength(1);
 
   // Convex: convex-test checks each raw document against the component's schema, and the
   // adapter decodes it on its read.

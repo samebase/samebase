@@ -13,6 +13,7 @@ import {
   HttpApiSchema,
   HttpApiSecurity,
 } from "effect/http-api";
+import { isDnsName } from "../layers/dnsName.ts";
 
 /** A numeric GitHub id of a repository or an account. */
 const GithubId = Schema.String.check(Schema.isPattern(/^[1-9][0-9]*$/));
@@ -192,6 +193,27 @@ export const HostBlockList = Schema.Struct({
   limitReached: Schema.Boolean,
 });
 
+/**
+ * Lets (`skip: true`) or stops the clients of a host of the CIMD layer from skipping the sign-in
+ * page. A pattern is a DNS name in lower case with two or more labels, or `*.` and such a name,
+ * which matches each subdomain of it and not the name itself.
+ */
+export const SignInPageHostChange = Schema.Struct({
+  pattern: Schema.String.check(
+    Schema.isMaxLength(253),
+    Schema.makeFilter((pattern) =>
+      isDnsName(pattern.startsWith("*.") ? pattern.slice(2) : pattern),
+    ),
+  ),
+  skip: Schema.Boolean,
+});
+
+/** The patterns of hosts that skip the sign-in page, newest first. */
+export const SignInPageHostList = Schema.Struct({
+  hosts: Schema.Array(Schema.Struct({ pattern: Schema.String, createdAt: Schema.Number })),
+  limitReached: Schema.Boolean,
+});
+
 const description = { error_description: Schema.String };
 
 /** A request with no Bearer token: a challenge with no error code (RFC 6750 section 3.1). */
@@ -307,6 +329,11 @@ export class Moderation extends HttpApiGroup.make("moderation")
     HttpApiEndpoint.get("hostBlocks", "/host-blocks", { success: HostBlockList }),
     HttpApiEndpoint.post("changeHostBlock", "/host-blocks", {
       payload: HostBlockChange,
+      success: Changed,
+    }),
+    HttpApiEndpoint.get("signInPageHosts", "/sign-in-page-hosts", { success: SignInPageHostList }),
+    HttpApiEndpoint.post("changeSignInPageHost", "/sign-in-page-hosts", {
+      payload: SignInPageHostChange,
       success: Changed,
     }),
   )

@@ -103,6 +103,19 @@ file of the host. To block a host at once, `POST /moderation/host-blocks` with
 ([Moderation](#moderation)). The block refuses each next step of its sign-ins; an access token that
 is already issued lives its 5 minutes.
 
+To let the sites of a host skip the sign-in page, `POST /moderation/sign-in-page-hosts` with
+`{ "pattern": "app.example.com", "skip": true }` (`false` removes it). A pattern is a host of two or
+more labels, or `*.` and such a host: `*.example.com` matches each subdomain of `example.com`, and
+not `example.com`. When the sign-in has one connector (the layer has one, or the site sends
+`connector=`), it goes straight to it; with two and no choice, the page shows to choose. A change
+applies from the next sign-in, and a block still wins. For each pattern, accept that:
+
+- The person does not see the site's host on the broker before the provider.
+- It covers every file on its hosts that can serve JSON, also one in an upload folder.
+- A wildcard covers every subdomain, also one that someone else takes over later. Never add a host
+  where others publish, such as `*.workers.dev`. The broker does not check a public suffix list.
+- A pattern does not expire. When a domain changes owner, remove its pattern.
+
 On Convex the broker must run in an HTTP action (as `convexBroker` mounts it), never in a
 `"use node"` action: only the default runtime refuses a fetch to a private address. Cloudflare
 Workers refuse one too. A broker with its own page function must show the host it is given.
@@ -539,22 +552,23 @@ of `Registration.keys` are bound.
 Each endpoint belongs to a registration layer: while the broker does not mount that layer, it
 answers 404.
 
-| Request                                    | Layer        | Answer                                                               |
-| ------------------------------------------ | ------------ | -------------------------------------------------------------------- |
-| `GET /moderation/counts`                   | GitHub       | The registrations of the last day and of the last week               |
-| `GET`, `POST /moderation/blocks`           | GitHub       | The blocks and their history; block or unblock a repository or owner |
-| `GET`, `POST /moderation/sign-in-page`     | GitHub       | The exemptions from the sign-in page; set or remove one              |
-| `GET`, `POST /moderation/connector-grants` | GitHub       | The connector grants; grant or revoke one                            |
-| `GET /moderation/clients`                  | GitHub, CIMD | The newest clients (below)                                           |
-| `DELETE /moderation/clients/<client id>`   | GitHub       | Deletes one client                                                   |
-| `GET`, `POST /moderation/host-blocks`      | CIMD         | The newest blocks of hosts; block or unblock every client of a host  |
+| Request                                      | Layer        | Answer                                                                |
+| -------------------------------------------- | ------------ | --------------------------------------------------------------------- |
+| `GET /moderation/counts`                     | GitHub       | The registrations of the last day and of the last week                |
+| `GET`, `POST /moderation/blocks`             | GitHub       | The blocks and their history; block or unblock a repository or owner  |
+| `GET`, `POST /moderation/sign-in-page`       | GitHub       | The exemptions from the sign-in page; set or remove one               |
+| `GET`, `POST /moderation/connector-grants`   | GitHub       | The connector grants; grant or revoke one                             |
+| `GET /moderation/clients`                    | GitHub, CIMD | The newest clients (below)                                            |
+| `DELETE /moderation/clients/<client id>`     | GitHub       | Deletes one client                                                    |
+| `GET`, `POST /moderation/host-blocks`        | CIMD         | The newest blocks of hosts; block or unblock every client of a host   |
+| `GET`, `POST /moderation/sign-in-page-hosts` | CIMD         | The hosts that skip the sign-in page, newest first; add or remove one |
 
 `GET /moderation/clients` lists the GitHub layer's clients in `clients`, or with `?owner=` those of
 one GitHub owner. Without `?owner=`, while the broker mounts the CIMD layer, `cimd.clients` lists
 that layer's clients: each with its `clientId`, `host`, `createdAt` and `lastSignInAt`.
 
-A change applies at once: a block refuses the next step of each sign-in, and a grant or an exemption
-rewrites the clients it covers.
+A change applies at once: a block refuses the next step of each sign-in, a grant or an exemption
+rewrites the clients it covers, and a sign-in page host applies from the next sign-in of its hosts.
 
 `@samebase/identity-broker/moderation-api` declares the API with `HttpApi` of `effect/http-api` and
 imports no server code, so a browser or a Convex action can import it alone. The same declaration

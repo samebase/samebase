@@ -28,6 +28,7 @@ export const tables = {
     indexes: { ...cardIndexes, ...github.cardIndexes },
   },
   ...github.githubTables,
+  ...cimd.cimdTables,
   ...connectionTables,
 } as const;
 
@@ -56,6 +57,7 @@ export const tableNames = [
   "blocks",
   "blockEvents",
   "everyAppExemptions",
+  "signInPageHosts",
 ] as const satisfies ReadonlyArray<TableName>;
 
 /** Fails to compile when a table is missing from `tableNames`. */

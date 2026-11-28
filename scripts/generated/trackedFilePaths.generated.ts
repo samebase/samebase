@@ -2063,6 +2063,7 @@ export const trackedFilePaths = [
   "packages/identity-broker/src/layers/cimd/sqlite.test.ts",
   "packages/identity-broker/src/layers/cimd/tables.ts",
   "packages/identity-broker/src/layers/clientRegistration.ts",
+  "packages/identity-broker/src/layers/dnsName.ts",
   "packages/identity-broker/src/layers/github/brokerClients.test.ts",
   "packages/identity-broker/src/layers/github/clients.ts",
   "packages/identity-broker/src/layers/github/commands.ts",
