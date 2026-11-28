@@ -45,6 +45,7 @@ const LANDING_CLOSING_LOGO_ROUTE_SEARCH = {
 } as const satisfies LogoRouteSearch;
 
 const LANDING_STARTER_URL = "https://github.com/samebase/base";
+const LANDING_LOGIN_URL = "https://login.samebase.com";
 const LANDING_ALCHEMY_KIT_URL =
   "https://github.com/samebase/samebase/tree/main/packages/alchemy-kit";
 
@@ -71,15 +72,16 @@ const LANDING_PARTS = [
   },
   {
     name: "@samebase/identity-broker",
-    meta: "Convex component · Apache-2.0",
+    meta: "npm · Apache-2.0",
     description:
-      "An OpenID Provider on Convex. One Google or GitHub OAuth app signs in to every app, preview, and dev deploy (RFC 7591).",
+      "An OpenID Connect provider for Convex or Cloudflare Workers, with OAuth Client ID Metadata Documents.",
     href: "https://github.com/samebase/samebase/tree/main/packages/identity-broker",
   },
   {
     name: "samebase/public-identity-broker",
-    meta: "Template · MIT",
-    description: "identity-broker for any site, at login.samebase.com.",
+    meta: "Service · MIT",
+    description:
+      "The public Samebase Login service at login.samebase.com: add sign-in to any site without API keys.",
     href: "https://github.com/samebase/public-identity-broker",
   },
   {
@@ -105,7 +107,8 @@ const LANDING_PARTS = [
 
 const LANDING_FAQS = [
   {
-    answer: "Only for the dashboard. Sign in with GitHub and pick the repos.",
+    answer:
+      "Only for the dashboard. Samebase Login and the open-source packages need no account; for the dashboard, sign in with GitHub and pick the repos.",
     question: "Do I need an account?",
   },
   {
@@ -221,6 +224,94 @@ function LandingHalf({ children, heading }: { children: ReactNode; heading: stri
   );
 }
 
+function LandingProviderMark({ kind, label }: { kind: "github" | "google"; label: string }) {
+  return (
+    <span className="inline-flex items-baseline whitespace-nowrap font-medium text-foreground">
+      {kind === "google" ? (
+        <svg
+          aria-hidden="true"
+          className="mr-1 inline-block size-[0.9em] translate-y-[0.12em]"
+          viewBox="0 0 48 48"
+        >
+          <path
+            d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+            fill="#EA4335"
+          />
+          <path
+            d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+            fill="#4285F4"
+          />
+          <path
+            d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+            fill="#FBBC05"
+          />
+          <path
+            d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+            fill="#34A853"
+          />
+        </svg>
+      ) : (
+        <svg
+          aria-hidden="true"
+          className="mr-1 inline-block size-[0.9em] translate-y-[0.12em]"
+          viewBox="0 0 16 16"
+        >
+          <path
+            d="M8 0c4.42 0 8 3.58 8 8a8.013 8.013 0 0 1-5.45 7.59c-.4.08-.55-.17-.55-.38 0-.27.01-1.13.01-2.2 0-.75-.25-1.23-.54-1.48 1.78-.2 3.65-.88 3.65-3.95 0-.88-.31-1.59-.82-2.15.08-.2.36-1.02-.08-2.12 0 0-.67-.22-2.2.82-.64-.18-1.32-.27-2-.27-.68 0-1.36.09-2 .27-1.53-1.03-2.2-.82-2.2-.82-.44 1.1-.16 1.92-.08 2.12-.51.56-.82 1.28-.82 2.15 0 3.06 1.86 3.75 3.64 3.95-.23.2-.44.55-.51 1.07-.46.21-1.61.55-2.33-.66-.15-.24-.6-.83-1.23-.82-.67.01-.27.38.01.53.34.19.73.9.82 1.13.16.45.68 1.31 2.69.94 0 .67.01 1.3.01 1.49 0 .21-.15.45-.55.38A7.995 7.995 0 0 1 0 8c0-4.42 3.58-8 8-8Z"
+            fill="currentColor"
+          />
+        </svg>
+      )}
+      {label}
+    </span>
+  );
+}
+
+/** The two live services hosted under samebase.com: the Alchemy dashboard and Samebase Login. */
+function LandingServices() {
+  return (
+    <ul aria-label="Services" className="mt-10 grid gap-4 @3xl:mt-6 @3xl:grid-cols-2">
+      <li>
+        <a
+          className="flex h-full flex-col border border-border p-5 no-underline hover:bg-muted"
+          href="#dashboard-example"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <p className="text-base font-semibold tracking-[-0.015em]">Alchemy Dashboard</p>
+            <p className="font-mono text-xs text-muted-foreground">samebase.com</p>
+          </div>
+          <p className="mt-2.5 flex-1 text-[15px] leading-relaxed text-primary">
+            Reads Alchemy state from Convex, Cloudflare, or your repo branch and lists every stack,
+            commit, and PR preview.
+          </p>
+          <p className="mt-4 text-sm font-semibold text-foreground">See how it looks &darr;</p>
+        </a>
+      </li>
+      <li>
+        <a
+          className="flex h-full flex-col border border-border p-5 no-underline hover:bg-muted"
+          href={LANDING_LOGIN_URL}
+          rel="noreferrer"
+          target="_blank"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <p className="text-base font-semibold tracking-[-0.015em]">Samebase Login</p>
+            <p className="font-mono text-xs text-muted-foreground">login.samebase.com</p>
+          </div>
+          <p className="mt-2.5 flex-1 text-[15px] leading-relaxed text-primary">
+            Add <LandingProviderMark kind="google" label="Google" />,{" "}
+            <LandingProviderMark kind="github" label="GitHub" />, and more sign-in to any site
+            without API keys or cloud consoles. No accounts stored.
+          </p>
+          <p className="mt-4 text-sm font-semibold text-foreground">
+            Open login.samebase.com &rarr;
+          </p>
+        </a>
+      </li>
+    </ul>
+  );
+}
+
 /**
 The dashboard's own repository page with example data. A visitor can open its pull requests, checks,
 and menus. `RepositoryOverviewExample` turns off what the example cannot do.
@@ -229,7 +320,8 @@ function LandingDashboardExample() {
   return (
     <figure
       aria-label="The Samebase repository page of acme/pantry: the production stack at pantry.acme.dev with its Convex deployment, two Cloudflare Workers, two R2 buckets and a D1 database, the deployed commit with passing checks, and three open pull requests with their preview stages."
-      className="mt-10 @3xl:mt-0"
+      className="mt-10 @3xl:mt-12"
+      id="dashboard-example"
     >
       <figcaption className="mb-1 text-lg font-semibold">This is how it looks.</figcaption>
       <div className="border-x border-t border-border">
@@ -274,13 +366,13 @@ function LandingPreviewOverview() {
           </div>
           <div className="@3xl:grid @3xl:grid-cols-2 @3xl:gap-4">
             <div className="pb-4">
-              <h1 className="mt-10 max-w-[24ch] text-[clamp(34px,4.6cqw,56px)] font-bold leading-[1.06] tracking-[-0.035em]">
-                A dashboard for Alchemy.
+              <h1 className="mt-10 max-w-[20ch] text-[clamp(34px,4.6cqw,56px)] font-bold leading-[1.06] tracking-[-0.035em]">
+                Tools for shipping fast, in your own accounts.
               </h1>
               <p className="mt-7 max-w-[46ch] text-lg leading-relaxed text-primary">
-                Samebase reads the{" "}
-                <LandingExternalLink href="https://alchemy.run">Alchemy</LandingExternalLink> state
-                and displays all the stacks alongside the repo, commit, and PR that deployed them.
+                An <LandingExternalLink href="https://alchemy.run">Alchemy</LandingExternalLink>{" "}
+                dashboard for your deployments, a zero-API-key sign-in service for your sites, and
+                the open-source packages behind them.
               </p>
               <div className="mt-8 flex flex-wrap items-center gap-3">
                 <LandingStarterAction />
@@ -296,6 +388,7 @@ function LandingPreviewOverview() {
             </div>
             <LandingHeroMenger placement="preview" />
           </div>
+          <LandingServices />
           <LandingDashboardExample />
         </section>
 
@@ -304,11 +397,13 @@ function LandingPreviewOverview() {
           <div className="mt-6 space-y-4">
             <p className={LANDING_PARAGRAPH_CLASS_NAME}>
               I'm Nicu. I like building stuff, from static pages to distributed systems. With coding
-              agents I build fast, but I lose track of what is deployed where.
+              agents I build fast, and I got tired of recreating OAuth apps for every prototype and
+              losing track of what is deployed where.
             </p>
             <p className={LANDING_PARAGRAPH_CLASS_NAME}>
-              Samebase is how I keep track. I think Alchemy is the right way to deploy, so
-              everything here uses it, samebase.com included.
+              Samebase is the shared base my apps run on. Everything stays in your own GitHub,
+              Convex, and Cloudflare accounts, and everything here uses Alchemy, samebase.com and
+              login.samebase.com included.
             </p>
             <p className={LANDING_PARAGRAPH_CLASS_NAME}>It's in beta, like Alchemy 2.</p>
           </div>

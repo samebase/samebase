@@ -140,6 +140,7 @@ describe("LandingPage", () => {
 
     const sectionPositions = [
       "<h1",
+      'aria-label="Services"',
       'aria-label="The Samebase repository page of acme/pantry',
       'aria-label="Why I build it"',
       'aria-label="What it does"',
@@ -157,6 +158,7 @@ describe("LandingPage", () => {
     expect(markup).toContain(
       'href="https://github.com/samebase/base" rel="noreferrer" target="_blank"',
     );
+    expect(markup).toContain('href="https://login.samebase.com" rel="noreferrer" target="_blank"');
     for (const route of [DOCS_DO_IT_YOURSELF_ROUTE, DOCS_THE_STACK_ROUTE]) {
       expect(markup).toContain(`href="${route}"`);
     }
