@@ -16,6 +16,8 @@
 # The file names no provider and no state store. The caller gives the variables of the Alchemy steps
 # in the one secret `ALCHEMY_ENV`: the token of each provider of the stack, which includes its state
 # store. The stack's package installs `@samebase/alchemy-kit`, for the comment on the pull request.
+# A run where no line of `ALCHEMY_ENV` has a value, such as the first run of a repository made from
+# a template, changes nothing and says so. That check is the only other step that gets the secret.
 #
 # The lockfile at the repository root picks the install: pnpm-lock.yaml or package-lock.json. With
 # pnpm, package.json names the version in `packageManager`. Another package manager needs a copy of
@@ -45,6 +47,11 @@ on:
         description: The folder of alchemy.run.ts. The lockfile stays at the repository root
         type: string
         default: "."
+      environment:
+        description:
+          Record each deploy as a GitHub deployment to the environment `production` or `preview`
+        type: boolean
+        default: false
       fetch-depth:
         description: The commits to check out. 0 is the full history, for a build that counts them
         type: number
@@ -52,6 +59,10 @@ on:
       node-version:
         type: string
         default: "24"
+      plan:
+        description: On the default branch, show what a deploy would change, and change nothing
+        type: boolean
+        default: false
       shared-paths:
         description: Files and folders outside the workspace packages that change this app
         type: string
@@ -83,6 +94,9 @@ jobs:
       github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment:
+      ${{ inputs.environment && (github.event_name == 'pull_request' && 'preview' || 'production')
+      || '' }}
     concurrency: &stage
       group:
         alchemy-${{ github.event.pull_request.number && format('pr-{0}',
@@ -124,8 +138,21 @@ jobs:
         run: |
           if [ -x node_modules/.bin/alchemy ]; then echo "TOOLS=$PWD/node_modules/.bin" >> "$GITHUB_ENV"
           else echo "TOOLS=$GITHUB_WORKSPACE/node_modules/.bin" >> "$GITHUB_ENV"; fi
+      # A repository that does not set its secrets yet, such as a new one from a template.
+      - &has-env
+        name: Check that ALCHEMY_ENV has a value
+        id: env
+        env:
+          ALCHEMY_ENV: ${{ secrets.ALCHEMY_ENV }}
+        run: |
+          if grep -Eq '^[A-Za-z_][A-Za-z0-9_]*=.*[^[:space:]]' <<< "$ALCHEMY_ENV"; then
+            echo "set=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::ALCHEMY_ENV has no value, so this run changes nothing. Set the secrets that the workflow passes in it."
+          fi
       - name: Check that this run is still current
         id: current
+        if: steps.env.outputs.set == 'true'
         working-directory: .
         env:
           BRANCH: ${{ github.head_ref || github.ref_name }}
@@ -170,12 +197,14 @@ jobs:
           done <<< "$ALCHEMY_ENV"
           unset ALCHEMY_ENV line value
           SCRIPT
-      - name: Deploy
+      - name: ${{ inputs.plan && github.event_name != 'pull_request' && 'Plan' || 'Deploy' }}
         if: steps.current.outputs.deploy == 'true'
         run: |
           . "$RUNNER_TEMP/alchemy-env.sh"
-          $TOOLS/alchemy deploy --stage "$STAGE" --yes --no-input $ADOPT $DRIFT
+          if [ "$PLAN" = true ]; then $TOOLS/alchemy plan --stage "$STAGE" --no-input $ADOPT
+          else $TOOLS/alchemy deploy --stage "$STAGE" --yes --no-input $ADOPT $DRIFT; fi
         env:
+          PLAN: ${{ inputs.plan && github.event_name != 'pull_request' }}
           ADOPT: ${{ inputs.adopt && github.event_name != 'pull_request' && '--adopt' || '' }}
           DRIFT: ${{ inputs.detect-drift && '--detect-drift' || '' }}
           ALCHEMY_ENV: ${{ secrets.ALCHEMY_ENV }}
@@ -221,8 +250,10 @@ jobs:
       - *setup-node
       - *install
       - *find-tools
+      - *has-env
       - name: Check that the pull request is still closed
         id: current
+        if: steps.env.outputs.set == 'true'
         working-directory: .
         env:
           PULL_REQUEST: ${{ github.event.pull_request.number }}
