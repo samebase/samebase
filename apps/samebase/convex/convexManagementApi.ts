@@ -103,21 +103,17 @@ function readRoute(request: Request): string {
   return `${request.method} ${path}`;
 }
 
-/**
-The body of an answer: its JSON, or the text itself when it is not JSON, which fails every schema
-except a void one. A number that JavaScript cannot hold exactly, such as a large ID, fails.
-*/
-function readBody(text: string): unknown {
+/** Rejects a JSON body with a number that JavaScript cannot hold exactly, such as a large ID. */
+function rejectUnsafeNumbers(text: string): void {
   try {
-    return parse(text, null, (value) => {
+    parse(text, null, (value) => {
       if (!isSafeNumber(value, { approx: false })) {
         throw new Error("Convex answered a number outside JavaScript's safe range.");
       }
       return Number(value);
     });
   } catch (error) {
-    if (error instanceof SyntaxError) return text;
-    throw error;
+    if (!(error instanceof SyntaxError)) throw error;
   }
 }
 
@@ -127,31 +123,22 @@ function describeError(error: unknown): string {
   return "_tag" in error && typeof error._tag === "string" ? error._tag : "unknown error";
 }
 
-/** A distilled Convex operation with the schema of its result. */
-type ConvexOperation<I, O, E> = ((input: I) => Effect.Effect<O, E, ConvexOpContext>) & {
-  readonly output: Schema.Codec<O, unknown>;
-};
-
 /**
 Runs one `@distilled.cloud/convex` operation with `token`, without retries and with a 10-second
-limit. The body of a 2xx answer must match the operation's schema, or `unionSchema` for an answer
-whose generated schema accepts any value: the distilled Convex protocol returns a response as read
-and never checks it, even with a validation mode. A failure rejects with a
+limit. distilled checks a 2xx body against the operation's schema. For an answer whose generated
+schema accepts any value, `unionSchema` checks the result instead. A failure rejects with a
 ConvexManagementApiError: distilled errors can quote the response body, and Convex logs an
 exception that leaves an action.
 */
 export async function runConvexManagement<I, O, E>(
   token: string,
-  operation: ConvexOperation<I, O, E>,
+  operation: (input: I) => Effect.Effect<O, E, ConvexOpContext>,
   input: I,
   unionSchema?: Schema.Top,
 ): Promise<O> {
   if (!token) throw new Error("Convex access token is required.");
   let route = "request";
   let status: number | null = null;
-  // The body of the last 2xx answer, as JSON when it is JSON. delete_deploy_key can answer with
-  // an empty body.
-  let body: { value: unknown } | null = null;
   // Read at call time: Effect caches its default fetch on first use, which would keep test stubs.
   const send = globalThis.fetch;
   const fetchRecordingStatus = async (input: string | URL | Request, init?: RequestInit) => {
@@ -164,7 +151,8 @@ export async function runConvexManagement<I, O, E>(
     }
     if (!response.ok) return response;
     const text = await response.text();
-    body = text ? { value: readBody(text) } : null;
+    rejectUnsafeNumbers(text);
+    // delete_deploy_key can answer with an empty body.
     return new Response(text || null, {
       status: response.status,
       statusText: response.statusText,
@@ -172,18 +160,11 @@ export async function runConvexManagement<I, O, E>(
     });
   };
   return await operation(input).pipe(
-    Effect.tap((result) => {
-      if (unionSchema) {
-        return Schema.is(unionSchema)(result) ? Effect.void : Effect.fail("ResponseSchemaMismatch");
-      }
-      return body === null
+    Effect.tap((result) =>
+      !unionSchema || Schema.is(unionSchema)(result)
         ? Effect.void
-        : ResponseValidation.validateResponse(
-            operation.output.ast,
-            body.value,
-            () => "ResponseSchemaMismatch",
-          );
-    }),
+        : Effect.fail("ResponseSchemaMismatch"),
+    ),
     Retry.none,
     Effect.timeout(TIMEOUT),
     Effect.mapError(
