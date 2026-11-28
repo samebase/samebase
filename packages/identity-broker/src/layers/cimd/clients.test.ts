@@ -178,4 +178,12 @@ describe.each(hosts)("%s", (_name, make) => {
     ).toBe("rate_limited");
     expect(cards(t).map((card) => card.clientId)).toEqual([ID]);
   });
+
+  test("cimd.skipSignInPage refuses a wildcard over a public suffix and stores nothing", () => {
+    const t = make({ now: T });
+    expect(() => t.run("cimd.skipSignInPage", { pattern: "*.co.uk" })).toThrow(
+      '"*.co.uk" covers the public suffix "co.uk"',
+    );
+    expect(rowsOf(t, "skipSignInPageHosts", "by_pattern")).toEqual([]);
+  });
 });

@@ -14,8 +14,11 @@
     newest first (`moderation.signInPageHosts`). A change applies from the next sign-in.
 - New rule for both skip lists: a wildcard over a public suffix of the Public Suffix List (both
   sections), such as `*.com`, `*.co.uk` or `*.workers.dev`, is refused; `*.example.com` and
-  `*.me.workers.dev` are fine. The rule does not apply to `hosts`. A bad pattern of `skipSignInPage`
-  throws at start with an error that names it. New dependency: `tldts`. See
+  `*.me.workers.dev` are fine. A wildcard over a name that the list cannot read, such as `*.a-`, is
+  refused too, and a skip pattern has at most 253 characters. The rule does not apply to `hosts`. A
+  bad pattern of `skipSignInPage` throws at start with an error that names it; the command
+  `cimd.skipSignInPage` refuses one too. A removal (`skip: false`) takes each well-formed pattern,
+  also one that the list refuses since it was added. New dependency: `tldts`. See
   [The CIMD layer](./README.md#the-cimd-layer).
 - For a store of your own: the table `skipSignInPageHosts` (`pattern`, `at`, index `by_pattern`) and
   the commands `cimd.skipSignInPage`, `cimd.showSignInPage` and `cimd.skipSignInPageHosts` join the

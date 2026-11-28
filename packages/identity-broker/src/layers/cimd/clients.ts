@@ -7,6 +7,7 @@ import { spendBudget } from "../../rules/authRequests.ts";
 import type { Step } from "../../rules/commands.ts";
 import { UrlClientId } from "../../rules/tables.ts";
 import { first, unique } from "../../store/Tx.ts";
+import { skipPatternRefusal } from "../dnsName.ts";
 import { hostMatches, readClientId } from "./policy.ts";
 import { CimdTx } from "./tables.ts";
 
@@ -262,7 +263,7 @@ export const blockHost = Effect.fnUntraced(function* (args: typeof HostArgs.Type
 
 /** The rows that one list reads: every stop of a host, every pattern, or every card of the layer. */
 const MAX_LISTED_ROWS = 5_000;
-const HOST_BLOCK_LIST_LIMIT = 200;
+const HOST_LIST_LIMIT = 200;
 const CLIENT_LIST_LIMIT = 500;
 
 /** Code-unit order, the same on every host. */
@@ -287,8 +288,8 @@ export const hostBlocks = Effect.fnUntraced(function* () {
     .map(({ doc }) => ({ host: doc.key.slice(HOST_KEY_PREFIX.length), createdAt: doc.at }))
     .sort((a, b) => b.createdAt - a.createdAt || compare(a.host, b.host));
   return {
-    blocks: blocks.slice(0, HOST_BLOCK_LIST_LIMIT),
-    limitReached: rows.length === MAX_LISTED_ROWS || blocks.length > HOST_BLOCK_LIST_LIMIT,
+    blocks: blocks.slice(0, HOST_LIST_LIMIT),
+    limitReached: rows.length === MAX_LISTED_ROWS || blocks.length > HOST_LIST_LIMIT,
   };
 });
 
@@ -311,11 +312,20 @@ export const listClients = Effect.fnUntraced(function* () {
   };
 });
 
-/** Adds a pattern of hosts whose cards skip the sign-in page. */
+/**
+ * Adds a pattern of hosts whose cards skip the sign-in page. A pattern that `skipPatternRefusal`
+ * refuses is a defect of the caller.
+ */
 export const skipSignInPage = Effect.fnUntraced(function* (
   args: typeof PatternArgs.Type,
   step: Step,
 ) {
+  const refusal = skipPatternRefusal(args.pattern);
+  if (refusal !== undefined) {
+    return yield* Effect.die(
+      new Error(`A pattern that skips the sign-in page: "${args.pattern}" ${refusal}`),
+    );
+  }
   const tx = yield* CimdTx;
   if ((yield* first(tx, "skipSignInPageHosts", "by_pattern", [args.pattern])) !== undefined) {
     return { changed: false };
@@ -346,8 +356,8 @@ export const skipSignInPageHosts = Effect.fnUntraced(function* () {
     .map(({ doc }) => ({ pattern: doc.pattern, createdAt: doc.at }))
     .sort((a, b) => b.createdAt - a.createdAt || compare(a.pattern, b.pattern));
   return {
-    hosts: hosts.slice(0, HOST_BLOCK_LIST_LIMIT),
-    limitReached: rows.length === MAX_LISTED_ROWS || hosts.length > HOST_BLOCK_LIST_LIMIT,
+    hosts: hosts.slice(0, HOST_LIST_LIMIT),
+    limitReached: rows.length === MAX_LISTED_ROWS || hosts.length > HOST_LIST_LIMIT,
   };
 });
 

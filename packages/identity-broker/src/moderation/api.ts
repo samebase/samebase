@@ -13,7 +13,7 @@ import {
   HttpApiSchema,
   HttpApiSecurity,
 } from "effect/http-api";
-import { isHostPattern, wholePublicSuffix } from "../layers/dnsName.ts";
+import { isHostPattern, skipPatternRefusal } from "../layers/dnsName.ts";
 
 /** A numeric GitHub id of a repository or an account. */
 const GithubId = Schema.String.check(Schema.isPattern(/^[1-9][0-9]*$/));
@@ -195,18 +195,16 @@ export const HostBlockList = Schema.Struct({
 
 /**
  * Lets (`skip: true`) or stops the clients of a host of the CIMD layer from skipping the sign-in
- * page. A pattern is a DNS name in lower case, or `*.` and a name that is not a public suffix,
- * which matches each subdomain of it and not the name itself.
+ * page. A pattern is a DNS name in lower case, or `*.` and a name, which matches each subdomain of
+ * it and not the name itself. An addition passes `skipPatternRefusal`; a removal takes each
+ * well-formed pattern, also one that the Public Suffix List refuses since it was added.
  */
 export const SignInPageHostChange = Schema.Struct({
-  pattern: Schema.String.check(
-    Schema.isMaxLength(253),
-    Schema.makeFilter(
-      (pattern) => isHostPattern(pattern) && wholePublicSuffix(pattern) === undefined,
-    ),
-  ),
+  pattern: Schema.String.check(Schema.isMaxLength(253), Schema.makeFilter(isHostPattern)),
   skip: Schema.Boolean,
-});
+}).check(
+  Schema.makeFilter(({ pattern, skip }) => !skip || skipPatternRefusal(pattern) === undefined),
+);
 
 /** The patterns of hosts that skip the sign-in page, newest first. */
 export const SignInPageHostList = Schema.Struct({

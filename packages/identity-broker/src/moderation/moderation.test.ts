@@ -382,6 +382,17 @@ describe("each endpoint belongs to a layer", () => {
     expect(refused.status).toBe(400);
   });
 
+  test("a removal takes a stored pattern that the list refuses now, such as one on a public suffix", async () => {
+    const h = await cimdBroker();
+    const { moderation: api } = await clientOf(h);
+    await h.memory.seed((tx) =>
+      Effect.asVoid(tx.insert("skipSignInPageHosts", { pattern: "*.co.uk", at: h.clock.now() })),
+    );
+    const show = { pattern: "*.co.uk", skip: false };
+    expect(await run(api.changeSignInPageHost({ payload: show }))).toEqual({ changed: true });
+    expect(await run(api.signInPageHosts())).toEqual({ hosts: [], limitReached: false });
+  });
+
   test("an endpoint of a layer that the broker does not mount answers 404 before decoding", async () => {
     const headers = { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" };
     const cimd = await cimdBroker();

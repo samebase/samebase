@@ -18,7 +18,7 @@ import type {
   Registration,
 } from "../../core/router.ts";
 import { BrokerConfig, Fetch } from "../../core/services.ts";
-import { isHostPattern, wholePublicSuffix } from "../dnsName.ts";
+import { isHostPattern, skipPatternRefusal } from "../dnsName.ts";
 import { command } from "./commands.ts";
 import {
   acceptDocument,
@@ -78,12 +78,9 @@ const checkPattern = (pattern: string) => {
 
 /** A pattern of `skipSignInPage`; `hosts` is undefined for any host. */
 const checkSkipPattern = (hosts: ReadonlyArray<string> | undefined) => (pattern: string) => {
-  checkPattern(pattern);
-  const suffix = wholePublicSuffix(pattern);
-  if (suffix !== undefined) {
-    throw new Error(
-      `clientIdMetadataDocuments: skipSignInPage "${pattern}" covers the public suffix "${suffix}", whose hosts strangers own`,
-    );
+  const refusal = skipPatternRefusal(pattern);
+  if (refusal !== undefined) {
+    throw new Error(`clientIdMetadataDocuments: skipSignInPage "${pattern}" ${refusal}`);
   }
   if (hosts !== undefined && !covers(hosts, pattern)) {
     throw new Error(
@@ -242,6 +239,7 @@ export function clientIdMetadataDocuments(
 export function clientIdMetadataDocuments(
   options: ClientIdMetadataDocumentOptions & { readonly hosts: "any" },
 ): PublicRegistration;
+export function clientIdMetadataDocuments(options: ClientIdMetadataDocumentOptions): Registration;
 // Optional here for a caller in plain JavaScript, which the error names.
 export function clientIdMetadataDocuments(options?: ClientIdMetadataDocumentOptions): Registration {
   if (options?.hosts === undefined) {

@@ -71,8 +71,9 @@ The broker reads the file at the first sign-in, and again at the first sign-in a
 the address has no query and no port, and its scheme and host are in lower case; `client_id` is the
 address, character for character; the file offers `none`; and each return address is https on the
 file's origin. The broker ignores other return addresses, such as a loopback address, and keeps at
-most 8. The user sees the broker's page with the app's host before the provider. A file that answers
-404 or is refused ends the app's sign-ins at the next read.
+most 8. The user sees the broker's page with the app's host before the provider, unless the broker's
+owner lets the host skip that page. A file that answers 404 or is refused ends the app's sign-ins at
+the next read.
 
 ## The CIMD layer
 
@@ -140,8 +141,8 @@ own the hosts.
 
 A skip pattern is inside `hosts` when each host that it matches is matched by `hosts` too: with
 `hosts: ["*.md"]`, `*.example.md` is inside; with `hosts: ["example.com"]`, `*.example.com` is not.
-A missing `hosts`, or a skip pattern that breaks a rule, stops the broker at start with an error
-that names the pattern.
+A missing `hosts`, or a pattern in either list that breaks a rule, stops the broker at start. The
+error of a pattern names the pattern.
 
 When no read is possible (`fetchesPerMinute` is spent), a card that holds the return address is used
 as it is. Each host also has the sign-in budget of every client, 120 each minute, shared by every
@@ -615,7 +616,8 @@ one GitHub owner. Without `?owner=`, while the broker mounts the CIMD layer, `ci
 that layer's clients: each with its `clientId`, `host`, `createdAt` and `lastSignInAt`.
 
 A change applies at once: a block refuses the next step of each sign-in, a grant or an exemption
-rewrites the clients it covers, and a sign-in page host applies from the next sign-in of its hosts.
+rewrites the clients it covers, and a host that skips the sign-in page applies from the next sign-in
+of its hosts.
 
 `@samebase/identity-broker/moderation-api` declares the API with `HttpApi` of `effect/http-api` and
 imports no server code, so a browser or a Convex action can import it alone. The same declaration

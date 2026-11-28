@@ -62,6 +62,12 @@ describe("the patterns that each list takes", () => {
     ["*.chatgpt.site", "yes", "no"],
     ["*.domain.co.uk", "yes", "yes"],
     ["*.me.workers.dev", "yes", "yes"],
+    ["workers.dev", "yes", "yes"],
+    // Names that the Public Suffix List cannot read.
+    ["*.a-", "yes", "no"],
+    [`*.${"a".repeat(64)}.com`, "yes", "no"],
+    // 255 characters.
+    [`${"a.".repeat(126)}com`, "yes", "no"],
   ])("%j: hosts %s, skip %s", (pattern, hosts, skip) => {
     expect([takenByHosts(pattern), takenBySkip(pattern), takenByModeration(pattern)]).toEqual([
       hosts,
@@ -102,6 +108,8 @@ describe("a pattern of skipSignInPage inside hosts", () => {
     [["*.a.md"], "*.b.md", false],
     [["*.a.md"], "*.md", false],
     [["*.x.com"], "*.other.com", false],
+    [["*.x.com"], "*.ax.com", false],
+    [[], "x.com", false],
   ])("hosts %j, skip %s: %s", (hosts, pattern, inside) => {
     expect(covers(hosts, pattern)).toBe(inside);
   });
@@ -141,6 +149,12 @@ describe("the layer stops at construction", () => {
     expect(() => clientIdMetadataDocuments()).toThrow("hosts is required");
     // @ts-expect-error: a caller in plain JavaScript can leave out hosts
     expect(() => clientIdMetadataDocuments({})).toThrow("hosts is required");
+  });
+
+  test("on a bad pattern of hosts, which it names", () => {
+    expect(() => clientIdMetadataDocuments({ hosts: ["Domain.com"] })).toThrow(
+      '"Domain.com" is not a host in lower case',
+    );
   });
 
   test("on a skip pattern outside hosts, which it names", () => {
