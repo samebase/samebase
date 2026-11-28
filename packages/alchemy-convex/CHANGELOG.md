@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.49.0
+
+- The provider calls the Convex Management API and the Deployment API with `@distilled.cloud/convex`
+  1.0.0-rc.20 in place of `@convex-dev/platform`. A 2xx answer must now match the schema of its
+  operation, else the call fails with `ConvexApiError` and `status` 0. An error answer gives the
+  same `status`, `code`, and `message` as before.
+- The type `DeploymentRegion` is now `string`. The Management API checks the region name.
+- Breaking for code that uses the `ManagementApi` service: `request` takes an operation of
+  `@distilled.cloud/convex/management` in place of a function of the client. `requestVoid` and
+  `deploymentRequest` of the service are gone: use `request`.
+
 ## 0.48.0
 
 - Breaking: the command `alchemy-convex stack-comment` is gone, and the package has no command. The

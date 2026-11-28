@@ -25,9 +25,9 @@ import { Resource } from "alchemy";
 import { OwnedBySomeoneElse, Unowned } from "alchemy/AdoptPolicy";
 import { isResolved } from "alchemy/Diff";
 import * as Provider from "alchemy/Provider";
+import * as management from "@distilled.cloud/convex/management";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import type { components } from "@convex-dev/platform/managementApi";
 import { shouldAdopt } from "./Adoption.ts";
 import {
   absentAsUndefined,
@@ -37,8 +37,8 @@ import {
 } from "./ManagementApi.ts";
 import type { Providers } from "./Providers.ts";
 
-/** Region names the Management API accepts, from the generated schema. */
-export type DeploymentRegion = components["schemas"]["RegionName"];
+/** A region name, such as `aws-us-east-1`. The Management API checks it. */
+export type DeploymentRegion = NonNullable<management.CreateProjectRequest["deploymentRegion"]>;
 
 // Each form names the key of the other as `never`. Alchemy gives a provider `Props | undefined`
 // when the forms share no key, and the check of a form is `slug !== undefined`.
@@ -140,29 +140,10 @@ export class ProjectSlugChange extends Schema.TaggedError<ProjectSlugChange>()(
   }
 }
 
-/** Fields of GET /projects/{id}, PATCH /projects/{id}, and GET /teams/{team}/projects rows that the provider uses. */
-const ProjectDetails = Schema.Struct({
-  id: Schema.Number,
-  name: Schema.String,
-  slug: Schema.String,
-  teamId: Schema.Number,
-  teamSlug: Schema.String,
-  prodDeploymentName: Schema.NullOr(Schema.String),
-});
-type ProjectDetails = typeof ProjectDetails.Type;
-
-/** GET /teams/{team_id}/projects: one page of projects. */
-export const ProjectPage = Schema.Struct({
-  items: Schema.Array(ProjectDetails),
-  pagination: Schema.Struct({
-    hasMore: Schema.Boolean,
-    nextCursor: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  }),
-});
-
-/** POST /teams/{team_id}/create_project. Only the id: everything else comes from GET /projects/{id}. */
-const CreatedProject = Schema.Struct({ projectId: Schema.Number });
-
+/**
+ * A row of list_deployments. distilled 1.0.0-rc.20 accepts any value for
+ * these rows, which are unions.
+ */
 const DeploymentRow = Schema.Struct({
   name: Schema.String,
   deploymentType: Schema.String,
@@ -210,11 +191,7 @@ const checkCreateTimeProps = (
 /** The row of the project's default production deployment, or undefined. */
 export const prodDeploymentOf = (api: ManagementApiService, projectId: number) =>
   api
-    .request("list deployments", (client) =>
-      client.GET("/projects/{project_id}/list_deployments", {
-        params: { path: { project_id: projectId } },
-      }),
-    )
+    .request("list deployments", management.listDeployments({ projectId }))
     .pipe(
       Effect.map((rows) =>
         Schema.decodeUnknownSync(DeploymentRows)(rows).find(
@@ -225,15 +202,7 @@ export const prodDeploymentOf = (api: ManagementApiService, projectId: number) =
 
 /** GET /projects/{id}, or undefined after a 404. */
 export const getProjectById = (api: ManagementApiService, projectId: number) =>
-  absentAsUndefined(
-    api.request("get project", (client) =>
-      client.GET("/projects/{project_id}", { params: { path: { project_id: projectId } } }),
-    ),
-  ).pipe(
-    Effect.map((body) =>
-      body === undefined ? undefined : Schema.decodeUnknownSync(ProjectDetails)(body),
-    ),
-  );
+  absentAsUndefined(api.request("get project", management.getProject({ projectId })));
 
 /**
  * Every project in the team with exactly this name, in the order of the
@@ -244,19 +213,14 @@ export const getProjectById = (api: ManagementApiService, projectId: number) =>
  */
 export const listProjectsByName = (api: ManagementApiService, teamId: number, name: string) =>
   Effect.gen(function* () {
-    const matches: ProjectDetails[] = [];
+    const matches: management.ProjectResponse[] = [];
     const seenCursors = new Set<string>();
     let cursor: string | undefined;
     for (;;) {
-      const body = yield* api.request("list projects", (client) =>
-        client.GET("/teams/{team_id}/projects", {
-          params: {
-            path: { team_id: teamId },
-            query: { q: name, ...(cursor === undefined ? {} : { cursor }) },
-          },
-        }),
+      const page = yield* api.request(
+        "list projects",
+        management.listProjects({ teamId, q: name, cursor }),
       );
-      const page = Schema.decodeUnknownSync(ProjectPage)(body);
       matches.push(...page.items.filter((row) => row.name === name));
       if (!page.pagination.hasMore) break;
       const next = page.pagination.nextCursor;
@@ -298,19 +262,15 @@ export const createProject = (
   },
 ) =>
   Effect.gen(function* () {
-    const created = yield* api.request("create project", (client) =>
-      client.POST("/teams/{team_id}/create_project", {
-        params: { path: { team_id: teamId } },
-        body: {
-          projectName: props.name,
-          deploymentType: props.deploymentType,
-          ...(props.deploymentRegion === undefined
-            ? {}
-            : { deploymentRegion: props.deploymentRegion }),
-        },
+    const { projectId } = yield* api.request(
+      "create project",
+      management.createProject({
+        teamId,
+        projectName: props.name,
+        deploymentType: props.deploymentType,
+        deploymentRegion: props.deploymentRegion,
       }),
     );
-    const { projectId } = Schema.decodeUnknownSync(CreatedProject)(created);
     const details = yield* getProjectById(api, projectId);
     if (details === undefined) return yield* new CreatedProjectNotFound({ projectId });
     return details;
@@ -322,7 +282,7 @@ export const ProjectProvider = () =>
     Effect.gen(function* () {
       const api = yield* ManagementApi;
 
-      const attributesOf = (details: ProjectDetails) =>
+      const attributesOf = (details: management.ProjectResponse) =>
         prodDeploymentOf(api, details.id).pipe(
           Effect.map((prod): ProjectAttributes => ({
             projectId: details.id,
@@ -339,14 +299,9 @@ export const ProjectProvider = () =>
       /** The project with this slug in the team, or undefined. */
       const getBySlug = (teamId: number, slug: string) =>
         absentAsUndefined(
-          api.request("get project by slug", (client) =>
-            client.GET("/teams/{team_id_or_slug}/projects/{project_slug}", {
-              params: { path: { team_id_or_slug: String(teamId), project_slug: slug } },
-            }),
-          ),
-        ).pipe(
-          Effect.map((body) =>
-            body === undefined ? undefined : Schema.decodeUnknownSync(ProjectDetails)(body),
+          api.request(
+            "get project by slug",
+            management.getProjectBySlug({ teamIdOrSlug: String(teamId), projectSlug: slug }),
           ),
         );
 
@@ -356,7 +311,7 @@ export const ProjectProvider = () =>
        * Brings an existing project to the desired name. The team cannot
        * change, so a project in another team fails.
        */
-      const converge = (details: ProjectDetails, teamId: number, name: string) =>
+      const converge = (details: management.ProjectResponse, teamId: number, name: string) =>
         Effect.gen(function* () {
           if (details.teamId !== teamId) {
             return yield* new ProjectTeamChange({
@@ -366,13 +321,11 @@ export const ProjectProvider = () =>
             });
           }
           if (details.name === name) return yield* attributesOf(details);
-          const updated = yield* api.request("update project", (client) =>
-            client.PATCH("/projects/{project_id}", {
-              params: { path: { project_id: details.id } },
-              body: { name },
-            }),
+          const updated = yield* api.request(
+            "update project",
+            management.updateProject({ projectId: details.id, name }),
           );
-          return yield* attributesOf(Schema.decodeUnknownSync(ProjectDetails)(updated));
+          return yield* attributesOf(updated);
         });
 
       return {
@@ -503,10 +456,9 @@ export const ProjectProvider = () =>
         // Runs only with `RemovalPolicy.destroy()`: the default policy is `retain`.
         delete: Effect.fn(function* ({ output }) {
           yield* absentAsUndefined(
-            api.requestVoid("delete project", (client) =>
-              client.POST("/projects/{project_id}/delete", {
-                params: { path: { project_id: output.projectId } },
-              }),
+            api.request(
+              "delete project",
+              management.deleteProject({ projectId: output.projectId }),
             ),
           );
         }),

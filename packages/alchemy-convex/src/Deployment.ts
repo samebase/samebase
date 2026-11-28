@@ -58,6 +58,8 @@ import { OwnedBySomeoneElse, Unowned } from "alchemy/AdoptPolicy";
 import { diffBindings, isResolved } from "alchemy/Diff";
 import type { InputProps } from "alchemy/Input";
 import * as Provider from "alchemy/Provider";
+import * as deploymentApi from "@distilled.cloud/convex/deployment";
+import * as managementApi from "@distilled.cloud/convex/management";
 import * as Effect from "effect/Effect";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Redacted from "effect/Redacted";
@@ -68,6 +70,7 @@ import type { ComponentBinding } from "./Component.ts";
 import {
   absentAsUndefined,
   type ConvexApiError,
+  deploymentRequest,
   ManagementApi,
   type ManagementApiService,
   retryIdempotentWrite,
@@ -263,7 +266,11 @@ const CLOUD_URL =
  */
 export const siteUrlOf = (url: string): string => url.replace(/\.convex\.cloud$/, ".convex.site");
 
-/** One row of list_deployments, GET /deployments/{name}, and create_deployment. Only the fields the provider uses. */
+/**
+ * One row of list_deployments, GET /deployments/{name}, and create_deployment.
+ * Only the fields the provider uses. distilled 1.0.0-rc.20 accepts any value
+ * for these answers, which are unions.
+ */
 export const DeploymentRow = Schema.Struct({
   name: Schema.String,
   projectId: Schema.Number,
@@ -279,18 +286,16 @@ export const DeploymentRow = Schema.Struct({
 type DeploymentRow = typeof DeploymentRow.Type;
 const DeploymentRows = Schema.Array(DeploymentRow);
 
-/** GET https://<deployment>/api/v1/deployment_info, for a cloud deployment. Only the fields the provider uses. */
+/**
+ * GET https://<deployment>/api/v1/deployment_info, for a cloud deployment.
+ * Only the fields the provider uses. distilled 1.0.0-rc.20 accepts any value
+ * for this answer, which is a union.
+ */
 const DeploymentInfo = Schema.Struct({
   kind: Schema.Literal("cloud"),
   projectId: Schema.Number,
   deploymentType: Schema.String,
   reference: Schema.optionalKey(Schema.NullOr(Schema.String)),
-});
-
-/** GET https://<deployment>/api/v1/get_canonical_urls */
-const CanonicalUrls = Schema.Struct({
-  convexCloudUrl: Schema.String,
-  convexSiteUrl: Schema.String,
 });
 
 const targetOf = (
@@ -400,8 +405,6 @@ type Access =
     }
   | { readonly kind: "token"; readonly api: ManagementApiService };
 
-const ProjectSlugs = Schema.Struct({ slug: Schema.String, teamSlug: Schema.String });
-
 /** True for an answer that says this credential cannot read the object. */
 const isRefused = (error: ConvexApiError) =>
   error.status === 400 || error.status === 401 || error.status === 403 || error.status === 404;
@@ -417,10 +420,9 @@ export const DeploymentProvider = () =>
       /** The live deployment, or undefined after a 404. GET /deployments/{name} answers no preview identifier. */
       const getByName = (management: ManagementApiService, name: string) =>
         absentAsUndefined(
-          management.request("get deployment", (client) =>
-            client.GET("/deployments/{deployment_name}", {
-              params: { path: { deployment_name: name } },
-            }),
+          management.request(
+            "get deployment",
+            managementApi.getDeployment({ deploymentName: name }),
           ),
         ).pipe(
           Effect.map((body) =>
@@ -435,13 +437,9 @@ export const DeploymentProvider = () =>
         isDefault?: boolean,
       ) =>
         management
-          .request("list deployments", (client) =>
-            client.GET("/projects/{project_id}/list_deployments", {
-              params: {
-                path: { project_id: projectId },
-                query: { deploymentType: type, ...(isDefault === undefined ? {} : { isDefault }) },
-              },
-            }),
+          .request(
+            "list deployments",
+            managementApi.listDeployments({ projectId, deploymentType: type, isDefault }),
           )
           .pipe(Effect.map((body) => Schema.decodeUnknownSync(DeploymentRows)(body)));
 
@@ -508,8 +506,11 @@ export const DeploymentProvider = () =>
       ) =>
         Effect.gen(function* () {
           const info = Schema.decodeUnknownSync(DeploymentInfo)(
-            yield* api.deploymentRequest("get deployment info", deployment, key, (client) =>
-              client.GET("/deployment_info"),
+            yield* deploymentRequest(
+              "get deployment info",
+              deployment,
+              key,
+              deploymentApi.getDeploymentInfo({}),
             ),
           );
           const reference = info.reference ?? "";
@@ -521,10 +522,11 @@ export const DeploymentProvider = () =>
           ) {
             return undefined;
           }
-          const urls = Schema.decodeUnknownSync(CanonicalUrls)(
-            yield* api.deploymentRequest("get canonical urls", deployment, key, (client) =>
-              client.GET("/get_canonical_urls"),
-            ),
+          const urls = yield* deploymentRequest(
+            "get canonical urls",
+            deployment,
+            key,
+            deploymentApi.getCanonicalUrls({}),
           );
           return {
             projectId: info.projectId,
@@ -543,17 +545,12 @@ export const DeploymentProvider = () =>
         slugs: { readonly team: string; readonly project: string },
         projectId: number,
       ) =>
-        management
-          .request("get project", (client) =>
-            client.GET("/projects/{project_id}", { params: { path: { project_id: projectId } } }),
-          )
-          .pipe(
-            Effect.map((body) => {
-              const project = Schema.decodeUnknownSync(ProjectSlugs)(body);
-              return project.slug === slugs.project && project.teamSlug === slugs.team;
-            }),
-            Effect.catchIf(isRefused, () => Effect.succeed(false)),
-          );
+        management.request("get project", managementApi.getProject({ projectId })).pipe(
+          Effect.map(
+            (project) => project.slug === slugs.project && project.teamSlug === slugs.team,
+          ),
+          Effect.catchIf(isRefused, () => Effect.succeed(false)),
+        );
 
       /**
        * The narrowest credential that reaches the deployment. See {@link Access}.
@@ -749,10 +746,12 @@ export const DeploymentProvider = () =>
               if (!adopt) return yield* refuse(existing.name);
               return { target: existing, created: false };
             }
-            const row = yield* access.api.request("create deployment", (client) =>
-              client.POST("/projects/{project_id}/create_deployment", {
-                params: { path: { project_id: address.projectId } },
-                body: { type: news.type, reference: news.name },
+            const row = yield* access.api.request(
+              "create deployment",
+              managementApi.createDeployment({
+                projectId: address.projectId,
+                type: news.type,
+                reference: news.name,
               }),
             );
             return {
@@ -803,10 +802,9 @@ export const DeploymentProvider = () =>
               created && access.kind !== "deployKey"
                 ? absentAsUndefined(
                     retryIdempotentWrite(
-                      access.api.requestVoid("delete deployment", (client) =>
-                        client.POST("/deployments/{deployment_name}/delete", {
-                          params: { path: { deployment_name: target.name } },
-                        }),
+                      access.api.request(
+                        "delete deployment",
+                        managementApi.deleteDeployment({ deploymentName: target.name }),
                       ),
                     ),
                   ).pipe(
@@ -846,10 +844,9 @@ export const DeploymentProvider = () =>
           if (row.deploymentType === "prod") return yield* keep;
           yield* absentAsUndefined(
             retryIdempotentWrite(
-              management.requestVoid("delete deployment", (client) =>
-                client.POST("/deployments/{deployment_name}/delete", {
-                  params: { path: { deployment_name: output.name } },
-                }),
+              management.request(
+                "delete deployment",
+                managementApi.deleteDeployment({ deploymentName: output.name }),
               ),
             ),
           );

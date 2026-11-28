@@ -1,31 +1,24 @@
-// Effect wrapper around the official Convex platform client.
+// Effect wrapper around the operations of `@distilled.cloud/convex`.
 //
-// `@convex-dev/platform` is an openapi-fetch client: every call resolves to
-// `{ data, error, response }`. This service turns that into an Effect with one
-// typed error, resolves credentials lazily, and validates the fields the
-// provider relies on at runtime.
+// This service runs each operation with one typed error, without retries, and
+// with the response validation of distilled. It resolves credentials lazily.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseEnv } from "node:util";
-import { createDeploymentClient, createManagementClient } from "@convex-dev/platform";
+import * as ConvexCredentials from "@distilled.cloud/convex/Credentials";
+import type { ConvexOpContext } from "@distilled.cloud/convex/Protocol";
+import * as Retry from "@distilled.cloud/convex/Retry";
+import * as management from "@distilled.cloud/convex/management";
+import { ResponseValidation } from "@distilled.cloud/core";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import { FetchHttpClient } from "effect/http";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { Credentials, type ResolvedCredentials } from "./Credentials.ts";
-
-export type ManagementClient = ReturnType<typeof createManagementClient>;
-export type DeploymentClient = ReturnType<typeof createDeploymentClient>;
-
-/** Shape of every openapi-fetch result we consume. */
-export interface FetchResult<T> {
-  readonly data?: T;
-  readonly error?: unknown;
-  readonly response: Response;
-}
 
 /**
  * One error for every control-plane and deployment call. Resources branch on
@@ -44,35 +37,105 @@ const ErrorBody = Schema.Struct({
   message: Schema.optionalKey(Schema.String),
 });
 
-const toApiError = (operation: string, result: FetchResult<unknown>) => {
-  const body = Schema.decodeUnknownSync(Schema.NullishOr(ErrorBody))(result.error ?? null);
+/** The status and the JSON body, or null, of the error answer of one call. */
+interface ErrorAnswer {
+  readonly status: number;
+  readonly body: unknown;
+}
+
+const toApiError = (operation: string, answer: ErrorAnswer | undefined, error: unknown) => {
+  if (answer === undefined) {
+    // No error answer: the request failed, or a 2xx body does not match the schema of the
+    // operation. The parse error holds the body, so its message is not used.
+    const tag =
+      typeof error === "object" && error !== null && "_tag" in error ? String(error._tag) : "";
+    return new ConvexApiError({
+      operation,
+      status: 0,
+      message:
+        tag === "ConvexParseError"
+          ? `${operation}: the answer does not match the schema of the operation`
+          : `${operation} failed: ${error instanceof Error ? error.message : String(error)}`,
+    });
+  }
+  const body = Option.getOrUndefined(Schema.decodeUnknownOption(ErrorBody)(answer.body));
   const code = body?.code;
   return new ConvexApiError({
     operation,
-    status: result.response.status,
+    status: answer.status,
     ...(code === undefined ? {} : { code }),
-    message: body?.message ?? `${operation} failed with HTTP ${result.response.status}`,
+    message: body?.message ?? `${operation} failed with HTTP ${answer.status}`,
   });
 };
 
+/**
+ * Runs one distilled operation with `credentials`. distilled keeps only the
+ * message of an error answer, and {@link isRetryableWriteError} reads its
+ * Convex `code`, so the fetch of the call keeps the status and the body of an
+ * error answer. distilled retries some failed writes by default; a create
+ * must not run twice, so the call runs once.
+ */
+const run = <A, E>(
+  operation: string,
+  call: Effect.Effect<A, E, ConvexOpContext>,
+  credentials: Layer.Layer<ConvexCredentials.Credentials>,
+): Effect.Effect<A, ConvexApiError> =>
+  Effect.suspend(() => {
+    let answer: ErrorAnswer | undefined;
+    // Reads `fetch` at call time: tests stub it.
+    const fetch = async (input: string | URL | Request, init?: RequestInit) => {
+      const response = await globalThis.fetch(input, init);
+      if (!response.ok) {
+        const body: unknown = await response
+          .clone()
+          .json()
+          .catch(() => null);
+        answer = { status: response.status, body };
+      }
+      return response;
+    };
+    return call.pipe(
+      Retry.none,
+      Effect.provide(
+        Layer.mergeAll(
+          FetchHttpClient.layer,
+          Layer.succeed(FetchHttpClient.Fetch, fetch),
+          credentials,
+          ResponseValidation.additionalProperties,
+        ),
+      ),
+      Effect.mapError((error) => toApiError(operation, answer, error)),
+    );
+  });
+
+/**
+ * Runs one operation of `@distilled.cloud/convex/deployment` on a deployment
+ * with a deploy key. A bare deployment name means US East (N. Virginia), as
+ * the Convex CLI takes it. Pass the full URL for another region.
+ */
+export const deploymentRequest = <A, E>(
+  operation: string,
+  deploymentUrlOrName: string,
+  deployKey: Redacted.Redacted<string>,
+  call: Effect.Effect<A, E, ConvexOpContext>,
+): Effect.Effect<A, ConvexApiError> =>
+  run(
+    operation,
+    call,
+    ConvexCredentials.fromDeployment({
+      url: deploymentUrlOrName.startsWith("http")
+        ? deploymentUrlOrName
+        : `https://${deploymentUrlOrName}.convex.cloud`,
+      token: deployKey,
+    }),
+  );
+
 export interface ManagementApiService {
-  /** Run one management call with the resolved credentials. */
-  readonly request: <T>(
+  /** Run one operation of `@distilled.cloud/convex/management` with the resolved credentials. */
+  readonly request: <A, E>(
     operation: string,
-    run: (client: ManagementClient) => Promise<FetchResult<T>>,
-  ) => Effect.Effect<T, ConvexApiError>;
-  /** Run one management call whose success response has no body. */
-  readonly requestVoid: (
-    operation: string,
-    run: (client: ManagementClient) => Promise<FetchResult<unknown>>,
-  ) => Effect.Effect<void, ConvexApiError>;
-  /** Run one deployment-scoped call authenticated with a deploy key. */
-  readonly deploymentRequest: <T>(
-    operation: string,
-    deploymentUrlOrName: string,
-    deployKey: Redacted.Redacted<string>,
-    run: (client: DeploymentClient) => Promise<FetchResult<T>>,
-  ) => Effect.Effect<T, ConvexApiError>;
+    call: Effect.Effect<A, E, ConvexOpContext>,
+  ) => Effect.Effect<A, ConvexApiError>;
   /**
    * The team of the credential. A team access token and an OAuth token of a
    * team name it (`GET /token_details`). The Convex CLI login answers 403
@@ -108,41 +171,6 @@ const tokenPart = (value: string) => value.slice(value.indexOf("|") + 1);
 export class ManagementApi extends Context.Service<ManagementApi, ManagementApiService>()(
   "@samebase/alchemy-convex/ManagementApi",
 ) {}
-
-const attempt = <T>(operation: string, run: () => Promise<FetchResult<T>>) =>
-  Effect.tryPromise({
-    try: run,
-    catch: (cause) =>
-      new ConvexApiError({
-        operation,
-        status: 0,
-        message: cause instanceof Error ? cause.message : String(cause),
-      }),
-  });
-
-/** Reads `data` or fails with the HTTP status and the API's own code and message. */
-export const settle = <T>(
-  operation: string,
-  run: () => Promise<FetchResult<T>>,
-): Effect.Effect<T, ConvexApiError> =>
-  attempt(operation, run).pipe(
-    Effect.flatMap((result) =>
-      result.response.ok && result.data !== undefined
-        ? Effect.succeed(result.data)
-        : Effect.fail(toApiError(operation, result)),
-    ),
-  );
-
-/** For endpoints that answer with an empty body, such as delete calls. */
-export const settleVoid = (
-  operation: string,
-  run: () => Promise<FetchResult<unknown>>,
-): Effect.Effect<void, ConvexApiError> =>
-  attempt(operation, run).pipe(
-    Effect.flatMap((result) =>
-      result.response.ok ? Effect.void : Effect.fail(toApiError(operation, result)),
-    ),
-  );
 
 /**
  * True when an idempotent write can succeed on a new attempt:
@@ -192,11 +220,11 @@ export const absentAsUndefined = <A, R>(
     ),
   );
 
-/** GET /deployments/{name}: the project of the deployment. */
+/**
+ * GET /deployments/{name}: the project of the deployment. distilled
+ * 1.0.0-rc.20 accepts any value for this answer, which is a union.
+ */
 const DeploymentProject = Schema.Struct({ projectId: Schema.Number });
-
-/** GET /projects/{id}: the team of the project. */
-const ProjectTeam = Schema.Struct({ teamId: Schema.Number });
 
 /** A folder's `.convex/local/default/config.json`, as the Convex CLI writes it. */
 const LocalConfig = Schema.Struct({
@@ -275,7 +303,10 @@ const selectedDeployment = ():
   return name === undefined || name.startsWith("anonymous-") ? undefined : { kind: "cloud", name };
 };
 
-/** GET /token_details: the team of a team token, or the project of a project token. */
+/**
+ * GET /token_details: the team of a team token, or the project of a project
+ * token. distilled 1.0.0-rc.20 accepts any value for this answer.
+ */
 const TokenDetails = Schema.Union([
   Schema.Struct({ type: Schema.Literal("teamToken"), teamId: Schema.Number }),
   Schema.Struct({ type: Schema.Literal("projectToken"), projectId: Schema.Number }),
@@ -292,26 +323,11 @@ const makeService = (source: Effect.Effect<ResolvedCredentials>): ManagementApiS
     })),
   );
 
-  const client = Effect.cached(
+  const request: ManagementApiService["request"] = (operation, call) =>
     credentials.pipe(
-      Effect.map((resolved) => createManagementClient(Redacted.value(resolved.accessToken))),
-    ),
-  ).pipe(Effect.flatten);
-
-  const request: ManagementApiService["request"] = (operation, run) =>
-    client.pipe(Effect.flatMap((c) => settle(operation, () => run(c))));
-
-  const requestVoid: ManagementApiService["requestVoid"] = (operation, run) =>
-    client.pipe(Effect.flatMap((c) => settleVoid(operation, () => run(c))));
-
-  const deploymentRequest: ManagementApiService["deploymentRequest"] = (
-    operation,
-    deploymentUrlOrName,
-    deployKey,
-    run,
-  ) =>
-    settle(operation, () =>
-      run(createDeploymentClient(deploymentUrlOrName, Redacted.value(deployKey))),
+      Effect.flatMap((resolved) =>
+        run(operation, call, ConvexCredentials.fromToken(resolved.accessToken)),
+      ),
     );
 
   // Measured: a team access token answers `GET /token_details` with its
@@ -321,7 +337,7 @@ const makeService = (source: Effect.Effect<ResolvedCredentials>): ManagementApiS
   // `Effect.cached` only allocates the cache, so runSync makes one for this service.
   const tokenDetails = Effect.runSync(
     Effect.cached(
-      request("get token details", (c) => c.GET("/token_details")).pipe(
+      request("get token details", management.getTokenDetails({})).pipe(
         Effect.map((body) => Schema.decodeUnknownSync(TokenDetails)(body)),
         Effect.catchIf(
           (error) => error.status === 403,
@@ -358,16 +374,13 @@ const makeService = (source: Effect.Effect<ResolvedCredentials>): ManagementApiS
           selected.kind === "local"
             ? selected.projectId
             : Schema.decodeUnknownSync(DeploymentProject)(
-                yield* request("get deployment", (c) =>
-                  c.GET("/deployments/{deployment_name}", {
-                    params: { path: { deployment_name: selected.name } },
-                  }),
+                yield* request(
+                  "get deployment",
+                  management.getDeployment({ deploymentName: selected.name }),
                 ),
               ).projectId;
-        const project = yield* request("get project", (c) =>
-          c.GET("/projects/{project_id}", { params: { path: { project_id: projectId } } }),
-        );
-        return Schema.decodeUnknownSync(ProjectTeam)(project).teamId;
+        const project = yield* request("get project", management.getProject({ projectId }));
+        return project.teamId;
       }),
     ),
   );
@@ -388,8 +401,6 @@ const makeService = (source: Effect.Effect<ResolvedCredentials>): ManagementApiS
 
   return {
     request,
-    requestVoid,
-    deploymentRequest,
     teamId,
     isCredentialToken,
     isOAuthCredential,
