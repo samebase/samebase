@@ -101,6 +101,12 @@ const vHostBlockList = object({
   limitReached: boolean(),
 });
 
+/** The patterns of hosts that skip the sign-in page of a broker's CIMD layer, newest first. */
+const vSignInPageHostList = object({
+  hosts: array(object({ pattern: string(), createdAt: number() })),
+  limitReached: boolean(),
+});
+
 const vOff = object({ status: literal("off") });
 
 type Moderation = { issuer: string; key: string };
@@ -138,13 +144,21 @@ async function askBroker<A, E>(
   );
 }
 
-/** The newest sites that sign in at login.samebase.com, and its newest blocked hosts. */
+/**
+The newest sites that sign in at login.samebase.com, its newest blocked hosts, and its newest hosts
+that skip the sign-in page.
+*/
 export const readLoginBroker = action({
   access: "access_admin",
   args: {},
   returns: union(
     vOff,
-    object({ status: literal("on"), siteList: vSiteList, hostBlockList: vHostBlockList }),
+    object({
+      status: literal("on"),
+      siteList: vSiteList,
+      hostBlockList: vHostBlockList,
+      signInPageHostList: vSignInPageHostList,
+    }),
   ),
   handler: async () => {
     const moderation = readLoginModeration();
@@ -152,8 +166,8 @@ export const readLoginBroker = action({
       return { status: "off" as const };
     }
 
-    const [clientList, hostBlockList] = await askBroker(moderation, (broker) =>
-      Effect.all([broker.clients({ query: {} }), broker.hostBlocks()], {
+    const [clientList, hostBlockList, signInPageHostList] = await askBroker(moderation, (broker) =>
+      Effect.all([broker.clients({ query: {} }), broker.hostBlocks(), broker.signInPageHosts()], {
         concurrency: "unbounded",
       }),
     );
@@ -169,6 +183,10 @@ export const readLoginBroker = action({
       hostBlockList: {
         blocks: [...hostBlockList.blocks],
         limitReached: hostBlockList.limitReached,
+      },
+      signInPageHostList: {
+        hosts: [...signInPageHostList.hosts],
+        limitReached: signInPageHostList.limitReached,
       },
     };
   },
@@ -225,6 +243,30 @@ export const changeLoginHostBlock = action({
     const { changed } = await askBroker(moderation, (broker) =>
       broker.changeHostBlock({
         payload: { action: args.action, host: args.host.trim().toLowerCase() },
+      }),
+    );
+    return { status: "on" as const, changed };
+  },
+});
+
+/**
+Adds (`skip: true`) or removes a pattern of hosts that skip the sign-in page of login.samebase.com.
+The typed client refuses a pattern that is not a lower-case host or `*.` and a host, and the
+addition of a wildcard over a public suffix, before it sends the request.
+*/
+export const changeLoginSignInPageHost = action({
+  access: "access_admin",
+  args: { pattern: string(), skip: boolean() },
+  returns: union(vOff, object({ status: literal("on"), changed: boolean() })),
+  handler: async (_ctx, args) => {
+    const moderation = readLoginModeration();
+    if (moderation === null) {
+      return { status: "off" as const };
+    }
+
+    const { changed } = await askBroker(moderation, (broker) =>
+      broker.changeSignInPageHost({
+        payload: { pattern: args.pattern.trim().toLowerCase(), skip: args.skip },
       }),
     );
     return { status: "on" as const, changed };

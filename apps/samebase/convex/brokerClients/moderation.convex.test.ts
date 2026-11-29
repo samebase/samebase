@@ -1,4 +1,9 @@
-import { ClientList, HostBlockList, InvalidToken } from "@samebase/identity-broker/moderation-api";
+import {
+  ClientList,
+  HostBlockList,
+  InvalidToken,
+  SignInPageHostList,
+} from "@samebase/identity-broker/moderation-api";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { api } from "../_generated/api";
@@ -47,6 +52,11 @@ const siteList: typeof ClientList.Encoded = {
 const hostBlockList: typeof HostBlockList.Encoded = {
   blocks: [{ host: "spam.example.test", createdAt: 1_800_000_003_000 }],
   limitReached: false,
+};
+
+const signInPageHostList: typeof SignInPageHostList.Encoded = {
+  hosts: [{ pattern: "*.notes.example.test", createdAt: 1_800_000_004_000 }],
+  limitReached: true,
 };
 
 /** The broker's refusals as its README lists them: `{ error, error_description }`. */
@@ -117,6 +127,12 @@ describe("broker client moderation", () => {
           host: "spam.example.test",
         }),
       ).rejects.toThrow("Access denied");
+      await expect(
+        viewer.action(api.brokerClients.moderation.changeLoginSignInPageHost, {
+          pattern: "notes.example.test",
+          skip: true,
+        }),
+      ).rejects.toThrow("Access denied");
       expect(requests).toEqual([]);
     },
   );
@@ -139,27 +155,40 @@ describe("broker client moderation", () => {
         host: "spam.example.test",
       }),
     ).toEqual({ status: "off" });
+    expect(
+      await admin.action(api.brokerClients.moderation.changeLoginSignInPageHost, {
+        pattern: "notes.example.test",
+        skip: true,
+      }),
+    ).toEqual({ status: "off" });
     expect(requests).toEqual([]);
   });
 
-  it("reads the sites and the host blocks at login.samebase.com with its own key, and no site's file", async () => {
+  it("reads the sites, the host blocks and the hosts that skip the page at login.samebase.com with its own key, and no site's file", async () => {
     const t = makeConvexTest();
     vi.stubEnv("LOGIN_BROKER_MODERATION_KEY", LOGIN_MODERATION_KEY);
-    const requests = stubBroker((request) =>
-      jsonResponse(
-        new URL(request.url).pathname === "/moderation/host-blocks" ? hostBlockList : siteList,
-      ),
-    );
+    const requests = stubBroker((request) => {
+      const { pathname } = new URL(request.url);
+      return jsonResponse(
+        pathname === "/moderation/host-blocks"
+          ? hostBlockList
+          : pathname === "/moderation/sign-in-page-hosts"
+            ? signInPageHostList
+            : siteList,
+      );
+    });
     const admin = await viewerWith(t, "nicu@samebase.com");
 
     expect(await admin.action(api.brokerClients.moderation.readLoginBroker, {})).toEqual({
       status: "on",
       siteList: siteList.cimd,
       hostBlockList,
+      signInPageHostList,
     });
     expect(requests.map(({ url, authorization }) => [url, authorization])).toEqual([
       [`${LOGIN_ISSUER}/moderation/clients`, `Bearer ${LOGIN_MODERATION_KEY}`],
       [`${LOGIN_ISSUER}/moderation/host-blocks`, `Bearer ${LOGIN_MODERATION_KEY}`],
+      [`${LOGIN_ISSUER}/moderation/sign-in-page-hosts`, `Bearer ${LOGIN_MODERATION_KEY}`],
     ]);
   });
 
@@ -234,6 +263,37 @@ describe("broker client moderation", () => {
 
     // A host that is not a DNS name never reaches the broker.
     await expect(change("block", "https://spam.example.test/")).rejects.toThrow();
+    expect(requests).toHaveLength(2);
+  });
+
+  it("adds and removes a host that skips the sign-in page at login.samebase.com, and never adds a wildcard over a public suffix", async () => {
+    const t = makeConvexTest();
+    vi.stubEnv("LOGIN_BROKER_MODERATION_KEY", LOGIN_MODERATION_KEY);
+    const requests = stubBroker(() => jsonResponse({ changed: true }));
+    const admin = await viewerWith(t, "nicu@samebase.com");
+    const change = async (pattern: string, skip: boolean) =>
+      await admin.action(api.brokerClients.moderation.changeLoginSignInPageHost, {
+        pattern,
+        skip,
+      });
+
+    expect(await change(" *.Notes.Example.TEST ", true)).toEqual({ status: "on", changed: true });
+    expect(await change("*.notes.example.test", false)).toEqual({ status: "on", changed: true });
+    expect(requests.map(({ url, method, body }) => [url, method, body])).toEqual([
+      [
+        `${LOGIN_ISSUER}/moderation/sign-in-page-hosts`,
+        "POST",
+        { pattern: "*.notes.example.test", skip: true },
+      ],
+      [
+        `${LOGIN_ISSUER}/moderation/sign-in-page-hosts`,
+        "POST",
+        { pattern: "*.notes.example.test", skip: false },
+      ],
+    ]);
+
+    await expect(change("*.co.uk", true)).rejects.toThrow();
+    await expect(change("https://notes.example.test/", true)).rejects.toThrow();
     expect(requests).toHaveLength(2);
   });
 

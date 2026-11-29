@@ -12,6 +12,7 @@ const testState = vi.hoisted(() => ({
   readLoginBroker: vi.fn(),
   readLoginSiteFiles: vi.fn(),
   changeLoginHostBlock: vi.fn(),
+  changeLoginSignInPageHost: vi.fn(),
 }));
 
 vi.mock("convex/react", async (importOriginal) => {
@@ -25,6 +26,9 @@ vi.mock("convex/react", async (importOriginal) => {
       }
       if (name === getFunctionName(api.brokerClients.moderation.readLoginSiteFiles)) {
         return testState.readLoginSiteFiles;
+      }
+      if (name === getFunctionName(api.brokerClients.moderation.changeLoginSignInPageHost)) {
+        return testState.changeLoginSignInPageHost;
       }
       return testState.changeLoginHostBlock;
     },
@@ -82,6 +86,7 @@ describe("AdminBrokerClientsPage", () => {
     testState.readLoginSiteFiles.mockReset();
     testState.readLoginSiteFiles.mockResolvedValue({ status: "off" });
     testState.changeLoginHostBlock.mockReset();
+    testState.changeLoginSignInPageHost.mockReset();
   });
 
   it("says that moderation is off without the key", async () => {
@@ -117,6 +122,7 @@ describe("AdminBrokerClientsPage", () => {
         blocks: [{ host: "spam.example.test", createdAt: 2 }],
         limitReached: false,
       },
+      signInPageHostList: { hosts: [], limitReached: false },
     });
     testState.readLoginSiteFiles.mockResolvedValue({
       status: "on",
@@ -188,6 +194,62 @@ describe("AdminBrokerClientsPage", () => {
       expect(testState.changeLoginHostBlock).toHaveBeenLastCalledWith({
         action: "unblock",
         host: "spam.example.test",
+      });
+    } finally {
+      await page.unmount();
+    }
+  });
+
+  it("lists the hosts that skip the sign-in page, adds a typed pattern, says when the broker refuses one, and removes a row's", async () => {
+    testState.readLoginBroker.mockResolvedValue({
+      status: "on",
+      siteList: { clients: [], limitReached: false },
+      hostBlockList: { blocks: [], limitReached: false },
+      signInPageHostList: {
+        hosts: [{ pattern: "*.notes.example.test", createdAt: 2 }],
+        limitReached: true,
+      },
+    });
+    testState.changeLoginSignInPageHost.mockResolvedValueOnce({ status: "on", changed: true });
+    testState.changeLoginSignInPageHost.mockRejectedValueOnce(new Error("Refused."));
+    testState.changeLoginSignInPageHost.mockResolvedValue({ status: "on", changed: true });
+    const page = await renderPage();
+    try {
+      await act(async () => button(page.rootElement, "Skip page 1").click());
+      expect(page.rootElement.textContent).toContain("*.notes.example.test");
+      expect(page.rootElement.textContent).toContain("The newest 1 hosts.");
+
+      const submitPattern = async (pattern: string) => {
+        await act(async () =>
+          type(page.rootElement, "#admin-broker-clients-login-skip-pattern", pattern),
+        );
+        await act(async () => {
+          page.rootElement
+            .querySelector("#admin-broker-clients-login-skip-pattern")
+            ?.closest("form")
+            ?.requestSubmit();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+      };
+      await submitPattern("app.example.test");
+      expect(testState.changeLoginSignInPageHost).toHaveBeenLastCalledWith({
+        pattern: "app.example.test",
+        skip: true,
+      });
+      expect(page.rootElement.querySelector('[role="status"]')).toBeNull();
+
+      await submitPattern("*.co.uk");
+      expect(page.rootElement.querySelector('[role="status"]')?.textContent).toBe(
+        "The broker refused the change. Check the pattern.",
+      );
+
+      await act(async () => {
+        button(page.rootElement, "Remove").click();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(testState.changeLoginSignInPageHost).toHaveBeenLastCalledWith({
+        pattern: "*.notes.example.test",
+        skip: false,
       });
     } finally {
       await page.unmount();
