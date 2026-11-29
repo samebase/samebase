@@ -470,6 +470,11 @@ bytes of JSON is left out. The access token and `/userinfo` do not hold it.
 { "sub": "80351110224678912", "email": "ada@example.com", "email_verified": true,
   "preferred_username": "ada_l", "nickname": "Ada",
   "picture": "https://cdn.discordapp.com/avatars/80351110224678912/a1b2c3.png", "locale": "en-GB" }
+// linkedin
+{ "sub": "782bbtaQ", "name": "Ada Lovelace", "given_name": "Ada", "family_name": "Lovelace",
+  "picture": "https://media.licdn.com/dms/image/a1b2c3/profile-displayphoto-shrink_100_100/0/1",
+  "email": "ada@example.com", "email_verified": true,
+  "locale": { "country": "GB", "language": "en" } }
 ```
 
 Use the broker's `sub` to know the user, and the top-level `email` and `email_verified` to know the
@@ -545,9 +550,9 @@ which the broker gets tokens. A **connection** is one person's authorization of 
 the flow that makes it.
 
 `connectors` are the providers that users sign in with, in the order that the sign-in page and
-discovery name them. `@samebase/identity-broker/connectors` has `google`, `github` and `discord`,
-`oidc` for any OpenID Connect provider found through discovery, and `oauth` for a plain OAuth 2.0
-provider with your own `identity` function. Each connector's callback is
+discovery name them. `@samebase/identity-broker/connectors` has `google`, `github`, `discord` and
+`linkedin`, `oidc` for any OpenID Connect provider found through discovery, and `oauth` for a plain
+OAuth 2.0 provider with your own `identity` function. Each connector's callback is
 `<issuer>/connectors/<name>/callback`. `github` asks for `user:email` only, so GitHub sends the
 public profile.
 
@@ -573,15 +578,20 @@ positive `max_age` is a forced login. A connector with neither answers such a re
 `login_required`. Both are off by default, and `google` and `github` have neither.
 
 `selectAccount` sends `prompt=select_account` upstream on each sign-in. It is on by default, except
-for `oauth` and `discord`. An app's `prompt=select_account` is refused when a connector of the
-sign-in has it off. An app's `prompt=consent` shows the broker's page and goes no further upstream.
+for `oauth`, `discord` and `linkedin`. An app's `prompt=select_account` is refused when a connector
+of the sign-in has it off. An app's `prompt=consent` shows the broker's page and goes no further
+upstream.
 
 `userinfo: true` on `oidc` reads the user from the provider's `userinfo_endpoint` after the code
 exchange, for a provider whose id_token holds few claims. The answer must be JSON and name the
 id_token's `sub`, or the sign-in fails. `email`, `email_verified`, `name`, `picture` and the
 provider's profile then come from that answer alone. It is off by default; `discord` has it, since
-Discord's id_token holds only `sub`. For an OIDC connector, `name` is the provider's `name`, else
-its `nickname`, else its `preferred_username`.
+Discord's id_token holds only `sub`, and so has `linkedin`. For an OIDC connector, `name` is the
+provider's `name`, else its `nickname`, else its `preferred_username`.
+
+`linkedin` sends no PKCE and no nonce: LinkedIn refuses PKCE and returns no nonce. `state` still
+binds the callback to the browser's request. LinkedIn's id is per LinkedIn app (its discovery says
+`pairwise`), so a site that moves between brokers matches LinkedIn users by email.
 
 `integrations` are optional. Each one lets a client get the provider's own tokens for an API, with
 the `resource` of RFC 8707. `@samebase/identity-broker/integrations` has `convex`, `cloudflare` and

@@ -5,14 +5,19 @@
 - Added: the id_token holds `provider_profile`, the profile that the provider sent, when the granted
   scope holds both `email` and `profile`. For an OIDC connector it is the id_token's claims without
   the token's own; for `github` it is the body of `GET /user`. A profile over 8,000 bytes is left
-  out. The access token and `/userinfo` do not change. Discovery lists the claim. A sign-in stored
-  by 0.50.0 has no profile and gives no claim. See
+  out, and so is one that is not a JSON object, which an `oauth` connector's `identity` can store.
+  The access token and `/userinfo` do not change. Discovery lists the claim. A sign-in stored by
+  0.50.0 has no profile and gives no claim. See
   [The provider's profile](./README.md#the-providers-profile).
 - Added: `userinfo` on `Connectors.oidc` reads the user from the provider's userinfo endpoint after
   the code exchange. The answer must be JSON and name the id_token's `sub`, or the sign-in fails.
   The claims and the profile then come from that answer alone. Off by default.
 - Added: `Connectors.discord`, with `userinfo` and without `selectAccount`, `promptLogin` and
   `maxAge`, and Discord's mark on the sign-in page.
+- Added: `Connectors.linkedin`, as `discord`, and LinkedIn's mark on the sign-in page. It sends no
+  PKCE, which LinkedIn refuses, and no nonce, which LinkedIn does not return, through the new `pkce`
+  and `nonce` members of an OIDC connector, both on unless set to false. LinkedIn's `sub` is per
+  LinkedIn app.
 - Changed: the GitHub connector no longer asks for `read:user`, only `user:email`, so `GET /user`
   holds the public profile only.
 - Changed: an OIDC connector's `name` is the provider's `name`, else `nickname`, else

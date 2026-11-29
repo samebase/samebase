@@ -734,7 +734,7 @@ describe("authorization code flow with an OAuth connector", () => {
     }
     const createdSecond = Math.floor(stored.createdAt / 1000);
     idp.nextIdToken({
-      nonce: upstream.searchParams.get("nonce") ?? "",
+      nonce: upstream.searchParams.get("nonce") ?? undefined,
       authTime: args.authTime(createdSecond),
     });
     const callback = new URL(upstream.searchParams.get("redirect_uri") ?? "");
@@ -743,6 +743,7 @@ describe("authorization code flow with an OAuth connector", () => {
     const back = await h.fetchBroker(callback, { headers: txnCookie(started) });
     expect(back.status).toBe(302);
     return {
+      upstream,
       prompt: upstream.searchParams.get("prompt"),
       maxAge: upstream.searchParams.get("max_age"),
       location: new URL(back.headers.get("location") ?? ""),
@@ -807,6 +808,45 @@ describe("authorization code flow with an OAuth connector", () => {
     const signIn = await oidcSignIn(h, idp, { clientId, extra: {}, authTime: () => undefined });
     expect(signIn.location.searchParams.get("error")).toBe("server_error");
     expect(logged).toHaveBeenCalledWith('Connector "idp" failed: OperationProcessingError');
+  });
+
+  test("a connector without PKCE and nonce, as LinkedIn's, signs in and sends neither upstream", async () => {
+    const fetch = stubFetch();
+    const linkedinUserinfo = {
+      sub: "24400320",
+      name: "Ada Lovelace",
+      given_name: "Ada",
+      family_name: "Lovelace",
+      picture: "https://media.licdn.com/dms/image/a1b2c3/profile-displayphoto-shrink_100_100/0/1",
+      email: "ada@example.com",
+      email_verified: true,
+      locale: { country: "GB", language: "en" },
+    };
+    const idp = await fakeOidcUpstream(fetch, { userinfo: linkedinUserinfo });
+    const connector: Connector = { ...idp.connector, pkce: false, nonce: false };
+    const h = await createBroker({ fetch, config: { connectors: [connector] } });
+    const { clientId, clientSecret } = await h.registerClient({
+      appName: "My app",
+      redirectUri: REDIRECT_URI,
+    });
+    const signIn = await oidcSignIn(h, idp, {
+      clientId,
+      extra: { scope: "openid email profile" },
+      authTime: () => undefined,
+    });
+    expect(signIn.upstream.searchParams.has("code_challenge")).toBe(false);
+    expect(signIn.upstream.searchParams.has("nonce")).toBe(false);
+    const tokenRequest = fetch.requests.find(
+      (request) => request.url === "https://server.example.com/token",
+    );
+    const tokenBody = new URLSearchParams(await tokenRequest?.text());
+    expect(tokenBody.get("code")).toBe("upstream-code");
+    expect(tokenBody.has("code_verifier")).toBe(false);
+    const code = signIn.location.searchParams.get("code") ?? "";
+    const tokens = await exchange(h, { code, clientId, clientSecret, verifier: signIn.verifier });
+    const idToken = decodeJwt((await tokensOf(tokens)).id_token);
+    expect(idToken).toMatchObject({ sub: "idp:24400320", name: "Ada Lovelace" });
+    expect(idToken.provider_profile).toEqual(linkedinUserinfo);
   });
 
   test("a fresh login completes only with an upstream auth_time inside the request, give or take 60 seconds", async () => {

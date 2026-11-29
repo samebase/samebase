@@ -18,7 +18,9 @@ type Credentials = {
   /**
    * The provider whose accounts the connector signs in, such as `google`: lowercase letters, digits,
    * and hyphens. Every `sub` the connector makes is `<provider>:<upstreamId>`, so two connectors of
-   * one provider, such as two Google clients, give one account the same `sub`.
+   * one provider, such as two Google clients, give one account the same `sub`. LinkedIn's id is per
+   * LinkedIn app (its discovery says `pairwise`), so a site that moves between brokers matches
+   * LinkedIn users by email.
    */
   provider: string;
   /** Redacted, so a log line or an error that holds the connector does not print them. */
@@ -81,6 +83,16 @@ export type OidcConnector<Name extends string = string> = Credentials & {
    * `name` and `picture` then come from it alone. Off: they come from the id_token.
    */
   userinfo?: boolean;
+  /**
+   * Sends PKCE S256 upstream. Off only for a provider that refuses it, such as LinkedIn; `state`
+   * still binds the callback to the browser's request. Default: on.
+   */
+  pkce?: boolean;
+  /**
+   * Sends a `nonce` upstream and expects it in the id_token. Off only for a provider that returns
+   * none, such as LinkedIn; `state` still binds the callback to the browser's request. Default: on.
+   */
+  nonce?: boolean;
 };
 
 export type Connector<Name extends string = string> = OauthConnector<Name> | OidcConnector<Name>;

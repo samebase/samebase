@@ -2,7 +2,7 @@
 // callbacks, token and UserInfo. Each step that moves a sign-in on is one command that reads the
 // client's card in its own transaction (src/rules/authRequests.ts); a handler decides nothing that
 // a later step relies on. No command is retried.
-import { Cause, Clock, Effect, Exit, Redacted, Result, Schema } from "effect";
+import { Cause, Clock, Effect, Exit, Option, Redacted, Result, Schema } from "effect";
 import * as oauth from "oauth4webapi";
 import { command } from "./command.ts";
 import type { Connector } from "./connectors/types.ts";
@@ -782,6 +782,11 @@ export const upstreamCallback = (connector: Connector) =>
     );
   });
 
+/** A custom `identity` can store any text as the profile; one that is not a JSON object gives none. */
+const decodeProfile = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown)),
+);
+
 /**
  * `/token`. With no resolver mounted (`publicClients` false), a client id that is an https address
  * is refused, even when its card is stored.
@@ -851,7 +856,8 @@ export const token = Effect.fn("token")(function* (request: Request, publicClien
     );
   }
   // A public subject (OIDC Core 8): the provider's own id, the same in every app and every broker,
-  // so an app keeps its users' ids when it moves to another broker.
+  // so an app keeps its users' ids when it moves to another broker. LinkedIn's id is per LinkedIn
+  // app (`pairwise` in its discovery), so such an app matches LinkedIn users by email.
   const sub = `${connector.provider}:${exchange.identity.upstreamId}`;
   // Claims follow the granted scopes (OIDC Core 5.4); userinfo reads them from the access token.
   const scopes = exchange.scope.split(" ");
@@ -869,7 +875,7 @@ export const token = Effect.fn("token")(function* (request: Request, publicClien
   const { profile } = exchange.identity;
   const providerProfile: unknown =
     scopes.includes("email") && scopes.includes("profile") && profile !== undefined
-      ? JSON.parse(profile)
+      ? Option.getOrUndefined(decodeProfile(profile))
       : undefined;
   const [idToken, accessToken] = yield* Effect.promise(() =>
     Promise.all([

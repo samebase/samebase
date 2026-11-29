@@ -80,7 +80,14 @@ export type LoginAge =
   | { readonly kind: "forced" }
   | { readonly kind: "relay"; readonly maxAge: number };
 
-/** The authorization URL for a connector, with fresh state, PKCE pair and, for OIDC, a nonce. */
+function usesPkce(connector: OauthConnector | OidcConnector) {
+  return connector.kind === "oauth" || connector.pkce !== false;
+}
+
+/**
+ * The authorization URL for a connector, with fresh state and, unless the connector turns them off,
+ * a PKCE pair and, for OIDC, a nonce.
+ */
 export async function startUpstream(args: {
   connector: OauthConnector | OidcConnector;
   callbackUrl: string;
@@ -101,14 +108,20 @@ export async function startUpstream(args: {
     throw new Error(`Connector "${args.connector.name}" has an unsafe authorization endpoint`);
   }
   const state = oauth.generateRandomState();
+  // Without PKCE the verifier is still made and stored, and the code exchange leaves it out.
   const codeVerifier = oauth.generateRandomCodeVerifier();
-  const nonce = args.connector.kind === "oidc" ? oauth.generateRandomNonce() : undefined;
+  const nonce =
+    args.connector.kind === "oidc" && args.connector.nonce !== false
+      ? oauth.generateRandomNonce()
+      : undefined;
   url.searchParams.set("client_id", Redacted.value(args.connector.clientId));
   url.searchParams.set("redirect_uri", args.callbackUrl);
   url.searchParams.set("response_type", "code");
   url.searchParams.set("scope", args.connector.scopes.join(" "));
-  url.searchParams.set("code_challenge", await oauth.calculatePKCECodeChallenge(codeVerifier));
-  url.searchParams.set("code_challenge_method", "S256");
+  if (usesPkce(args.connector)) {
+    url.searchParams.set("code_challenge", await oauth.calculatePKCECodeChallenge(codeVerifier));
+    url.searchParams.set("code_challenge_method", "S256");
+  }
   url.searchParams.set("state", state);
   if (nonce !== undefined) {
     url.searchParams.set("nonce", nonce);
@@ -165,7 +178,7 @@ export async function finishUpstream(args: {
     clientAuth,
     params,
     args.callbackUrl,
-    args.codeVerifier,
+    usesPkce(args.connector) ? args.codeVerifier : oauth.nopkce,
     { [oauth.customFetch]: oauthFetch(args.fetch) },
   );
   if (args.connector.kind === "oauth") {

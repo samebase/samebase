@@ -673,7 +673,7 @@ export async function fakeOidcUpstream(
   const issuer = "https://server.example.com";
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "RS256", use: "sig" };
-  let next: { nonce: string; authTime: number | undefined } | undefined;
+  let next: { nonce: string | undefined; authTime: number | undefined } | undefined;
   fetch.json(`${issuer}/.well-known/openid-configuration`, {
     issuer,
     authorization_endpoint: `${issuer}/authorize`,
@@ -702,7 +702,7 @@ export async function fakeOidcUpstream(
         return Response.json({ error: "invalid_grant" }, { status: 400 });
       }
       const idToken = await new SignJWT({
-        nonce: next.nonce,
+        ...(next.nonce === undefined ? {} : { nonce: next.nonce }),
         ...(next.authTime === undefined ? {} : { auth_time: next.authTime }),
         acr: "urn:mace:incommon:iap:silver",
       })
@@ -731,7 +731,7 @@ export async function fakeOidcUpstream(
   };
   return {
     connector,
-    nextIdToken: (value: { nonce: string; authTime: number | undefined }) => {
+    nextIdToken: (value: { nonce: string | undefined; authTime: number | undefined }) => {
       next = value;
     },
   };

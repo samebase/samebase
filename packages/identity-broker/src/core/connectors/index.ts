@@ -72,6 +72,32 @@ export const discord = <R1 = never, R2 = never>(
 });
 
 /**
+ * LinkedIn as an OIDC connector, with its userinfo endpoint. LinkedIn refuses PKCE and returns no
+ * nonce, so the connector sends neither. `selectAccount` is off, so an app's
+ * `prompt=select_account` that offers this connector is refused. LinkedIn's `sub` is per LinkedIn
+ * app. Its name is `linkedin` unless `name` sets another.
+ */
+export const linkedin = <R1 = never, R2 = never>(
+  options: ClientSecrets<R1, R2> & { readonly name?: string },
+): ConnectorSpec<R1 | R2> => ({
+  kind: "oidc",
+  provider: "linkedin",
+  name: options.name ?? "linkedin",
+  label: "LinkedIn",
+  issuer: "https://www.linkedin.com/oauth",
+  scopes: ["openid", "profile", "email"],
+  promptLogin: false,
+  maxAge: false,
+  selectAccount: false,
+  userinfo: true,
+  pkce: false,
+  nonce: false,
+  tokenEndpointAuthMethod: "client_secret_post",
+  clientId: options.clientId,
+  clientSecret: options.clientSecret,
+});
+
+/**
  * Any OpenID Connect provider found through discovery. Set `promptLogin` only when the provider
  * documents `prompt=login`, `maxAge` only when it obeys `max_age` and returns `auth_time`, and
  * `userinfo` when its id_token holds too few claims.
