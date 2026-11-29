@@ -153,7 +153,7 @@ test("a store saved by 0.36.0 keeps every row and gets the tables that this buil
     registrations: [],
     blocks: [],
     blockEvents: [],
-    everyAppExemptions: [],
+    skipSignInPageEveryApp: [],
   });
   const block = { action: "block", kind: "owner", reason: "Spam", adminEmail: "a@b.c" } as const;
   expect(store.run("github.changeBlock", { ...block, githubId: "66" })).toEqual({ changed: true });
@@ -263,22 +263,8 @@ const cards044 = [
   },
 ];
 
-test("a store of 0.44.0 keeps its cards and gets the table that this build adds, and its cards decode on every store", async () => {
-  // The layout text that 0.44.0 records in `meta`, read from that version's `layoutStatements`.
-  const stored = readFileSync(new URL("./layout-0.44.0.sql", import.meta.url), "utf8").trimEnd();
-  const decode = Schema.decodeUnknownSync(tables.clients.schema);
-  const byClientId = (rows: ReadonlyArray<{ readonly doc: unknown }>) => rows.map((row) => row.doc);
-
-  // Memory: the store checks each document on its write.
-  const memory = new MemoryDb();
-  expect(cards044.map((card) => decode(card))).toEqual(cards044);
-  memory.step((tx) =>
-    Effect.runSync(Effect.forEach(cards044, (card) => tx.insert("clients", decode(card)))),
-  );
-  expect(memory.contents().clients).toEqual(cards044);
-
-  // SQL: the rows as 0.44.0 wrote them, the document text and its key columns.
-  const database = saved(stored);
+/** The cards as 0.44.0 to 0.48.0 write them: the document text and its key columns. */
+const insertCards = (database: DatabaseSync) => {
   for (const card of cards044) {
     database
       .prepare(
@@ -293,14 +279,42 @@ test("a store of 0.44.0 keeps its cards and gets the table that this build adds,
         card.github?.deploymentType ?? null,
       );
   }
+};
+
+const byClientId = (rows: ReadonlyArray<{ readonly doc: unknown }>) => rows.map((row) => row.doc);
+
+const readCards = (tx: TxShape<Tables>) =>
+  Effect.runSync(
+    Effect.forEach(cards044, (card) =>
+      tx.query("clients", "by_client_id", { eq: [card.clientId], order: "asc", limit: 2 }),
+    ),
+  ).flat();
+
+/** The names of the tables that a database holds. */
+const tablesOf = (database: DatabaseSync) =>
+  database
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`)
+    .all()
+    .map((row) => row.name);
+
+test("a store of 0.44.0 keeps its cards and gets the tables that this build adds, and its cards decode on every store", async () => {
+  // The layout text that 0.44.0 records in `meta`, read from that version's `layoutStatements`.
+  const stored = readFileSync(new URL("./layout-0.44.0.sql", import.meta.url), "utf8").trimEnd();
+  const decode = Schema.decodeUnknownSync(tables.clients.schema);
+
+  // Memory: the store checks each document on its write.
+  const memory = new MemoryDb();
+  expect(cards044.map((card) => decode(card))).toEqual(cards044);
+  memory.step((tx) =>
+    Effect.runSync(Effect.forEach(cards044, (card) => tx.insert("clients", decode(card)))),
+  );
+  expect(memory.contents().clients).toEqual(cards044);
+
+  // SQL: the rows as 0.44.0 wrote them.
+  const database = saved(stored);
+  insertCards(database);
   const store = sqliteTestStore(database, 2);
-  const read = (tx: TxShape<Tables>) =>
-    Effect.runSync(
-      Effect.forEach(cards044, (card) =>
-        tx.query("clients", "by_client_id", { eq: [card.clientId], order: "asc", limit: 2 }),
-      ),
-    ).flat();
-  expect(byClientId(sqliteStep(database, read))).toEqual(cards044);
+  expect(byClientId(sqliteStep(database, readCards))).toEqual(cards044);
   expect(store.db.contents().skipSignInPageHosts).toEqual([]);
   expect(store.run("cimd.skipSignInPage", { pattern: "app.test" })).toEqual({ changed: true });
   // The upgraded layout is this build's: the store opens again as it is.
@@ -328,6 +342,33 @@ test("a store of 0.44.0 keeps its cards and gets the table that this build adds,
     );
   });
   expect(fromConvex).toEqual(cards044);
+});
+
+// The layout text that 0.48.0 records in `meta`, read from that version's `layoutStatements`.
+const layout048 = readFileSync(new URL("./layout-0.48.0.sql", import.meta.url), "utf8").trimEnd();
+
+test("a store of 0.48.0 keeps its cards, drops its empty tables that this build lacks, and gets the tables that this build adds", () => {
+  const database = saved(layout048);
+  insertCards(database);
+  const store = sqliteTestStore(database, 2);
+  expect(byClientId(sqliteStep(database, readCards))).toEqual(cards044);
+  expect(store.db.contents()).toMatchObject({
+    skipSignInPageRepositories: [],
+    skipSignInPageEveryApp: [],
+  });
+  expect(tablesOf(database)).not.toContain("signInPageExemptions");
+  expect(tablesOf(database)).not.toContain("everyAppExemptions");
+  // The upgraded layout is this build's: the store opens again as it is.
+  sqliteTestStore(database, 3);
+  expect(byClientId(sqliteStep(database, readCards))).toEqual(cards044);
+});
+
+test("a store of 0.48.0 with a row in a table that this build lacks is refused", () => {
+  const database = saved(layout048);
+  database
+    .prepare(`INSERT INTO "everyAppExemptions" (doc, "reason") VALUES (?, ?)`)
+    .run(JSON.stringify({ reason: "Trusted" }), "Trusted");
+  expect(() => sqliteTestStore(database, 2)).toThrow('"everyAppExemptions"');
 });
 
 test("a rule that suspends between two writes stores neither, and its late write meets a closed Tx", async () => {

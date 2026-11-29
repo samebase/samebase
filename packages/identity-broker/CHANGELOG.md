@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.49.0
+
+- Changed: two tables of the GitHub layer are renamed, as the CIMD layer's `skipSignInPageHosts`:
+  `signInPageExemptions` is `skipSignInPageRepositories`, and `everyAppExemptions` is
+  `skipSignInPageEveryApp`. Their fields and indexes, and `/moderation/sign-in-page`, stay the same.
+- Changed: at its start, a SQL store drops each stored table that this build lacks when the table is
+  empty, and throws with the table's name when it holds a row. So a store of 0.48.0 whose two old
+  tables are empty gets the two new tables and keeps its other rows. A store with a row in an old
+  table does not start: remove those rows with 0.48.0 first (`/moderation/sign-in-page` with
+  `skip: false`), and set them again after the upgrade.
+- On Convex, the two old tables leave the component's schema and the deploy succeeds. Convex keeps
+  their documents, which this build does not read, so set again each row that you need.
+
 ## 0.48.0
 
 - Changed: `hosts` of `Registration.clientIdMetadataDocuments` is required. `hosts: "any"` gives the

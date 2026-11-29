@@ -67,7 +67,7 @@ export const githubTables = {
     indexes: { by_tenant_id: [s("tenantId")] },
   },
   /** The repository's cards skip the page while the tenant's owner and the client's are `ownerId`. */
-  signInPageExemptions: {
+  skipSignInPageRepositories: {
     schema: Schema.Struct({ tenantId: Str, ownerId: Str, reason: Str }),
     indexes: { by_tenant_id_and_owner_id: [s("tenantId"), s("ownerId")] },
   },
@@ -138,7 +138,7 @@ export const githubTables = {
     indexes: { by_at: [n("at")] },
   },
   /** At most one row: every card skips the sign-in page. Read through its index with no prefix. */
-  everyAppExemptions: {
+  skipSignInPageEveryApp: {
     schema: Schema.Struct({ reason: Str }),
     indexes: { by_reason: [s("reason")] },
   },

@@ -64,19 +64,19 @@ export const setExemption = (
   store.withTx((tx) =>
     Effect.gen(function* () {
       const tenantId = tenantIdOf(args.repositoryId);
-      const row = yield* first(tx, "signInPageExemptions", "by_tenant_id_and_owner_id", [
+      const row = yield* first(tx, "skipSignInPageRepositories", "by_tenant_id_and_owner_id", [
         tenantId,
         args.ownerId,
       ]);
       if (on && row === undefined) {
-        yield* tx.insert("signInPageExemptions", {
+        yield* tx.insert("skipSignInPageRepositories", {
           tenantId,
           ownerId: args.ownerId,
           reason: "Trusted team",
         });
       }
       if (!on && row !== undefined) {
-        yield* tx.delete("signInPageExemptions", row.id);
+        yield* tx.delete("skipSignInPageRepositories", row.id);
       }
     }),
   );

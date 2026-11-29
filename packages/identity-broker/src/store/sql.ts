@@ -83,11 +83,32 @@ const decodeIds = Schema.decodeUnknownSync(Schema.Array(IdRow));
 const decodeDocs = Schema.decodeUnknownSync(Schema.Array(DocRow));
 const parseJson = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
 
+const tableNameOf = (statement: string) => {
+  const match = /^CREATE TABLE IF NOT EXISTS "((?:[^"]|"")+)" \(/.exec(statement);
+  return match?.[1]?.replaceAll('""', '"');
+};
+
+/** The stored layout's statements, grouped by table: each table's statement, then its indexes. */
+const storedTables = (stored: string) => {
+  const groups: Array<{ readonly name: string; readonly statements: Array<string> }> = [];
+  for (const statement of stored.split(";\n")) {
+    const name = tableNameOf(statement);
+    const group = groups.at(-1);
+    if (name !== undefined) {
+      groups.push({ name, statements: [statement] });
+    } else if (group === undefined) {
+      throw new Error("The stored layout differs from this build's layout");
+    } else {
+      group.statements.push(statement);
+    }
+  }
+  return groups;
+};
+
 /**
- * Creates the layout, or checks that the stored one is this one. Run it inside the host's
- * transaction. A stored layout that lacks whole tables of this one, and differs in nothing else,
- * gets those tables, so a store of an earlier build keeps its rows. Any other difference is a
- * defect: such a change needs a migration.
+ * Creates the layout, or brings a stored one to this one. Run it inside the host's transaction.
+ * A stored table that this build lacks is dropped when it is empty, and a table of this build that
+ * the store lacks is created; any other difference, or a row in a table to drop, throws.
  */
 export const ensureLayout = (exec: Exec): void => {
   exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`, []);
@@ -97,15 +118,28 @@ export const ensureLayout = (exec: Exec): void => {
     if (current.value === layout) {
       return;
     }
-    const storedStatements = current.value.split(";\n");
-    const missing = tableNames.filter((table) => !storedStatements.includes(createTableSql(table)));
+    const known = new Set<string>(tableNames);
+    const groups = storedTables(current.value);
+    const kept = groups.filter((group) => known.has(group.name));
+    const keptNames = new Set(kept.map((group) => group.name));
     if (
-      missing.length === 0 ||
-      current.value !== layoutOf(tableNames.filter((table) => !missing.includes(table)))
+      kept.flatMap((group) => group.statements).join(";\n") !==
+      layoutOf(tableNames.filter((table) => keptNames.has(table)))
     ) {
       throw new Error("The stored layout differs from this build's layout");
     }
-    for (const statement of missing.flatMap(tableStatements)) {
+    const dropped = groups.filter((group) => !known.has(group.name));
+    for (const { name } of dropped) {
+      if (exec(`SELECT 1 FROM ${quote(name)} LIMIT 1`, []).length > 0) {
+        throw new Error(`The stored table "${name}" is not in this build's layout and holds rows`);
+      }
+    }
+    for (const { name } of dropped) {
+      exec(`DROP TABLE ${quote(name)}`, []);
+    }
+    for (const statement of tableNames
+      .filter((table) => !keptNames.has(table))
+      .flatMap(tableStatements)) {
       exec(statement, []);
     }
     exec(`UPDATE meta SET value = ? WHERE key = 'layout'`, [layout]);

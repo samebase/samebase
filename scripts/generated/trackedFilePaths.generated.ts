@@ -2113,6 +2113,7 @@ export const trackedFilePaths = [
   "packages/identity-broker/src/store/contract.ts",
   "packages/identity-broker/src/store/layout-0.36.0.sql",
   "packages/identity-broker/src/store/layout-0.44.0.sql",
+  "packages/identity-broker/src/store/layout-0.48.0.sql",
   "packages/identity-broker/src/store/memory.ts",
   "packages/identity-broker/src/store/sql.ts",
   "packages/identity-broker/src/store/tables.ts",

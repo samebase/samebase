@@ -88,7 +88,7 @@ const signIn = fc.record({ ref: strings, at: numbers }).map(({ ref, at }): Doc<"
 }));
 const exemption = fc
   .record({ tenantId: strings, ownerId: strings })
-  .map(({ tenantId, ownerId }): Doc<"signInPageExemptions"> => ({
+  .map(({ tenantId, ownerId }): Doc<"skipSignInPageRepositories"> => ({
     tenantId,
     ownerId,
     reason: "r",
@@ -111,7 +111,7 @@ const client = fc
 
 const written = fc.oneof(
   signIn.map((doc) => ({ table: "signIns" as const, doc })),
-  exemption.map((doc) => ({ table: "signInPageExemptions" as const, doc })),
+  exemption.map((doc) => ({ table: "skipSignInPageRepositories" as const, doc })),
   client.map((doc) => ({ table: "clients" as const, doc })),
 );
 
@@ -140,7 +140,7 @@ const rangeOf = (fields: ReadonlyArray<IndexField>) =>
     });
   });
 
-const fieldsOf = (table: "signIns" | "signInPageExemptions" | "clients", index: string) =>
+const fieldsOf = (table: "signIns" | "skipSignInPageRepositories" | "clients", index: string) =>
   Object.entries<ReadonlyArray<IndexField>>(tables[table].indexes).find(
     ([name]) => name === index,
   )?.[1] ?? [];
@@ -154,10 +154,10 @@ const query: fc.Arbitrary<Op> = fc.oneof(
       ...range,
     })),
   ),
-  fc.constantFrom(...indexNames.signInPageExemptions).chain((index) =>
-    rangeOf(fieldsOf("signInPageExemptions", index)).map((range): Op => ({
+  fc.constantFrom(...indexNames.skipSignInPageRepositories).chain((index) =>
+    rangeOf(fieldsOf("skipSignInPageRepositories", index)).map((range): Op => ({
       kind: "query",
-      table: "signInPageExemptions",
+      table: "skipSignInPageRepositories",
       index,
       ...range,
     })),

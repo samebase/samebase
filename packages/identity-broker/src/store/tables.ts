@@ -46,7 +46,7 @@ export const tableNames = [
   "signInBudgets",
   "apps",
   "tenants",
-  "signInPageExemptions",
+  "skipSignInPageRepositories",
   "connectorGrants",
   "events",
   "initialAccessTokens",
@@ -56,7 +56,7 @@ export const tableNames = [
   "registrations",
   "blocks",
   "blockEvents",
-  "everyAppExemptions",
+  "skipSignInPageEveryApp",
   "skipSignInPageHosts",
 ] as const satisfies ReadonlyArray<TableName>;
 

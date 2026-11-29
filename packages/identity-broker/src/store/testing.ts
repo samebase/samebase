@@ -6,13 +6,13 @@ import { Effect, Exit, Schema } from "effect";
 import { tables, type Doc, type IndexName, type Tables } from "./tables.ts";
 import { RowId, type Bound, type IndexValue, type Query, type TxShape } from "./Tx.ts";
 
-export const testTables = ["signIns", "signInPageExemptions", "clients"] as const;
+export const testTables = ["signIns", "skipSignInPageRepositories", "clients"] as const;
 type Table = (typeof testTables)[number];
 type Tx = TxShape<Tables>;
 
 export const indexNames = {
   signIns: ["by_at"],
-  signInPageExemptions: ["by_tenant_id_and_owner_id"],
+  skipSignInPageRepositories: ["by_tenant_id_and_owner_id"],
   clients: ["by_client_id", "by_ref", "by_remove_at", "by_github_app_id_and_deployment_type"],
 } as const satisfies { readonly [T in Table]: ReadonlyArray<IndexName<T>> };
 
@@ -30,8 +30,8 @@ const range = {
 const Written = Schema.Union([
   Schema.Struct({ table: Schema.Literal("signIns"), doc: tables.signIns.schema }),
   Schema.Struct({
-    table: Schema.Literal("signInPageExemptions"),
-    doc: tables.signInPageExemptions.schema,
+    table: Schema.Literal("skipSignInPageRepositories"),
+    doc: tables.skipSignInPageRepositories.schema,
   }),
   Schema.Struct({ table: Schema.Literal("clients"), doc: tables.clients.schema }),
 ]);
@@ -49,8 +49,8 @@ export const Op = Schema.Union([
   }),
   Schema.Struct({
     kind: Schema.Literal("query"),
-    table: Schema.Literal("signInPageExemptions"),
-    index: Schema.Literals(indexNames.signInPageExemptions),
+    table: Schema.Literal("skipSignInPageRepositories"),
+    index: Schema.Literals(indexNames.skipSignInPageRepositories),
     ...range,
   }),
   Schema.Struct({
@@ -106,7 +106,7 @@ const runQuery = (tx: Tx, op: QueryOp) => {
   switch (op.table) {
     case "signIns":
       return tx.query(op.table, op.index, queryOf(op)).pipe(Effect.map(docs));
-    case "signInPageExemptions":
+    case "skipSignInPageRepositories":
       return tx.query(op.table, op.index, queryOf(op)).pipe(Effect.map(docs));
     case "clients":
       return tx.query(op.table, op.index, queryOf(op)).pipe(Effect.map(docs));
@@ -119,9 +119,9 @@ const scan = (order: "asc" | "desc"): Array<QueryOp> => {
   const all = { kind: "query", eq: [], lower: null, upper: null, order, limit: 1_000 } as const;
   return [
     ...indexNames.signIns.map((index): QueryOp => ({ ...all, table: "signIns", index })),
-    ...indexNames.signInPageExemptions.map((index): QueryOp => ({
+    ...indexNames.skipSignInPageRepositories.map((index): QueryOp => ({
       ...all,
-      table: "signInPageExemptions",
+      table: "skipSignInPageRepositories",
       index,
     })),
     ...indexNames.clients.map((index): QueryOp => ({ ...all, table: "clients", index })),
@@ -142,7 +142,7 @@ const insert = (tx: Tx, written: typeof Written.Type) => {
   switch (written.table) {
     case "signIns":
       return tx.insert(written.table, written.doc);
-    case "signInPageExemptions":
+    case "skipSignInPageRepositories":
       return tx.insert(written.table, written.doc);
     case "clients":
       return tx.insert(written.table, written.doc);

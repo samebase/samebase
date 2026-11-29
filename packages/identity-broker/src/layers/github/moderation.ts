@@ -156,10 +156,10 @@ const activeFor = Effect.fnUntraced(function* (tenantId: string, ownerId: string
 /** The "every app" exemption, and every exemption of a repository, by repository and owner. */
 export const signInPage = Effect.fnUntraced(function* () {
   const tx = yield* GithubTx;
-  const everyApp = yield* unique(tx, "everyAppExemptions", "by_reason", []);
+  const everyApp = yield* unique(tx, "skipSignInPageEveryApp", "by_reason", []);
   const rows = yield* allBelow(
     tx,
-    "signInPageExemptions",
+    "skipSignInPageRepositories",
     "by_tenant_id_and_owner_id",
     [],
     MAX_LISTED_ROWS,
@@ -238,14 +238,14 @@ export const changeSignInPage = Effect.fnUntraced(function* (
 ) {
   const tx = yield* GithubTx;
   if (args.target.scope === "every_app") {
-    const row = yield* unique(tx, "everyAppExemptions", "by_reason", []);
+    const row = yield* unique(tx, "skipSignInPageEveryApp", "by_reason", []);
     if (args.skip === (row !== undefined)) {
       return unchanged;
     }
     if (row === undefined) {
-      yield* tx.insert("everyAppExemptions", { reason: args.reason });
+      yield* tx.insert("skipSignInPageEveryApp", { reason: args.reason });
     } else {
-      yield* tx.delete("everyAppExemptions", row.id);
+      yield* tx.delete("skipSignInPageEveryApp", row.id);
     }
     yield* rewriteEveryCard(args);
     return changed;
@@ -253,7 +253,7 @@ export const changeSignInPage = Effect.fnUntraced(function* (
 
   const tenantId = tenantIdOf(args.target.repositoryId);
   const ownerId = args.target.expectedOwnerId;
-  const row = yield* unique(tx, "signInPageExemptions", "by_tenant_id_and_owner_id", [
+  const row = yield* unique(tx, "skipSignInPageRepositories", "by_tenant_id_and_owner_id", [
     tenantId,
     ownerId,
   ]);
@@ -264,9 +264,9 @@ export const changeSignInPage = Effect.fnUntraced(function* (
     return unchanged;
   }
   if (row === undefined) {
-    yield* tx.insert("signInPageExemptions", { tenantId, ownerId, reason: args.reason });
+    yield* tx.insert("skipSignInPageRepositories", { tenantId, ownerId, reason: args.reason });
   } else {
-    yield* tx.delete("signInPageExemptions", row.id);
+    yield* tx.delete("skipSignInPageRepositories", row.id);
   }
   yield* rewriteTenant(tenantId, args);
   return changed;

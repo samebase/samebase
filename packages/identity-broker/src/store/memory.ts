@@ -37,7 +37,7 @@ const copyRows = (rows: Partial<Rows>): Rows => ({
   signInBudgets: new Map(rows.signInBudgets),
   apps: new Map(rows.apps),
   tenants: new Map(rows.tenants),
-  signInPageExemptions: new Map(rows.signInPageExemptions),
+  skipSignInPageRepositories: new Map(rows.skipSignInPageRepositories),
   connectorGrants: new Map(rows.connectorGrants),
   events: new Map(rows.events),
   initialAccessTokens: new Map(rows.initialAccessTokens),
@@ -47,7 +47,7 @@ const copyRows = (rows: Partial<Rows>): Rows => ({
   registrations: new Map(rows.registrations),
   blocks: new Map(rows.blocks),
   blockEvents: new Map(rows.blockEvents),
-  everyAppExemptions: new Map(rows.everyAppExemptions),
+  skipSignInPageEveryApp: new Map(rows.skipSignInPageEveryApp),
   skipSignInPageHosts: new Map(rows.skipSignInPageHosts),
 });
 
@@ -139,7 +139,7 @@ export class MemoryDb {
       signInBudgets: docs("signInBudgets"),
       apps: docs("apps"),
       tenants: docs("tenants"),
-      signInPageExemptions: docs("signInPageExemptions"),
+      skipSignInPageRepositories: docs("skipSignInPageRepositories"),
       connectorGrants: docs("connectorGrants"),
       events: docs("events"),
       initialAccessTokens: docs("initialAccessTokens"),
@@ -149,7 +149,7 @@ export class MemoryDb {
       registrations: docs("registrations"),
       blocks: docs("blocks"),
       blockEvents: docs("blockEvents"),
-      everyAppExemptions: docs("everyAppExemptions"),
+      skipSignInPageEveryApp: docs("skipSignInPageEveryApp"),
       skipSignInPageHosts: docs("skipSignInPageHosts"),
     };
   }
