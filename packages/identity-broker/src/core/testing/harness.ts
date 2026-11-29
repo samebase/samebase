@@ -296,7 +296,10 @@ const contentsOf = (store: Pick<TestStore, "withTx">) => () =>
         signInBudgets: yield* all("signInBudgets", "by_key"),
         apps: yield* all("apps", "by_app_id"),
         tenants: yield* all("tenants", "by_tenant_id"),
-        signInPageExemptions: yield* all("signInPageExemptions", "by_tenant_id_and_owner_id"),
+        skipSignInPageRepositories: yield* all(
+          "skipSignInPageRepositories",
+          "by_tenant_id_and_owner_id",
+        ),
         connectorGrants: yield* all("connectorGrants", "by_tenant_id_and_owner_id_and_connector"),
         events: yield* all("events", "by_github_owner_id"),
         initialAccessTokens: yield* all("initialAccessTokens", "by_token_hash"),
@@ -306,7 +309,7 @@ const contentsOf = (store: Pick<TestStore, "withTx">) => () =>
         registrations: yield* all("registrations", "by_at"),
         blocks: yield* all("blocks", "by_kind_and_github_id"),
         blockEvents: yield* all("blockEvents", "by_at"),
-        everyAppExemptions: yield* all("everyAppExemptions", "by_reason"),
+        skipSignInPageEveryApp: yield* all("skipSignInPageEveryApp", "by_reason"),
         skipSignInPageHosts: yield* all("skipSignInPageHosts", "by_pattern"),
       };
     }),

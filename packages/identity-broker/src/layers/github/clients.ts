@@ -146,11 +146,11 @@ export const exemptionOf = Effect.fnUntraced(function* (args: {
   readonly clientOwnerId: string;
 }) {
   const tx = yield* GithubTx;
-  if ((yield* unique(tx, "everyAppExemptions", "by_reason", [])) !== undefined) {
+  if ((yield* unique(tx, "skipSignInPageEveryApp", "by_reason", [])) !== undefined) {
     return "every_app" as const;
   }
   return args.currentOwnerId === args.clientOwnerId &&
-    (yield* unique(tx, "signInPageExemptions", "by_tenant_id_and_owner_id", [
+    (yield* unique(tx, "skipSignInPageRepositories", "by_tenant_id_and_owner_id", [
       args.tenantId,
       args.clientOwnerId,
     ])) !== undefined
