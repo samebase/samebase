@@ -14,7 +14,7 @@ const formatTime = (time: number) => new Date(time).toLocaleString();
 /** Moderation went off while the page was open: the broker changed nothing. */
 const MODERATION_OFF = "Moderation is off: the broker changed nothing.";
 
-/** The sites that sign in at login.samebase.com, and its host blocks. */
+/** The sites that sign in at login.samebase.com, its host blocks, and the hosts that skip its page. */
 export function AdminBrokerClientsPage() {
   return (
     <main
@@ -37,9 +37,16 @@ type ChangeLoginHostBlock = ReturnType<
   typeof useAction<typeof api.brokerClients.moderation.changeLoginHostBlock>
 >;
 
+type ChangeLoginSignInPageHost = ReturnType<
+  typeof useAction<typeof api.brokerClients.moderation.changeLoginSignInPageHost>
+>;
+
 function LoginBrokerModeration() {
   const readLoginBroker = useAction(api.brokerClients.moderation.readLoginBroker);
   const changeLoginHostBlock = useAction(api.brokerClients.moderation.changeLoginHostBlock);
+  const changeLoginSignInPageHost = useAction(
+    api.brokerClients.moderation.changeLoginSignInPageHost,
+  );
   const readLoginSiteFiles = useAction(api.brokerClients.moderation.readLoginSiteFiles);
   const loginBroker = useQuery({
     queryKey: ["admin-broker-clients-login-broker"],
@@ -76,6 +83,9 @@ function LoginBrokerModeration() {
         <TabsTrigger value="host-blocks">
           Host blocks {loginBroker.data.hostBlockList.blocks.length}
         </TabsTrigger>
+        <TabsTrigger value="skip-page">
+          Skip page {loginBroker.data.signInPageHostList.hosts.length}
+        </TabsTrigger>
       </TabsList>
       <TabsContent value="sites">
         <SitesSection siteList={loginBroker.data.siteList} files={files} />
@@ -84,6 +94,13 @@ function LoginBrokerModeration() {
         <HostBlocksSection
           hostBlockList={loginBroker.data.hostBlockList}
           changeLoginHostBlock={changeLoginHostBlock}
+          onChanged={refetch}
+        />
+      </TabsContent>
+      <TabsContent value="skip-page">
+        <SignInPageHostsSection
+          signInPageHostList={loginBroker.data.signInPageHostList}
+          changeLoginSignInPageHost={changeLoginSignInPageHost}
           onChanged={refetch}
         />
       </TabsContent>
@@ -302,6 +319,131 @@ function HostBlocksSection({
       {hostBlockList.limitReached ? (
         <p className="mt-4 text-sm text-muted-foreground">
           The newest {hostBlockList.blocks.length} blocks.
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+/** A form that adds a pattern of hosts that skip the sign-in page, and the patterns, each with a Remove. */
+function SignInPageHostsSection({
+  signInPageHostList,
+  changeLoginSignInPageHost,
+  onChanged,
+}: {
+  signInPageHostList: LoginBroker["signInPageHostList"];
+  changeLoginSignInPageHost: ChangeLoginSignInPageHost;
+  onChanged: () => Promise<void>;
+}) {
+  const [pattern, setPattern] = useState("");
+  // The pattern whose addition or removal runs: the form's, or a row's.
+  const [pending, setPending] = useState<{ skip: boolean; pattern: string } | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const submit = async (skip: boolean, target: string) => {
+    if (pending !== null) {
+      return;
+    }
+    setPending({ skip, pattern: target });
+    setMessage(null);
+    try {
+      const result = await changeLoginSignInPageHost({ pattern: target, skip });
+      setMessage(
+        result.status === "off"
+          ? MODERATION_OFF
+          : result.changed
+            ? null
+            : skip
+              ? "Already on the list."
+              : "Not on the list.",
+      );
+      if (skip) {
+        setPattern("");
+      }
+      await onChanged();
+    } catch {
+      setMessage("The broker refused the change. Check the pattern.");
+    } finally {
+      setPending(null);
+    }
+  };
+
+  return (
+    <>
+      <form
+        className="mt-4 grid max-w-xl gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit(true, pattern);
+        }}
+      >
+        <div className="grid gap-2">
+          <Label htmlFor="admin-broker-clients-login-skip-pattern">Pattern</Label>
+          <Input
+            id="admin-broker-clients-login-skip-pattern"
+            aria-describedby="admin-broker-clients-login-skip-pattern-help"
+            required
+            value={pattern}
+            onChange={(event) => setPattern(event.target.value)}
+          />
+          <p
+            id="admin-broker-clients-login-skip-pattern-help"
+            className="text-sm text-muted-foreground"
+          >
+            example.com, or *.example.com for each subdomain
+          </p>
+        </div>
+        <div>
+          <Button type="submit" disabled={pending !== null}>
+            {pending?.skip ? (
+              <>
+                <Loader2 className="animate-spin" />
+                Adding...
+              </>
+            ) : (
+              "Add"
+            )}
+          </Button>
+        </div>
+        {message === null ? null : (
+          <p className="text-sm text-muted-foreground" role="status">
+            {message}
+          </p>
+        )}
+      </form>
+      {signInPageHostList.hosts.length === 0 ? (
+        <p className="mt-6 text-sm text-muted-foreground">No hosts.</p>
+      ) : (
+        <ul className="mt-6 divide-y border-y">
+          {signInPageHostList.hosts.map((host) => (
+            <li key={host.pattern} className="flex items-center gap-3 py-3 text-sm">
+              <span className="min-w-0 flex-1 break-all">
+                {host.pattern}{" "}
+                <span className="text-muted-foreground">{formatTime(host.createdAt)}</span>
+              </span>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={pending !== null}
+                onClick={() => void submit(false, host.pattern)}
+              >
+                {pending?.skip === false && pending.pattern === host.pattern ? (
+                  <>
+                    <Loader2 className="animate-spin" />
+                    Removing...
+                  </>
+                ) : (
+                  "Remove"
+                )}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {signInPageHostList.limitReached ? (
+        <p className="mt-4 text-sm text-muted-foreground">
+          The newest {signInPageHostList.hosts.length} hosts.
         </p>
       ) : null}
     </>
