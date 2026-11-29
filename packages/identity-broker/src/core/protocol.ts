@@ -10,6 +10,8 @@ export type Validation<T> =
 const MAX_STATE_LENGTH = 4096;
 const MAX_REDIRECT_URI_LENGTH = 2048;
 const pkceValuePattern = /^[A-Za-z0-9\-._~]{43,128}$/;
+/** The `prompt` values of OIDC Core 3.1.2.1. */
+const PROMPT_VALUES = new Set(["none", "login", "consent", "select_account"]);
 
 export type TokenEndpointAuthMethod = "client_secret_post" | "client_secret_basic";
 
@@ -155,7 +157,7 @@ export function validateAuthorizeRest(
     return invalid(400, "invalid_request", "code_challenge_method must be S256.");
   }
   const prompt = (params.get("prompt") ?? "").split(/\s+/).filter((value) => value.length > 0);
-  if (prompt.some((value) => value !== "none" && value !== "login")) {
+  if (prompt.some((value) => !PROMPT_VALUES.has(value))) {
     return invalid(400, "invalid_request", "prompt value not supported");
   }
   if (prompt.includes("none") && prompt.length > 1) {

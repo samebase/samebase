@@ -130,6 +130,9 @@ describe("authorize", () => {
     );
     expect(mixed.ok).toBe(false);
     for (const prompt of ["consent", "login select_account"]) {
+      expect(validateAuthorizeRest(new URLSearchParams({ ...base, prompt }), target).ok).toBe(true);
+    }
+    for (const prompt of ["create", "consent unknown"]) {
       expect(validateAuthorizeRest(new URLSearchParams({ ...base, prompt }), target)).toMatchObject(
         {
           ok: false,

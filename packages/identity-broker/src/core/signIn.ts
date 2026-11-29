@@ -258,6 +258,8 @@ const loginAgeOn = (connector: Connector, asked: LoginAsked): LoginAge | undefin
 // Also an error_description at the return address, so no label (RFC 6749 section 4.1.2.1).
 const freshLoginRefusal =
   "This sign-in method cannot reauthenticate the user, which prompt=login or max_age asked for.";
+const selectAccountRefusal =
+  "A sign-in method here cannot show an account list, which prompt=select_account asked for.";
 
 /**
  * Sends the user to a connector for a stored request, with what the caller found for the
@@ -420,6 +422,8 @@ export const authorize = Effect.fn("authorize")(function* (
     freshLogin: rest.value.prompt.includes("login") || maxAge === 0,
     ...(maxAge === undefined || maxAge === 0 ? {} : { maxAge }),
   };
+  // prompt=consent: the page shows, also for a client whose card skips it (OIDC Core 3.1.2.1).
+  const consent = rest.value.prompt.includes("consent");
   const scopes = SCOPES.filter((scope) => rest.value.scopes.includes(scope));
   // The connectors the app named, else every one on the card. A name that the card does not hold
   // is a request error.
@@ -431,7 +435,7 @@ export const authorize = Effect.fn("authorize")(function* (
   // A login age that the one connector of the snapshot cannot serve is refused before anything is
   // stored or spent; the stored set is checked again below.
   const offered = connectorsNamed(broker, named.length === 0 ? card.connectors : named);
-  const snapshotDirect = offered.length === 1 && !card.confirm ? offered[0] : undefined;
+  const snapshotDirect = offered.length === 1 && !card.confirm && !consent ? offered[0] : undefined;
   if (snapshotDirect !== undefined && loginAgeOn(snapshotDirect, asked) === undefined) {
     return refusePage(freshLoginRefusal);
   }
@@ -476,8 +480,17 @@ export const authorize = Effect.fn("authorize")(function* (
   }
   // The stored set and `confirm`, as the rule read them from the card in its own step.
   const stored = connectorsNamed(broker, created.connectors);
+  // The broker has no account list of its own: prompt=select_account needs each connector of the
+  // set to ask its provider for one (OIDC Core 3.1.2.1).
+  if (
+    rest.value.prompt.includes("select_account") &&
+    stored.some((connector) => connector.selectAccount !== true)
+  ) {
+    yield* command("authRequests.abandon", { requestId });
+    return refusePage(selectAccountRefusal);
+  }
   // One stored connector and no page to show: straight to it (decision 5 of RFC 137).
-  const direct = stored.length === 1 && !created.confirm ? stored[0] : undefined;
+  const direct = stored.length === 1 && !created.confirm && !consent ? stored[0] : undefined;
   const setCookie = cookies.set(requestId, txnCookie);
   if (direct !== undefined) {
     const loginAge = loginAgeOn(direct, asked);
