@@ -1206,6 +1206,42 @@ describe("authorization code flow with an OAuth connector", () => {
     );
   });
 
+  test("prompt=consent shows the page to a card that skips it", async () => {
+    const h = await fakeBroker();
+    const { clientId } = await h.registerClient({ appName: "One", redirectUri: REDIRECT_URI });
+    const { challenge } = await pkce();
+    const direct = await h.fetchBroker(authorizeUrl(h, { clientId, challenge }));
+    expect(direct.status).toBe(302);
+    const page = await h.fetchBroker(
+      authorizeUrl(h, { clientId, challenge, extra: { prompt: "consent" } }),
+    );
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain("Continue with Fake");
+  });
+
+  test("prompt=select_account goes on only when each connector of the set asks for an account list", async () => {
+    const h = await fakeBroker({
+      connectors: (fake) => [
+        fake,
+        { ...fake, name: "picker", label: "Picker", selectAccount: true },
+      ],
+    });
+    const { clientId } = await h.registerClient({ appName: "Two", redirectUri: REDIRECT_URI });
+    const { challenge } = await pkce();
+    const extra = { prompt: "select_account" };
+    const refused = await h.fetchBroker(authorizeUrl(h, { clientId, challenge, extra }));
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toContain(
+      "A sign-in method here cannot show an account list, which prompt=select_account asked for.",
+    );
+    const named = await h.fetchBroker(
+      authorizeUrl(h, { clientId, challenge, extra: { ...extra, connector: "picker" } }),
+    );
+    expect(named.status).toBe(302);
+    const upstream = new URL(named.headers.get("location") ?? "");
+    expect(upstream.searchParams.get("prompt")).toBe("select_account");
+  });
+
   test("a card with only a connector that is not configured gets no sign-in", async () => {
     const h = await fakeBroker();
     vi.spyOn(console, "info").mockImplementation(() => {});

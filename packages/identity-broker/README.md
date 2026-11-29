@@ -155,8 +155,9 @@ A host skips the sign-in page when it matches `skipSignInPage` or a pattern of t
 `POST /moderation/sign-in-page-hosts` with `{ "pattern": "app.example.com", "skip": true }` (`false`
 removes it), with the rule of `skipSignInPage` (the list is not checked against `hosts`). When the
 sign-in has one connector (the layer has one, or the site sends `connector=`), it goes straight to
-it; with two and no choice, the page shows to choose. A change of the moderation list applies from
-the next sign-in, and a block still wins. For each pattern, accept that:
+it; with two and no choice, the page shows to choose. A site that sends `prompt=consent` gets the
+page also when its host skips it. A change of the moderation list applies from the next sign-in, and
+a block still wins. For each pattern, accept that:
 
 - The person does not see the site's host on the broker before the provider.
 - It covers every file on its hosts that can serve JSON, also one in an upload folder.
@@ -541,6 +542,10 @@ The broker keeps no session, so the provider answers an app's `prompt=login` and
 accepts the provider's login when its `auth_time` is within that age. With only `promptLogin`, a
 positive `max_age` is a forced login. A connector with neither answers such a request with
 `login_required`. Both are off by default, and `google` and `github` have neither.
+
+`selectAccount` sends `prompt=select_account` upstream on each sign-in. It is on by default, except
+for `oauth`. An app's `prompt=select_account` is refused when a connector of the sign-in has it off.
+An app's `prompt=consent` shows the broker's page and goes no further upstream.
 
 `integrations` are optional. Each one lets a client get the provider's own tokens for an API, with
 the `resource` of RFC 8707. `@samebase/identity-broker/integrations` has `convex`, `cloudflare` and

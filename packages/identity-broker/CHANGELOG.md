@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.50.0
+
+- Added: `/authorize` takes `prompt=consent` and `prompt=select_account` (OIDC Core 3.1.2.1).
+  `consent` shows the broker's page, also to a client whose host skips it, and goes no further
+  upstream. `select_account` goes on when each connector of the sign-in has `selectAccount`, which
+  `google`, `github` and `oidc` have by default, and is refused with a page when one has it off.
+  Other values are refused as before.
+
 ## 0.49.0
 
 - Changed: two tables of the GitHub layer are renamed, as the CIMD layer's `skipSignInPageHosts`:
