@@ -7,6 +7,11 @@ export type UpstreamIdentity = {
   emailVerified?: boolean;
   name?: string;
   picture?: string;
+  /**
+   * The provider's profile as JSON text, which the id_token gives as `provider_profile`: text, as
+   * the Convex host refuses member names that start with `$` or `_`.
+   */
+  profile?: string;
 };
 
 type Credentials = {
@@ -69,6 +74,13 @@ export type OidcConnector<Name extends string = string> = Credentials & {
    * cannot pass a user through with no click because an earlier app of this broker was approved.
    */
   selectAccount?: boolean;
+  /**
+   * After the code exchange, reads the user from the provider's `userinfo_endpoint` with the access
+   * token, for a provider whose id_token holds few claims, such as Discord's. The answer must be
+   * JSON and name the id_token's `sub` (OIDC Core 5.3.2); the profile, `email`, `email_verified`,
+   * `name` and `picture` then come from it alone. Off: they come from the id_token.
+   */
+  userinfo?: boolean;
 };
 
 export type Connector<Name extends string = string> = OauthConnector<Name> | OidcConnector<Name>;

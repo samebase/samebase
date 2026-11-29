@@ -121,6 +121,12 @@ test("start carries PKCE and nonce; finish validates the signed id_token and rea
       email: "ada@example.com",
       emailVerified: true,
       name: "Ada",
+      profile: JSON.stringify({
+        email: "ada@example.com",
+        email_verified: true,
+        name: "Ada",
+        sub: "idp-sub-1",
+      }),
     },
     authTimeSeconds: authTime,
   });

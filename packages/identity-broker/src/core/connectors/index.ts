@@ -39,7 +39,8 @@ export const github = <R1 = never, R2 = never>(
   // GitHub publishes RFC 8414 metadata for this issuer and sends it as `iss` on its
   // authorization response (RFC 9207).
   issuer: "https://github.com/login/oauth",
-  scopes: ["read:user", "user:email"],
+  // No `read:user`: with it, `/user` holds private members, and its body goes to the app.
+  scopes: ["user:email"],
   identity: githubIdentity,
   selectAccount: options.selectAccount ?? true,
   clientId: options.clientId,
@@ -47,8 +48,33 @@ export const github = <R1 = never, R2 = never>(
 });
 
 /**
+ * Discord as an OIDC connector. Its id_token holds only `sub`, so the user comes from its
+ * userinfo endpoint. Discord documents `prompt` as `consent` and `none` only, so `selectAccount` is
+ * off and an app's `prompt=select_account` that offers this connector is refused; a `prompt=login`
+ * or a `max_age` through it answers `login_required`. Its name is `discord` unless `name` sets
+ * another.
+ */
+export const discord = <R1 = never, R2 = never>(
+  options: ClientSecrets<R1, R2> & { readonly name?: string },
+): ConnectorSpec<R1 | R2> => ({
+  kind: "oidc",
+  provider: "discord",
+  name: options.name ?? "discord",
+  label: "Discord",
+  issuer: "https://discord.com",
+  scopes: ["openid", "identify", "email"],
+  promptLogin: false,
+  maxAge: false,
+  selectAccount: false,
+  userinfo: true,
+  clientId: options.clientId,
+  clientSecret: options.clientSecret,
+});
+
+/**
  * Any OpenID Connect provider found through discovery. Set `promptLogin` only when the provider
- * documents `prompt=login`, and `maxAge` only when it obeys `max_age` and returns `auth_time`.
+ * documents `prompt=login`, `maxAge` only when it obeys `max_age` and returns `auth_time`, and
+ * `userinfo` when its id_token holds too few claims.
  */
 export const oidc = <R1 = never, R2 = never>(
   options: ClientSecrets<R1, R2> & {
@@ -60,6 +86,7 @@ export const oidc = <R1 = never, R2 = never>(
     readonly promptLogin?: boolean;
     readonly maxAge?: boolean;
     readonly selectAccount?: boolean;
+    readonly userinfo?: boolean;
     readonly tokenEndpointAuthMethod?: "client_secret_post" | "client_secret_basic";
   },
 ): ConnectorSpec<R1 | R2> => ({
@@ -72,6 +99,7 @@ export const oidc = <R1 = never, R2 = never>(
   promptLogin: options.promptLogin ?? false,
   maxAge: options.maxAge ?? false,
   selectAccount: options.selectAccount ?? true,
+  userinfo: options.userinfo ?? false,
   ...(options.tokenEndpointAuthMethod === undefined
     ? {}
     : { tokenEndpointAuthMethod: options.tokenEndpointAuthMethod }),

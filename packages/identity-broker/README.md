@@ -449,6 +449,33 @@ export default Alchemy.Stack(
     issued it: a changed broker registers a new client there, and the old one stays at the old
     broker.
 
+### The provider's profile
+
+The id_token holds `provider_profile` when the granted scope holds both `email` and `profile`: the
+profile that the provider sent, as an object. For an OIDC connector it is the id_token's claims
+without the token's own (`iss`, `aud`, `exp`, `iat`, `nonce`, `at_hash` and the like), or the
+userinfo answer with `userinfo`; for `github` it is the body of `GET /user`. A profile over 8,000
+bytes of JSON is left out. The access token and `/userinfo` do not hold it.
+
+```jsonc
+// google
+{ "sub": "104325678901234567890", "email": "ada@example.com", "email_verified": true,
+  "name": "Ada Lovelace", "given_name": "Ada", "family_name": "Lovelace",
+  "picture": "https://lh3.googleusercontent.com/a/abc123" }
+// github, with GitHub's other public members
+{ "login": "ada", "id": 1234567, "avatar_url": "https://avatars.githubusercontent.com/u/1234567",
+  "name": "Ada Lovelace", "company": null, "blog": "", "location": "London", "email": null,
+  "bio": null, "public_repos": 8, "followers": 20, "created_at": "2011-01-25T18:44:36Z" }
+// discord
+{ "sub": "80351110224678912", "email": "ada@example.com", "email_verified": true,
+  "preferred_username": "ada_l", "nickname": "Ada",
+  "picture": "https://cdn.discordapp.com/avatars/80351110224678912/a1b2c3.png", "locale": "en-GB" }
+```
+
+Use the broker's `sub` to know the user, and the top-level `email` and `email_verified` to know the
+address and whether it is verified. `provider_profile` is the provider's data as it sent it, and the
+broker checks none of it.
+
 ### The development stage
 
 A development checkout gets its client from a stage `dev-<name>` of the app's stack, run on purpose,
@@ -518,9 +545,11 @@ which the broker gets tokens. A **connection** is one person's authorization of 
 the flow that makes it.
 
 `connectors` are the providers that users sign in with, in the order that the sign-in page and
-discovery name them. `@samebase/identity-broker/connectors` has `google` and `github`, `oidc` for
-any OpenID Connect provider found through discovery, and `oauth` for a plain OAuth 2.0 provider with
-your own `identity` function. Each connector's callback is `<issuer>/connectors/<name>/callback`.
+discovery name them. `@samebase/identity-broker/connectors` has `google`, `github` and `discord`,
+`oidc` for any OpenID Connect provider found through discovery, and `oauth` for a plain OAuth 2.0
+provider with your own `identity` function. Each connector's callback is
+`<issuer>/connectors/<name>/callback`. `github` asks for `user:email` only, so GitHub sends the
+public profile.
 
 ```ts
 import * as Connectors from "@samebase/identity-broker/connectors";
@@ -544,8 +573,15 @@ positive `max_age` is a forced login. A connector with neither answers such a re
 `login_required`. Both are off by default, and `google` and `github` have neither.
 
 `selectAccount` sends `prompt=select_account` upstream on each sign-in. It is on by default, except
-for `oauth`. An app's `prompt=select_account` is refused when a connector of the sign-in has it off.
-An app's `prompt=consent` shows the broker's page and goes no further upstream.
+for `oauth` and `discord`. An app's `prompt=select_account` is refused when a connector of the
+sign-in has it off. An app's `prompt=consent` shows the broker's page and goes no further upstream.
+
+`userinfo: true` on `oidc` reads the user from the provider's `userinfo_endpoint` after the code
+exchange, for a provider whose id_token holds few claims. The answer must be JSON and name the
+id_token's `sub`, or the sign-in fails. `email`, `email_verified`, `name`, `picture` and the
+provider's profile then come from that answer alone. It is off by default; `discord` has it, since
+Discord's id_token holds only `sub`. For an OIDC connector, `name` is the provider's `name`, else
+its `nickname`, else its `preferred_username`.
 
 `integrations` are optional. Each one lets a client get the provider's own tokens for an API, with
 the `resource` of RFC 8707. `@samebase/identity-broker/integrations` has `convex`, `cloudflare` and

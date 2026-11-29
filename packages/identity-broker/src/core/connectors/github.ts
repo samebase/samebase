@@ -1,7 +1,7 @@
 import { Option, Predicate, Schema } from "effect";
 import * as oauth from "oauth4webapi";
 import type { UpstreamIdentity } from "./types.ts";
-import { oauthFetch, type FetchFunction } from "./upstream.ts";
+import { oauthFetch, profileText, type FetchFunction } from "./upstream.ts";
 
 const USER_URL = "https://api.github.com/user";
 const EMAILS_URL = "https://api.github.com/user/emails";
@@ -53,6 +53,10 @@ export async function githubIdentity(
   }
   if (Predicate.isString(user["avatar_url"])) {
     identity.picture = user["avatar_url"];
+  }
+  const profile = profileText(body);
+  if (profile !== undefined) {
+    identity.profile = profile;
   }
   const emails = await githubJson(accessToken, EMAILS_URL, fetch);
   if (Array.isArray(emails)) {

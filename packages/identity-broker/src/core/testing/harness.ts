@@ -663,9 +663,13 @@ export function fakeUpstream(fetch: StubFetch, options: { userId?: string } = {}
  * A fake OpenID provider on `fetch`: discovery, JWKS, and a token endpoint that signs an id_token.
  * Its issuer, client, subject and `acr` come from the example ID Token of OpenID Connect Core 1.0
  * section 2; `nextIdToken` sets the nonce and the `auth_time` of the next one (`undefined`: the
- * claim is left out). The connector documents `prompt=login`.
+ * claim is left out). The connector documents `prompt=login`. With `userinfo`, the provider has a
+ * userinfo endpoint that answers it, and the connector reads it.
  */
-export async function fakeOidcUpstream(fetch: StubFetch) {
+export async function fakeOidcUpstream(
+  fetch: StubFetch,
+  options: { readonly userinfo?: { readonly [member: string]: unknown } } = {},
+) {
   const issuer = "https://server.example.com";
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "RS256", use: "sig" };
@@ -675,12 +679,16 @@ export async function fakeOidcUpstream(fetch: StubFetch) {
     authorization_endpoint: `${issuer}/authorize`,
     token_endpoint: `${issuer}/token`,
     jwks_uri: `${issuer}/jwks`,
+    ...(options.userinfo === undefined ? {} : { userinfo_endpoint: `${issuer}/userinfo` }),
     response_types_supported: ["code"],
     subject_types_supported: ["public"],
     id_token_signing_alg_values_supported: ["RS256"],
     code_challenge_methods_supported: ["S256"],
   });
   fetch.json(`${issuer}/jwks`, { keys: [jwk] });
+  if (options.userinfo !== undefined) {
+    fetch.json(`${issuer}/userinfo`, options.userinfo);
+  }
   fetch.plan({
     match: (request) =>
       request.url === `${issuer}/token` && request.method === "POST" && next !== undefined,
@@ -717,6 +725,7 @@ export async function fakeOidcUpstream(fetch: StubFetch) {
     scopes: ["openid"],
     promptLogin: true,
     maxAge: false,
+    userinfo: options.userinfo !== undefined,
     clientId: Redacted.make("s6BhdRkqt3"),
     clientSecret: Redacted.make("idp-secret"),
   };

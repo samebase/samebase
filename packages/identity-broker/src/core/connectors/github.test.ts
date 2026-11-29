@@ -86,7 +86,7 @@ const connector = Effect.runSync(
   ),
 );
 
-test("the real payloads give the id, the name, the avatar and the verified primary email", async () => {
+test("the real payloads give the id, the name, the avatar, the verified primary email and the /user body", async () => {
   const { seen, fetch } = stubGitHub(octocat, emails);
   const identity = await githubIdentity("gho_token", fetch);
   expect(identity).toEqual({
@@ -95,6 +95,7 @@ test("the real payloads give the id, the name, the avatar and the verified prima
     picture: "https://github.com/images/error/octocat_happy.gif",
     email: "octocat@github.com",
     emailVerified: true,
+    profile: JSON.stringify(octocat),
   });
   expect(seen.map((request) => new URL(request.url).pathname)).toEqual(["/user", "/user/emails"]);
   expect(seen[0]?.headers.get("user-agent")).toBe("identity-broker");

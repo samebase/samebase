@@ -183,20 +183,65 @@ export async function finishUpstream(args: {
   if (claims === undefined) {
     throw new Error(`Connector "${args.connector.name}" returned no id_token`);
   }
+  let source: { readonly [member: string]: unknown } = claims;
+  if (args.connector.userinfo === true) {
+    const response = await oauth.userInfoRequest(as, client, tokens.access_token, {
+      [oauth.customFetch]: oauthFetch(args.fetch),
+    });
+    // oauth4webapi does not verify the signature of a JWT answer.
+    if (response.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") {
+      throw new Error(`Connector "${args.connector.name}" answered userinfo without JSON`);
+    }
+    source = await oauth.processUserInfoResponse(as, client, claims.sub, response);
+  }
   // Each profile claim is kept when it has its type and left out when it does not.
   const identity: UpstreamIdentity = { upstreamId: claims.sub };
-  if (Predicate.isString(claims["email"])) {
-    identity.email = claims["email"];
+  if (Predicate.isString(source["email"])) {
+    identity.email = source["email"];
   }
-  if (Predicate.isBoolean(claims["email_verified"])) {
-    identity.emailVerified = claims["email_verified"];
+  if (Predicate.isBoolean(source["email_verified"])) {
+    identity.emailVerified = source["email_verified"];
   }
-  if (Predicate.isString(claims["name"])) {
-    identity.name = claims["name"];
+  for (const member of ["name", "nickname", "preferred_username"]) {
+    const name = source[member];
+    if (Predicate.isString(name) && name.length > 0) {
+      identity.name = name;
+      break;
+    }
   }
-  if (Predicate.isString(claims["picture"])) {
-    identity.picture = claims["picture"];
+  if (Predicate.isString(source["picture"])) {
+    identity.picture = source["picture"];
+  }
+  const profile = profileText(
+    Object.fromEntries(Object.entries(source).filter(([member]) => !TOKEN_MEMBERS.has(member))),
+  );
+  if (profile !== undefined) {
+    identity.profile = profile;
   }
   // oauth4webapi rejects an id_token whose `auth_time` is present and not a non-negative number.
   return { identity, authTimeSeconds: claims.auth_time };
+}
+
+/** The members of an id_token that describe the token, not the user. */
+const TOKEN_MEMBERS = new Set([
+  "iss",
+  "aud",
+  "exp",
+  "iat",
+  "nbf",
+  "jti",
+  "nonce",
+  "at_hash",
+  "c_hash",
+  "azp",
+  "auth_time",
+  "sid",
+  "_claim_sources",
+  "_claim_names",
+]);
+
+/** The provider's profile as JSON text; undefined when it is over 8,000 bytes of UTF-8. */
+export function profileText(profile: unknown): string | undefined {
+  const text = JSON.stringify(profile);
+  return new TextEncoder().encode(text).length <= 8000 ? text : undefined;
 }

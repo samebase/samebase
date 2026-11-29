@@ -164,6 +164,7 @@ describe("key set validation", () => {
       claims: { sub: "s", connector: "fake" },
       authTime: Date.now(),
       nonce: undefined,
+      providerProfile: undefined,
     });
     expect(decodeProtectedHeader(token).kid).toBe(kid);
     await expect(

@@ -752,12 +752,62 @@ describe("authorization code flow with an OAuth connector", () => {
     };
   }
 
-  async function oidcBroker() {
+  async function oidcBroker(options: Parameters<typeof fakeOidcUpstream>[1] = {}) {
     const fetch = stubFetch();
-    const idp = await fakeOidcUpstream(fetch);
+    const idp = await fakeOidcUpstream(fetch, options);
     const h = await createBroker({ fetch, config: { connectors: [idp.connector] } });
     return { h, idp };
   }
+
+  // Discord's userinfo answer: the members of a real sign-in, with made-up values. Its id_token
+  // holds `sub` and the token's own claims only.
+  const discordUserinfo = {
+    sub: "24400320",
+    email: "ada@example.com",
+    email_verified: true,
+    preferred_username: "ada_l",
+    nickname: "Ada",
+    picture: "https://cdn.discordapp.com/avatars/24400320/a1b2c3.png",
+    locale: "en-GB",
+  };
+
+  test("a connector with userinfo takes the claims and provider_profile from the userinfo answer", async () => {
+    const { h, idp } = await oidcBroker({ userinfo: discordUserinfo });
+    const { clientId, clientSecret } = await h.registerClient({
+      appName: "My app",
+      redirectUri: REDIRECT_URI,
+    });
+    const idTokenWith = async (scope: string) => {
+      const signIn = await oidcSignIn(h, idp, {
+        clientId,
+        extra: { scope },
+        authTime: () => undefined,
+      });
+      const code = signIn.location.searchParams.get("code") ?? "";
+      const tokens = await exchange(h, { code, clientId, clientSecret, verifier: signIn.verifier });
+      return decodeJwt((await tokensOf(tokens)).id_token);
+    };
+    const both = await idTokenWith("openid email profile");
+    expect(both).toMatchObject({
+      sub: "idp:24400320",
+      email: "ada@example.com",
+      email_verified: true,
+      name: "Ada",
+    });
+    expect(both.provider_profile).toEqual(discordUserinfo);
+    const emailOnly = await idTokenWith("openid email");
+    expect(emailOnly).toMatchObject({ email: "ada@example.com", email_verified: true });
+    expect(emailOnly.provider_profile).toBeUndefined();
+  });
+
+  test("a userinfo answer for another subject fails the sign-in", async () => {
+    const { h, idp } = await oidcBroker({ userinfo: { ...discordUserinfo, sub: "1" } });
+    const { clientId } = await h.registerClient({ appName: "My app", redirectUri: REDIRECT_URI });
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+    const signIn = await oidcSignIn(h, idp, { clientId, extra: {}, authTime: () => undefined });
+    expect(signIn.location.searchParams.get("error")).toBe("server_error");
+    expect(logged).toHaveBeenCalledWith('Connector "idp" failed: OperationProcessingError');
+  });
 
   test("a fresh login completes only with an upstream auth_time inside the request, give or take 60 seconds", async () => {
     // Every clock stands still: the provider's tokens, the broker's and the Store's.
@@ -1123,7 +1173,7 @@ describe("authorization code flow with an OAuth connector", () => {
     expect(html).toContain("<title>Sign in to app.test</title>");
     expect(html).not.toContain('class="sub"');
     expect(html).toContain(
-      "The app gets your name, picture, and email address. Samebase has not reviewed this app.",
+      "The app gets your name, picture, email address, and provider profile. Samebase has not reviewed this app.",
     );
     expect(html).toContain("Continue with Fake");
     // The host, the button, the privacy notice, the terms, and the attribution.

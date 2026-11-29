@@ -39,6 +39,8 @@ export async function signIdToken(args: {
   /** In milliseconds. Undefined: the token has no `auth_time` (OIDC Core section 2: optional). */
   authTime: number | undefined;
   nonce: string | undefined;
+  /** `provider_profile`, which only the id_token holds. Undefined: the token has none. */
+  providerProfile: unknown;
 }): Promise<string> {
   return await sign(
     args.keySet,
@@ -46,6 +48,7 @@ export async function signIdToken(args: {
       ...args.claims,
       ...(args.authTime === undefined ? {} : { auth_time: Math.floor(args.authTime / 1000) }),
       ...(args.nonce === undefined ? {} : { nonce: args.nonce }),
+      ...(args.providerProfile === undefined ? {} : { provider_profile: args.providerProfile }),
     },
     args.issuer,
     args.clientId,
@@ -131,6 +134,7 @@ export async function assertKeySetUsable(keySet: KeySet): Promise<void> {
       claims: { sub: "key-check", connector: "key-check" },
       authTime: Date.now(),
       nonce: undefined,
+      providerProfile: undefined,
     });
   } catch (error) {
     throw new Error(`IDENTITY_BROKER_KEYS key "${kid}" fails at sign: ${reason(error)}`);

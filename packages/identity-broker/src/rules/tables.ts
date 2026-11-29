@@ -22,6 +22,8 @@ export const UpstreamIdentity = Schema.Struct({
   emailVerified: opt(Schema.Boolean),
   name: opt(Str),
   picture: opt(Str),
+  /** The provider's profile as JSON text. */
+  profile: opt(Str),
 });
 
 /** A client id that is the https address of the client's metadata document. */

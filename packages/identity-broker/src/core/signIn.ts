@@ -202,6 +202,7 @@ const metadata = (
       "name",
       "picture",
       "connector",
+      "provider_profile",
     ],
     authorization_response_iss_parameter_supported: true,
     claims_parameter_supported: false,
@@ -865,6 +866,11 @@ export const token = Effect.fn("token")(function* (request: Request, publicClien
   if (scopes.includes("profile") && exchange.identity.picture !== undefined) {
     claims.picture = exchange.identity.picture;
   }
+  const { profile } = exchange.identity;
+  const providerProfile: unknown =
+    scopes.includes("email") && scopes.includes("profile") && profile !== undefined
+      ? JSON.parse(profile)
+      : undefined;
   const [idToken, accessToken] = yield* Effect.promise(() =>
     Promise.all([
       signIdToken({
@@ -874,6 +880,7 @@ export const token = Effect.fn("token")(function* (request: Request, publicClien
         claims,
         authTime: exchange.authTime,
         nonce: exchange.nonce,
+        providerProfile,
       }),
       signAccessToken({ keySet: keys, issuer: broker.issuer, clientId: exchange.clientId, claims }),
     ]),

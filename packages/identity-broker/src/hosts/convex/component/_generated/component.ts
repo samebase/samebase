@@ -84,6 +84,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
               emailVerified?: boolean;
               name?: string;
               picture?: string;
+              profile?: string;
               upstreamId: string;
             };
             liveGates: Array<{ live: Array<string>; prefix: string }>;
@@ -167,6 +168,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
               emailVerified?: boolean;
               name?: string;
               picture?: string;
+              profile?: string;
               upstreamId: string;
             };
             nonce?: string;
