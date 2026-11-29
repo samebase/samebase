@@ -26,8 +26,8 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { stripVTControlCharacters } from "node:util";
-import { createDeploymentClient } from "@convex-dev/platform";
-import type { paths } from "@convex-dev/platform/managementApi";
+import * as deploymentApi from "@distilled.cloud/convex/deployment";
+import * as management from "@distilled.cloud/convex/management";
 import { hashDirectory } from "alchemy/Command/Memo";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -38,10 +38,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import {
   absentAsUndefined,
+  deploymentRequest,
   type ManagementApiService,
   retryIdempotentWrite,
-  settle,
-  settleVoid,
 } from "./ManagementApi.ts";
 
 /** A value of the `env` prop: a string, or a secret such as `Config.Redacted("AUTH_SECRET")`. */
@@ -83,11 +82,7 @@ const sourceOf = (source: Source) =>
 export const PUSH_KEY_LIFETIME_MS = 2 * 60 * 60 * 1000;
 
 /** An action of a deploy key, such as `deployment:deploy`, from the generated schema. */
-export type DeployKeyAction = NonNullable<
-  NonNullable<
-    paths["/deployments/{deployment_name}/create_deploy_key"]["post"]["requestBody"]
-  >["content"]["application/json"]["allowedActions"]
->[number];
+export type DeployKeyAction = management.CreateDeployKeyRequestAllowedActionsItem;
 
 /** The only actions a key for `convex deploy` gets. */
 export const PUSH_KEY_ACTIONS = [
@@ -95,14 +90,6 @@ export const PUSH_KEY_ACTIONS = [
   "deployment:env:view",
   "deployment:env:write",
 ] as const satisfies readonly DeployKeyAction[];
-
-/** POST /deployments/{deployment_name}/create_deploy_key */
-const CreatedDeployKey = Schema.Struct({ deployKey: Schema.String });
-
-/** GET https://<deployment>.convex.cloud/api/v1/list_environment_variables */
-const EnvironmentVariableList = Schema.Struct({
-  environmentVariables: Schema.Record(Schema.String, Schema.String),
-});
 
 /** No `convex` package resolves from the app directory. */
 export class ConvexCliNotFound extends Schema.TaggedError<ConvexCliNotFound>()(
@@ -388,19 +375,20 @@ export const createDeployKey = (
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const oauth = yield* api.isOAuthCredential;
-    const created = yield* api.request("create deploy key", (client) =>
-      client.POST("/deployments/{deployment_name}/create_deploy_key", {
-        params: { path: { deployment_name: deployment } },
-        body: oauth
-          ? { name }
+    const created = yield* api.request(
+      "create deploy key",
+      management.createDeployKey(
+        oauth
+          ? { deploymentName: deployment, name }
           : {
+              deploymentName: deployment,
               name,
-              ...(allowedActions === undefined ? {} : { allowedActions: [...allowedActions] }),
+              allowedActions: allowedActions === undefined ? undefined : [...allowedActions],
               expiresAt: now + PUSH_KEY_LIFETIME_MS,
             },
-      }),
+      ),
     );
-    return Redacted.make(Schema.decodeUnknownSync(CreatedDeployKey)(created).deployKey);
+    return created.deployKey;
   });
 
 /**
@@ -417,11 +405,9 @@ export const deleteDeployKey = (
     if (yield* api.isCredentialToken(Redacted.value(key))) return;
     yield* absentAsUndefined(
       retryIdempotentWrite(
-        api.requestVoid("delete deploy key", (client) =>
-          client.POST("/deployments/{deployment_name}/delete_deploy_key", {
-            params: { path: { deployment_name: deployment } },
-            body: { id: Redacted.value(key) },
-          }),
+        api.request(
+          "delete deploy key",
+          management.deleteDeployKey({ deploymentName: deployment, id: Redacted.value(key) }),
         ),
       ),
     );
@@ -453,13 +439,12 @@ export const withPushKey = <A, E, R>(
 
 /** Every variable of the deployment with its value. */
 const listVariables = (url: string, key: Redacted.Redacted<string>) =>
-  settle("list environment variables", () =>
-    createDeploymentClient(url, Redacted.value(key)).GET("/list_environment_variables"),
-  ).pipe(
-    Effect.map(
-      (body) => Schema.decodeUnknownSync(EnvironmentVariableList)(body).environmentVariables,
-    ),
-  );
+  deploymentRequest(
+    "list environment variables",
+    url,
+    key,
+    deploymentApi.listEnvironmentVariables({}),
+  ).pipe(Effect.map((body) => body.environmentVariables));
 
 /** One call that sets variables, or removes those whose value is null. */
 export const writeVariables = (
@@ -467,11 +452,14 @@ export const writeVariables = (
   key: Redacted.Redacted<string>,
   changes: ReadonlyArray<{ readonly name: string; readonly value: string | null }>,
 ) =>
-  settleVoid("update environment variables", () =>
-    createDeploymentClient(url, Redacted.value(key)).POST("/update_environment_variables", {
-      body: { changes: changes.map(({ name, value }) => ({ name, value })) },
+  deploymentRequest(
+    "update environment variables",
+    url,
+    key,
+    deploymentApi.updateEnvironmentVariables({
+      changes: changes.map(({ name, value }) => ({ name, value })),
     }),
-  );
+  ).pipe(Effect.asVoid);
 
 export interface PushOptions {
   /** Deployment name, such as `happy-animal-123`. */

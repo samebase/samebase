@@ -21,6 +21,7 @@ import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import * as Alchemy from "alchemy";
 import * as Core from "@alchemy.run/test/Core";
 import * as Test from "@alchemy.run/test/Vitest";
+import * as management from "@distilled.cloud/convex/management";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
@@ -127,21 +128,16 @@ const getDeployment = (name: string) =>
   Effect.gen(function* () {
     const api = yield* ManagementApi;
     return yield* absentAsUndefined(
-      api.request("get deployment", (client) =>
-        client.GET("/deployments/{deployment_name}", {
-          params: { path: { deployment_name: name } },
-        }),
-      ),
+      api.request("get deployment", management.getDeployment({ deploymentName: name })),
     );
   });
 
 const listKeyNames = (deployment: string) =>
   Effect.gen(function* () {
     const api = yield* ManagementApi;
-    const body = yield* api.request("list deploy keys", (client) =>
-      client.GET("/deployments/{deployment_name}/list_deploy_keys", {
-        params: { path: { deployment_name: deployment } },
-      }),
+    const body = yield* api.request(
+      "list deploy keys",
+      management.listDeployKeys({ deploymentName: deployment }),
     );
     return Schema.decodeUnknownSync(Schema.Array(Named))(body).map((key) => key.name);
   });
@@ -152,26 +148,20 @@ const cleanup = (projectIds: ReadonlyArray<number>) =>
     const api = yield* ManagementApi;
     const ids = new Set(projectIds);
     const bySlug = yield* absentAsUndefined(
-      api.request("get project by slug", (client) =>
-        client.GET("/teams/{team_id_or_slug}/projects/{project_slug}", {
-          params: { path: { team_id_or_slug: team, project_slug: projectName } },
-        }),
+      api.request(
+        "get project by slug",
+        management.getProjectBySlug({ teamIdOrSlug: team, projectSlug: projectName }),
       ),
     );
-    if (bySlug !== undefined)
-      ids.add(Schema.decodeUnknownSync(Schema.Struct({ id: Schema.Number }))(bySlug).id);
+    if (bySlug !== undefined) ids.add(bySlug.id);
     for (const id of ids) {
-      const body = yield* absentAsUndefined(
-        api.request("get project", (client) =>
-          client.GET("/projects/{project_id}", { params: { path: { project_id: id } } }),
-        ),
+      const project = yield* absentAsUndefined(
+        api.request("get project", management.getProject({ projectId: id })),
       );
-      if (body === undefined) continue;
-      const { name } = Schema.decodeUnknownSync(Named)(body);
+      if (project === undefined) continue;
+      const { name } = project;
       assert(name.startsWith(PREFIX), `cleanup refused project ${id}`);
-      yield* api.requestVoid("delete project", (client) =>
-        client.POST("/projects/{project_id}/delete", { params: { path: { project_id: id } } }),
-      );
+      yield* api.request("delete project", management.deleteProject({ projectId: id }));
       report(`cleanup deleted project ${id} (${name})`);
     }
   });
@@ -304,10 +294,9 @@ const sequence = (created: number[], app: string) =>
         Schema.Struct({ previewIdentifier: Schema.optionalKey(Schema.NullOr(Schema.String)) }),
       ),
     )(
-      yield* api.request("list deployments", (client) =>
-        client.GET("/projects/{project_id}/list_deployments", {
-          params: { path: { project_id: first.projectId }, query: { deploymentType: "preview" } },
-        }),
+      yield* api.request(
+        "list deployments",
+        management.listDeployments({ projectId: first.projectId, deploymentType: "preview" }),
       ),
     );
     expect(previews.filter((row) => row.previewIdentifier === previewStage)).toEqual([]);
@@ -323,15 +312,9 @@ const sequence = (created: number[], app: string) =>
     );
 
     // 6. A preview deploy key alone, with no access token: create, push, delete.
-    const previewKey = Redacted.make(
-      Schema.decodeUnknownSync(Schema.Struct({ previewDeployKey: Schema.String }))(
-        yield* api.request("create preview deploy key", (client) =>
-          client.POST("/projects/{project_id}/create_preview_deploy_key", {
-            params: { path: { project_id: first.projectId } },
-            body: { name: "tmp-plane-live" },
-          }),
-        ),
-      ).previewDeployKey,
+    const { previewDeployKey: previewKey } = yield* api.request(
+      "create preview deploy key",
+      management.createPreviewDeployKey({ projectId: first.projectId, name: "tmp-plane-live" }),
     );
     const keyOptions = (deployKey: Redacted.Redacted<string>) => ({
       providers: Convex.providers(Convex.fromValues({ deployKey })),
@@ -363,15 +346,13 @@ const sequence = (created: number[], app: string) =>
 
     // 7. A production deploy key alone, with no access token: env and push, no Management API call.
     const now = Date.now();
-    const deployKey = Redacted.make(
-      Schema.decodeUnknownSync(Schema.Struct({ deployKey: Schema.String }))(
-        yield* api.request("create deploy key", (client) =>
-          client.POST("/deployments/{deployment_name}/create_deploy_key", {
-            params: { path: { deployment_name: first.name } },
-            body: { name: "tmp-plane-live", expiresAt: now + 31 * 60 * 1000 },
-          }),
-        ),
-      ).deployKey,
+    const { deployKey } = yield* api.request(
+      "create deploy key",
+      management.createDeployKey({
+        deploymentName: first.name,
+        name: "tmp-plane-live",
+        expiresAt: now + 31 * 60 * 1000,
+      }),
     );
     const deployKeyStack = Core.scratchStack(
       keyOptions(deployKey),

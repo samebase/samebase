@@ -56,6 +56,7 @@ import {
   STATE_STORE_VERSION,
   StateStoreError,
 } from "alchemy/State";
+import * as management from "@distilled.cloud/convex/management";
 import { fromConfig } from "./Credentials.ts";
 import { ProductionDeploymentNotFound } from "./Deployment.ts";
 import {
@@ -353,11 +354,7 @@ const createStoreProject = (api: ManagementApiService, teamId: number) =>
     );
     yield* absentAsUndefined(
       retryIdempotentWrite(
-        api.requestVoid("delete project", (client) =>
-          client.POST("/projects/{project_id}/delete", {
-            params: { path: { project_id: created.id } },
-          }),
-        ),
+        api.request("delete project", management.deleteProject({ projectId: created.id })),
       ),
     );
     return oldest;

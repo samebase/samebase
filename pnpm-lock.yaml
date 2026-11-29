@@ -887,9 +887,12 @@ importers:
 
   packages/alchemy-convex:
     dependencies:
-      '@convex-dev/platform':
-        specifier: 0.1.11
-        version: 0.1.11
+      '@distilled.cloud/convex':
+        specifier: 1.0.0-rc.20
+        version: 1.0.0-rc.20(effect@4.1.4)
+      '@distilled.cloud/core':
+        specifier: 1.0.0-rc.20
+        version: 1.0.0-rc.20(effect@4.1.4)
       '@samebase/alchemy-kit':
         specifier: workspace:^
         version: link:../alchemy-kit

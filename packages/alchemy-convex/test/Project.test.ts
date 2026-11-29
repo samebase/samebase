@@ -242,7 +242,7 @@ describe("Convex.Project", () => {
       const listings = fake.sent.filter((request) => request.path.endsWith("/projects"));
       expect(listings.map((request) => request.query.toString())).toEqual([
         `q=${NAME}`,
-        `q=${NAME}&cursor=1`,
+        `cursor=1&q=${NAME}`,
       ]);
     }),
   );

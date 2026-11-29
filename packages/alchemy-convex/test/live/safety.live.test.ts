@@ -12,6 +12,7 @@ import { adopt } from "alchemy/AdoptPolicy";
 import * as RemovalPolicy from "alchemy/RemovalPolicy";
 import * as Core from "@alchemy.run/test/Core";
 import * as Test from "@alchemy.run/test/Vitest";
+import * as management from "@distilled.cloud/convex/management";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
@@ -19,7 +20,6 @@ import { assert, expect, vi } from "vitest";
 import { fromConfig } from "../../src/Credentials.ts";
 import * as Convex from "../../src/index.ts";
 import { absentAsUndefined, ManagementApi, ManagementApiLive } from "../../src/ManagementApi.ts";
-import { ProjectPage } from "../../src/Project.ts";
 import { liveEnabled, liveTargets } from "./env.ts";
 
 const PREFIX = liveTargets.prefix;
@@ -78,14 +78,9 @@ const managementApi = ManagementApiLive().pipe(Layer.provide(fromConfig()));
 const getProject = (projectId: number) =>
   Effect.gen(function* () {
     const api = yield* ManagementApi;
-    const body = yield* absentAsUndefined(
-      api.request("get project", (client) =>
-        client.GET("/projects/{project_id}", { params: { path: { project_id: projectId } } }),
-      ),
+    return yield* absentAsUndefined(
+      api.request("get project", management.getProject({ projectId })),
     );
-    return body === undefined
-      ? undefined
-      : Schema.decodeUnknownSync(Schema.Struct({ name: Schema.String, slug: Schema.String }))(body);
   });
 
 /** Deletes every project of this run, found by id or by its two names. Refuses other names. */
@@ -95,12 +90,9 @@ const cleanup = (projectIds: ReadonlyArray<number>) =>
     const teamId = yield* api.teamId;
     const ids = new Set(projectIds);
     for (const name of [projectName, renamedName]) {
-      const page = Schema.decodeUnknownSync(ProjectPage)(
-        yield* api.request("list projects", (client) =>
-          client.GET("/teams/{team_id}/projects", {
-            params: { path: { team_id: teamId }, query: { q: name } },
-          }),
-        ),
+      const page = yield* api.request(
+        "list projects",
+        management.listProjects({ teamId, q: name }),
       );
       for (const row of page.items) if (row.name === name) ids.add(row.id);
     }
@@ -108,9 +100,7 @@ const cleanup = (projectIds: ReadonlyArray<number>) =>
       const current = yield* getProject(id);
       if (current === undefined) continue;
       assert(current.name.startsWith(PREFIX), `cleanup refused project ${id}`);
-      yield* api.requestVoid("delete project", (client) =>
-        client.POST("/projects/{project_id}/delete", { params: { path: { project_id: id } } }),
-      );
+      yield* api.request("delete project", management.deleteProject({ projectId: id }));
       console.log(`cleanup deleted project ${id} (${current.name})`);
     }
   });
