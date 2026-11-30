@@ -61,7 +61,12 @@ The answer to a `/api/*` request from the state that `state` reads. A failed rea
 its operation and status, and any other failure 500: no answer carries a token, a store body or an
 error message from elsewhere.
 */
-export const apiResponse = (url: URL, method: string, state: AlchemyState["Service"]) => {
+export const apiResponse = (
+  url: URL,
+  method: string,
+  state: AlchemyState["Service"],
+  signOut: string | null,
+) => {
   /** The fqns of a stage, in code-unit order for stable cursor pagination. */
   const resources = (stack: string, stage: string) =>
     Effect.map(state.list({ stack, stage }), (fqns) => [...fqns].sort(compareCodeUnits));
@@ -80,6 +85,9 @@ export const apiResponse = (url: URL, method: string, state: AlchemyState["Servi
     );
 
   const answer = Effect.gen(function* () {
+    if (url.pathname === "/api/session") {
+      return json({ signOut });
+    }
     if (url.pathname === "/api/health") {
       const version = yield* state.getVersion().pipe(Effect.orElseSucceed(() => null));
       return json(

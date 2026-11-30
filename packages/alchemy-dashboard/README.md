@@ -80,7 +80,8 @@ access: { policies: [{ decision: "allow", include: [{ emailDomain: "example.com"
   `access` application. The Worker checks the token itself (signature by the team's keys, the
   application's audience, the expiry), so in the seconds after a first deploy, before the Access
   application is in front of the Worker, `/api/*` answers 403 and no data. Cloudflare does not give
-  `ctx.access` to a Worker with static assets, so the gate does not use it.
+  `ctx.access` to a Worker with static assets, so the gate does not use it. Its sign-out is the
+  Access logout on the dashboard's host, `/cdn-cgi/access/logout`, which ends the Access session.
 - `PublicGate`: lets everyone in. Anyone with the URL sees every stack, stage and resource name of
   the store. Use it only without `access`.
 - `dashboardWorkerProps`: the compatibility date, the UI as static assets with the single-page
@@ -113,6 +114,8 @@ are query parameters. The schemas of the answers are in `src/schema.ts`.
 
 - `/api/health`: `{ ok, stateStoreVersion }`, or `503` when the store cannot be read or has a
   version that the dashboard does not read.
+- `/api/session`: `{ signOut }`, the address that ends the session, or `null` when the gate has
+  none.
 - `/api/stacks`: `{ stacks }`.
 - `/api/stages?stack=<stack>`: `{ stack, stages }`.
 - `/api/stage?stack=<stack>&stage=<stage>`: for a stage of at most 20 resources, `complete: true`
@@ -134,4 +137,5 @@ pnpm --filter @samebase/alchemy-dashboard dev
 ```
 
 The dev server serves the UI and the API over a mock store with sample stacks, through the same
-dashboard Effect, client and sanitizer as the Worker. It needs no Cloudflare account.
+dashboard Effect, client and sanitizer as the Worker. It needs no Cloudflare account. Set
+`DASHBOARD_SIGN_OUT` to an address to show the sign-out button.

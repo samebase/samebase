@@ -5,6 +5,7 @@ import * as Schema from "effect/Schema";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { FIXTURE_SECRETS, fleetStage } from "../dev/fixtures.ts";
 import { MOCK_TOKEN, mockStateStore, serveDashboard, storeClient } from "../dev/mockStateStore.ts";
+import { PublicGate } from "../src/cloudflare.ts";
 import { alchemyDashboard } from "../src/index.ts";
 import { assembleStagePayload, parseWithoutSecretValues, rowRecord } from "../src/sanitize.ts";
 import { StageAnswer, StageRows } from "../src/schema.ts";
@@ -53,6 +54,28 @@ describe("alchemyDashboard", () => {
       expect(response.status).toBe(403);
       expect(response.headers.get("cache-control")).toBe("no-store");
     }
+    expect(reads).toEqual([]);
+  });
+
+  it("answers /api/session with no sign-out behind PublicGate, without a read of the store", async () => {
+    const reads: string[] = [];
+    const state = storeClient(async (sent) => {
+      reads.push(sent.url);
+      return mockStateStore()(sent);
+    });
+    const gate = await Effect.runPromise(
+      Effect.provide(
+        Effect.gen(function* () {
+          return yield* Gate;
+        }),
+        PublicGate,
+      ),
+    );
+    const response = await serveDashboard(request("/api/session"), state, gate);
+    expect({ status: response.status, body: await response.json() }).toEqual({
+      status: 200,
+      body: { signOut: null },
+    });
     expect(reads).toEqual([]);
   });
 

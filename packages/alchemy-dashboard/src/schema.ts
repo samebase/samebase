@@ -176,6 +176,9 @@ export const Health = Schema.Struct({
   stateStoreVersion: Schema.NullOr(Schema.Number),
 });
 
+/** `GET /api/session`: the address that ends the session, or null when the gate has none. */
+export const Session = Schema.Struct({ signOut: Schema.NullOr(Schema.String) });
+
 export const Stacks = Schema.Struct({ stacks: Strings });
 
 export const Stages = Schema.Struct({ stack: Schema.String, stages: Strings });

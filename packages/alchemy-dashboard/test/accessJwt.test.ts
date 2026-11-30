@@ -1,7 +1,8 @@
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Effect from "effect/Effect";
 import { describe, expect, it } from "vite-plus/test";
-import { verifyAccessToken } from "../src/accessJwt.ts";
+import { mockStateStore, serveDashboard, storeClient } from "../dev/mockStateStore.ts";
+import { accessTokenGate, verifyAccessToken } from "../src/accessJwt.ts";
 
 const RS256 = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
 const TEAM = "https://acme.cloudflareaccess.com";
@@ -84,5 +85,24 @@ describe("verifyAccessToken", () => {
       Effect.runPromise(verifyAccessToken(token, AUD, NOW, keysOf));
     expect(await failing(async () => Promise.reject(new Error("down")))).toBe(false);
     expect(await failing(async () => ({ keys: "none" }))).toBe(false);
+  });
+});
+
+describe("accessTokenGate", () => {
+  it("answers /api/session with the Access logout to a signed-in caller only", async () => {
+    const gate = accessTokenGate(Effect.succeed(AUD), async () => certs);
+    const state = storeClient(mockStateStore());
+    const session = (headers: Record<string, string>) =>
+      serveDashboard(
+        new Request("https://dashboard.example/api/session", { headers }),
+        state,
+        gate,
+      ).then(async (response) => ({ status: response.status, body: await response.json() }));
+    const token = await sign({ ...claims, exp: Math.floor(Date.now() / 1000) + 60 });
+    expect(await session({ "cf-access-jwt-assertion": token })).toEqual({
+      status: 200,
+      body: { signOut: "/cdn-cgi/access/logout" },
+    });
+    expect((await session({})).status).toBe(403);
   });
 });

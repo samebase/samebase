@@ -6,7 +6,7 @@ import * as Output from "alchemy/Output";
 import { RuntimeContext } from "alchemy/RuntimeContext";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { verifyAccessToken } from "./accessJwt.ts";
+import { accessTokenGate } from "./accessJwt.ts";
 import { AlchemyState, Gate } from "./services.ts";
 import {
   DEFAULT_STATE_STORE_WORKER,
@@ -60,25 +60,14 @@ after a deploy, before the application is in front of the Worker.
 
 The Worker checks the token itself: Cloudflare does not give `ctx.access` to a Worker with static
 assets. Alchemy names the application of the `access` prop `<Worker>/Access`; its audience is bound
-to the Worker as `CLOUDFLARE_ACCESS_AUD`.
+to the Worker as `CLOUDFLARE_ACCESS_AUD`. Its sign-out is the Access logout on the Worker's own host.
 */
 export const AccessGate = Layer.effect(
   Gate,
   Effect.gen(function* () {
     const worker = yield* Cloudflare.Worker;
     const application = yield* Cloudflare.Access.Application.ref(`${worker.LogicalId}/Access`);
-    const audience = yield* Output.named(application.aud, "CLOUDFLARE_ACCESS_AUD");
-    return Gate.of({
-      allows: (request) =>
-        Effect.gen(function* () {
-          return yield* verifyAccessToken(
-            request.headers["cf-access-jwt-assertion"],
-            yield* audience,
-            Date.now(),
-            (url) => fetch(url).then((response) => response.json()),
-          );
-        }),
-    });
+    return accessTokenGate(yield* Output.named(application.aud, "CLOUDFLARE_ACCESS_AUD"));
   }),
 );
 

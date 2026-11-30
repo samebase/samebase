@@ -26,8 +26,16 @@ export const storeClient = (handler: Handler) =>
     token: Effect.succeed(Redacted.make(MOCK_TOKEN)),
   });
 
-/** The dashboard's answer to `request` over `state`, behind a gate that lets everyone in. */
-export const serveDashboard = (request: Request, state: AlchemyState["Service"]) =>
+/** A gate that lets everyone in, with the sign-out address `signOut`. */
+export const openGate = (signOut?: string) =>
+  Gate.of({ allows: () => Effect.succeed(true), signOut });
+
+/** The dashboard's answer to `request` over `state`, behind `gate`. */
+export const serveDashboard = (
+  request: Request,
+  state: AlchemyState["Service"],
+  gate: Gate["Service"] = openGate(),
+) =>
   Effect.runPromise(
     alchemyDashboard().pipe(
       Effect.flatMap(({ fetch }) => fetch),
@@ -36,7 +44,7 @@ export const serveDashboard = (request: Request, state: AlchemyState["Service"])
         HttpServerRequest.fromWeb(request),
       ),
       Effect.provideService(AlchemyState, state),
-      Effect.provideService(Gate, Gate.of({ allows: () => Effect.succeed(true) })),
+      Effect.provideService(Gate, gate),
     ),
   ).then((response) => HttpServerResponse.toWeb(response));
 

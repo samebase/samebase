@@ -7,6 +7,7 @@
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import { Gate } from "./services.ts";
 
 /** The issuer of a team: `https://<team>.cloudflareaccess.com`, whose keys are at `/cdn-cgi/access/certs`. */
 const TEAM_ISSUER = /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/;
@@ -92,3 +93,33 @@ export const verifyAccessToken = (
       );
     });
   }).pipe(Effect.orElseSucceed(() => false));
+
+/**
+The Access logout on the application's own host. It ends the Access session and clears the
+application's cookie at once.
+
+@see https://developers.cloudflare.com/cloudflare-one/access-controls/access-settings/session-management/#log-out-as-a-user
+*/
+const ACCESS_SIGN_OUT = "/cdn-cgi/access/logout";
+
+/**
+The gate of the Access application `audience`: it lets in a request with a valid
+`Cf-Access-Jwt-Assertion`, and signs out with the Access logout.
+*/
+export const accessTokenGate = (
+  audience: Effect.Effect<string>,
+  keysOf: (url: string) => Promise<unknown> = (url) =>
+    fetch(url).then((response) => response.json()),
+) =>
+  Gate.of({
+    allows: (request) =>
+      Effect.gen(function* () {
+        return yield* verifyAccessToken(
+          request.headers["cf-access-jwt-assertion"],
+          yield* audience,
+          Date.now(),
+          keysOf,
+        );
+      }),
+    signOut: ACCESS_SIGN_OUT,
+  });

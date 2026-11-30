@@ -46,10 +46,12 @@ export class AlchemyState extends Context.Service<
 /**
 Who may read: `allows` is true only for a caller that the gate has identified and admits. Every
 `/api/*` request goes through it first, and a failure or defect of `allows` refuses the request.
+`signOut` is the address that ends the caller's session, for a gate that has one.
 */
 export class Gate extends Context.Service<
   Gate,
   {
     readonly allows: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<boolean>;
+    readonly signOut?: string | undefined;
   }
 >()("@samebase/alchemy-dashboard/Gate") {}

@@ -1,7 +1,14 @@
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { assembleStagePayload } from "../src/sanitize.ts";
-import { StageAnswer, StageRows, Stacks, Stages, type StagePayload } from "../src/schema.ts";
+import {
+  Session,
+  StageAnswer,
+  StageRows,
+  Stacks,
+  Stages,
+  type StagePayload,
+} from "../src/schema.ts";
 
 /** The text of a failed answer of the dashboard API (src/router.ts). */
 function failure(status: number, body: unknown) {
@@ -57,6 +64,8 @@ const query = (path: string, params: Record<string, string>) => {
   }
   return `${url.pathname}${url.search}`;
 };
+
+export const getSession = (signal: AbortSignal) => getJson("/api/session", Session, signal);
 
 export const getStacks = (signal: AbortSignal) => getJson("/api/stacks", Stacks, signal);
 

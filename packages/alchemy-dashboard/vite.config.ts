@@ -6,14 +6,16 @@ import react from "@vitejs/plugin-react";
 import * as Schema from "effect/Schema";
 import type { Plugin } from "vite";
 import { defineConfig } from "vite-plus";
-import { mockStateStore, serveDashboard, storeClient } from "./dev/mockStateStore.ts";
+import { mockStateStore, openGate, serveDashboard, storeClient } from "./dev/mockStateStore.ts";
 
 /**
 `/api/*` of the dev server, through the real dashboard, client and sanitizer, over the mock store of
-dev/mockStateStore.ts: `vp dev` needs no Cloudflare account.
+dev/mockStateStore.ts: `vp dev` needs no Cloudflare account. `DASHBOARD_SIGN_OUT` gives the gate a
+sign-out address.
 */
 function mockApi(): Plugin {
   const state = storeClient(mockStateStore());
+  const gate = openGate(process.env["DASHBOARD_SIGN_OUT"] || undefined);
   return {
     name: "alchemy-dashboard-mock-api",
     configureServer(server) {
@@ -25,7 +27,7 @@ function mockApi(): Plugin {
         const request = new Request(new URL(req.url, "http://localhost"), {
           method: req.method ?? "GET",
         });
-        void serveDashboard(request, state).then(async (response) => {
+        void serveDashboard(request, state, gate).then(async (response) => {
           res.statusCode = response.status;
           response.headers.forEach((value, key) => res.setHeader(key, value));
           res.end(await response.text());

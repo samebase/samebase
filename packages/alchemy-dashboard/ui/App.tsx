@@ -3,7 +3,7 @@ import { SidebarLayout } from "@samebase/sidebars/SidebarLayout";
 import { SidebarRuntimeProvider, useSidebarActions } from "@samebase/sidebars/SidebarRuntime";
 import { useCallback, useEffect, useState } from "react";
 import type { StagePayload } from "../src/schema.ts";
-import { getStacks, getStage, getStages } from "./api.ts";
+import { getSession, getStacks, getStage, getStages } from "./api.ts";
 import { DiagramCanvas } from "./DiagramCanvas.tsx";
 import { Inspector } from "./Inspector.tsx";
 import { usePaneState } from "./paneState.ts";
@@ -57,6 +57,7 @@ function Dashboard() {
   const [result, setResult] = useState<StageResult | null>(null);
   const [refreshes, setRefreshes] = useState(0);
   const [selectedBox, setSelectedBox] = useState<string | null>(null);
+  const [signOut, setSignOut] = useState<string | null>(null);
 
   const select = useCallback(
     (next: Selection) => {
@@ -116,6 +117,16 @@ function Dashboard() {
     })();
     return () => abort.abort();
   }, [loadStages, select]);
+
+  // The gate's sign-out address. Without an answer the page has no sign-out.
+  useEffect(() => {
+    const abort = new AbortController();
+    getSession(abort.signal).then(
+      (session) => setSignOut(session.signOut),
+      () => undefined,
+    );
+    return () => abort.abort();
+  }, []);
 
   const key = selection === null ? null : JSON.stringify([selection.stack, selection.stage]);
   const request = `${key ?? ""} ${refreshes}`;
@@ -195,6 +206,7 @@ function Dashboard() {
             selection={selection}
             payload={payload}
             loading={loading}
+            signOut={signOut}
             onRefresh={() => setRefreshes((count) => count + 1)}
           />
           {view?.error ? (

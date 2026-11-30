@@ -1,5 +1,5 @@
 import { useSidebarActions, useSidebarLayoutPresentation } from "@samebase/sidebars/SidebarRuntime";
-import { ExternalLink, Moon, PanelLeftOpen, RefreshCw, Sun } from "lucide-react";
+import { ExternalLink, LogOut, Moon, PanelLeftOpen, RefreshCw, Sun } from "lucide-react";
 import { useState } from "react";
 import type { StagePayload } from "../src/schema.ts";
 import type { Selection } from "./App.tsx";
@@ -68,11 +68,13 @@ export function SummaryBar({
   selection,
   payload,
   loading,
+  signOut,
   onRefresh,
 }: {
   selection: Selection;
   payload: StagePayload | null;
   loading: boolean;
+  signOut: string | null;
   onRefresh: () => void;
 }) {
   const run = payload?.samebaseMeta ?? null;
@@ -144,6 +146,11 @@ export function SummaryBar({
           <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
         </button>
         <ThemeToggle />
+        {signOut === null ? null : (
+          <a href={signOut} aria-label="Sign out" title="Sign out" className="p-1.5 hover:bg-muted">
+            <LogOut className="size-4" />
+          </a>
+        )}
         <ShowStacks />
       </div>
     </header>
