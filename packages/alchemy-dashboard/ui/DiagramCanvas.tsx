@@ -172,10 +172,24 @@ export function DiagramCanvas(props: CanvasProps) {
   );
 }
 
+type Point = { x: number; y: number };
+
+/** The centre of two touch points and the distance between them. */
+function pinchOf(points: ReadonlyMap<number, Point>) {
+  const [a, b] = [...points.values()];
+  return a && b
+    ? { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, distance: Math.hypot(a.x - b.x, a.y - b.y) }
+    : null;
+}
+
+/** A tap moves less than this, in CSS pixels. */
+const TAP_SLOP = 8;
+
 /**
-The diagram on a canvas: drag to pan, the wheel or the buttons to zoom, and Fit to show it whole. A
-click on a box selects it, a click on the canvas clears the selection. Hovering or selecting a box
-dims the boxes and lines that do not touch it.
+The diagram on a canvas: drag to pan, the wheel or the buttons to zoom, and Fit to show it whole. On
+a touch screen two fingers pan and pinch, and one finger is left to the browser, which swipes the
+panes. A click on a box selects it, a click on the canvas clears the selection. Hovering or selecting
+a box dims the boxes and lines that do not touch it.
 */
 function Canvas({ payload, selected, onSelect }: CanvasProps) {
   const id = `diagram-${useId().replace(/[^\w-]/g, "")}`;
@@ -184,6 +198,9 @@ function Canvas({ payload, selected, onSelect }: CanvasProps) {
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const [hovered, setHovered] = useState<string | null>(null);
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  const touchPoints = useRef(new Map<number, Point>());
+  const pinch = useRef<ReturnType<typeof pinchOf>>(null);
+  const tap = useRef<(Point & { id: number }) | null>(null);
 
   const fit = useCallback(() => {
     const element = canvas.current;
@@ -225,11 +242,78 @@ function Canvas({ payload, selected, onSelect }: CanvasProps) {
       const rect = element.getBoundingClientRect();
       zoomAt(Math.exp(-event.deltaY * 0.002), event.clientX - rect.left, event.clientY - rect.top);
     };
+    // Two fingers move the diagram, so the browser must not scroll the panes with them.
+    const onTouchMove = (event: TouchEvent) => {
+      if (event.touches.length > 1) {
+        event.preventDefault();
+      }
+    };
     element.addEventListener("wheel", onWheel, { passive: false });
-    return () => element.removeEventListener("wheel", onWheel);
+    element.addEventListener("touchmove", onTouchMove, { passive: false });
+    return () => {
+      element.removeEventListener("wheel", onWheel);
+      element.removeEventListener("touchmove", onTouchMove);
+    };
   }, [zoomAt]);
 
+  /** A touch point that leaves or that the browser takes for its own swipe. */
+  const endTouch = (event: PointerEvent<HTMLDivElement>) => {
+    touchPoints.current.delete(event.pointerId);
+    pinch.current = pinchOf(touchPoints.current);
+  };
+
+  // A touch is never captured: one finger stays free for the browser to swipe the panes.
+  const onTouchDown = (event: PointerEvent<HTMLDivElement>) => {
+    touchPoints.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    pinch.current = pinchOf(touchPoints.current);
+    const onCanvas = !(event.target instanceof Element && event.target.closest("[data-box]"));
+    tap.current =
+      touchPoints.current.size === 1 && onCanvas
+        ? { id: event.pointerId, x: event.clientX, y: event.clientY }
+        : null;
+  };
+  const onTouchMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (!touchPoints.current.has(event.pointerId)) {
+      return;
+    }
+    touchPoints.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const last = pinch.current;
+    const next = pinchOf(touchPoints.current);
+    pinch.current = next;
+    const element = canvas.current;
+    if (!last || !next || !element) {
+      return;
+    }
+    const rect = element.getBoundingClientRect();
+    const cx = last.x - rect.left;
+    const cy = last.y - rect.top;
+    setView((current) => {
+      const scale = clamp((current.scale * next.distance) / Math.max(last.distance, 1));
+      const ratio = scale / current.scale;
+      return {
+        scale,
+        x: cx - (cx - current.x) * ratio + next.x - last.x,
+        y: cy - (cy - current.y) * ratio + next.y - last.y,
+      };
+    });
+  };
+  const onTouchUp = (event: PointerEvent<HTMLDivElement>) => {
+    const start = tap.current;
+    if (
+      start?.id === event.pointerId &&
+      Math.hypot(event.clientX - start.x, event.clientY - start.y) < TAP_SLOP
+    ) {
+      onSelect(null);
+    }
+    tap.current = null;
+    endTouch(event);
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch") {
+      onTouchDown(event);
+      return;
+    }
     if (
       event.button !== 0 ||
       (event.target instanceof Element && event.target.closest("[data-box]"))
@@ -240,6 +324,10 @@ function Canvas({ payload, selected, onSelect }: CanvasProps) {
     drag.current = { x: event.clientX, y: event.clientY, moved: false };
   };
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch") {
+      onTouchMove(event);
+      return;
+    }
     const start = drag.current;
     if (!start) {
       return;
@@ -252,7 +340,11 @@ function Canvas({ payload, selected, onSelect }: CanvasProps) {
     drag.current = { x: event.clientX, y: event.clientY, moved: start.moved };
     setView((current) => ({ ...current, x: current.x + dx, y: current.y + dy }));
   };
-  const onPointerUp = () => {
+  const onPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === "touch") {
+      onTouchUp(event);
+      return;
+    }
     if (drag.current && !drag.current.moved) {
       onSelect(null);
     }
@@ -280,12 +372,14 @@ function Canvas({ payload, selected, onSelect }: CanvasProps) {
     <div className="relative min-w-0 flex-1 overflow-hidden">
       <div
         ref={canvas}
-        className="absolute inset-0 cursor-grab touch-none select-none active:cursor-grabbing"
+        className="absolute inset-0 cursor-grab touch-pan-x select-none active:cursor-grabbing"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={() => {
+        onPointerCancel={(event) => {
           drag.current = null;
+          tap.current = null;
+          endTouch(event);
         }}
       >
         <div
