@@ -22,12 +22,14 @@
 //
 // The Worker (src/worker.ts) brings the rest: the Layers of its two services declare the hub
 // client (`HubClient`) and the session secret (`SessionSecret`) and bind their values to it.
-// The state is in the team's Convex store (docs/alchemy-deploy-standard.md), under the stack name
-// samebase/samebase/apps/identity-broker-effect-example. A run needs CONVEX_ACCESS_TOKEN,
-// CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. The stage `prod` also needs the hub's secrets:
-// EXAMPLE_HUB_GOOGLE_CLIENT_ID, EXAMPLE_HUB_GOOGLE_CLIENT_SECRET and IDENTITY_BROKER_KEYS.
+// The state is in the Cloudflare account's state store (`alchemy-state-store`), under the stack
+// name samebase/samebase/apps/identity-broker-effect-example. A run needs CONVEX_ACCESS_TOKEN,
+// CLOUDFLARE_API_TOKEN (with Secrets Store Edit, for the state store) and CLOUDFLARE_ACCOUNT_ID.
+// The stage `prod` also needs the hub's secrets: EXAMPLE_HUB_GOOGLE_CLIENT_ID,
+// EXAMPLE_HUB_GOOGLE_CLIENT_SECRET and IDENTITY_BROKER_KEYS.
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Convex from "@samebase/alchemy-convex";
+import { withRunRecord } from "@samebase/alchemy-kit/run-record";
 import * as IdentityBroker from "@samebase/identity-broker/alchemy";
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
@@ -44,7 +46,7 @@ export default Alchemy.Stack(
       Convex.providers(),
       IdentityBroker.providers(),
     ),
-    state: Convex.withRunRecord(Convex.state()),
+    state: withRunRecord(Cloudflare.state()),
   },
   Effect.gen(function* () {
     // One hub for the app, so only `prod` has it. Every stage's client names its fixed issuer and
@@ -56,8 +58,8 @@ export default Alchemy.Stack(
     const hub = yield* Hub;
     // Two keys, so each kind of deploy has its own sign-in limit, its own switch (a stop of
     // `stack:<name>`, or the key's removal from src/hub.ts) and its own rule on permanent
-    // clients. Both are rows of the same state store, so a run that holds the team's deploy
-    // credentials can read both: they are not a wall against such a run.
+    // clients. Both are rows of the same state store, so a run that holds the deploy credentials
+    // can read both: they are not a wall against such a run.
     yield* hub.bind("RegistrationKeys", {
       env: {
         EXAMPLE_HUB_PRODUCTION_KEY: yield* IdentityBroker.registrationKey(HUB_KEYS.production, {
