@@ -1,0 +1,94 @@
+// The check of a Cloudflare Access token, `Cf-Access-Jwt-Assertion`, as the Access docs describe:
+// an RS256 signature by a key of the issuing team, the application's audience, and the expiry.
+// Cloudflare gives each application its `aud` and signs with keys that only it holds, so a token
+// of another team or of another application fails.
+//
+// @see https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/
+import * as Base64Url from "effect/encoding/Base64Url";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+/** The issuer of a team: `https://<team>.cloudflareaccess.com`, whose keys are at `/cdn-cgi/access/certs`. */
+const TEAM_ISSUER = /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/;
+
+const decodePart = <S extends Schema.ConstraintDecoder<unknown>>(schema: S, part: string) =>
+  Effect.fromResult(Base64Url.decodeString(part)).pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(schema))),
+  );
+
+const Header = Schema.Struct({ alg: Schema.Literal("RS256"), kid: Schema.String });
+const Claims = Schema.Struct({
+  iss: Schema.String,
+  aud: Schema.Union([Schema.String, Schema.Array(Schema.String)]),
+  exp: Schema.Number,
+  nbf: Schema.optionalKey(Schema.Number),
+});
+const decodeKeys = Schema.decodeUnknownEffect(
+  Schema.Struct({
+    keys: Schema.Array(
+      Schema.Struct({
+        kid: Schema.String,
+        kty: Schema.Literal("RSA"),
+        n: Schema.String,
+        e: Schema.String,
+      }),
+    ),
+  }),
+);
+
+const RS256 = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
+
+/**
+True when `token` is an Access token for the application `audience` that is valid at `now`, in
+milliseconds. `keysOf` gives the JSON of a team's key set from its URL. Any failure is false.
+*/
+export const verifyAccessToken = (
+  token: string | undefined,
+  audience: string,
+  now: number,
+  keysOf: (url: string) => Promise<unknown>,
+) =>
+  Effect.gen(function* () {
+    const [headerPart, claimsPart, signaturePart, ...rest] = token?.split(".") ?? [];
+    if (
+      headerPart === undefined ||
+      claimsPart === undefined ||
+      signaturePart === undefined ||
+      rest.length > 0
+    ) {
+      return false;
+    }
+    const header = yield* decodePart(Header, headerPart);
+    const { iss, aud, exp, nbf } = yield* decodePart(Claims, claimsPart);
+    const signature = yield* Effect.fromResult(Base64Url.decode(signaturePart));
+    if (
+      !TEAM_ISSUER.test(iss) ||
+      !(typeof aud === "string" ? [aud] : aud).includes(audience) ||
+      exp * 1000 <= now ||
+      (nbf ?? 0) * 1000 > now
+    ) {
+      return false;
+    }
+    const { keys } = yield* decodeKeys(
+      yield* Effect.tryPromise(() => keysOf(`${iss}/cdn-cgi/access/certs`)),
+    );
+    const jwk = keys.find((key) => key.kid === header.kid);
+    if (jwk === undefined) {
+      return false;
+    }
+    return yield* Effect.tryPromise(async () => {
+      const key = await crypto.subtle.importKey(
+        "jwk",
+        { kty: "RSA", n: jwk.n, e: jwk.e },
+        RS256,
+        false,
+        ["verify"],
+      );
+      return crypto.subtle.verify(
+        RS256,
+        key,
+        signature,
+        new TextEncoder().encode(`${headerPart}.${claimsPart}`),
+      );
+    });
+  }).pipe(Effect.orElseSucceed(() => false));

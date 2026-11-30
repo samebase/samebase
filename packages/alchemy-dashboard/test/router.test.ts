@@ -1,23 +1,28 @@
+import * as Effect from "effect/Effect";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Schema from "effect/Schema";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { FIXTURE_SECRETS, fleetStage } from "../dev/fixtures.ts";
-import { MOCK_TOKEN, mockStateStore } from "../dev/mockStateStore.ts";
-import { handleApiRequest } from "../src/router.ts";
+import { MOCK_TOKEN, mockStateStore, serveDashboard, storeClient } from "../dev/mockStateStore.ts";
+import { alchemyDashboard } from "../src/index.ts";
 import { assembleStagePayload, parseWithoutSecretValues, rowRecord } from "../src/sanitize.ts";
 import { StageAnswer, StageRows } from "../src/schema.ts";
-import { stateStoreClient, type StateStoreFetch } from "../src/stateStore.ts";
+import { AlchemyState, Gate } from "../src/services.ts";
 
-/** `answer` behind a store of version 8, as each `/state` request first checks it. */
+type Handler = (request: Request) => Promise<Response>;
+
+/** `answer` behind a store of version 8, as each request first checks it. */
 const versioned =
-  (answer: StateStoreFetch): StateStoreFetch =>
+  (answer: Handler): Handler =>
   async (request) =>
     new URL(request.url).pathname === "/version" ? Response.json({ version: 8 }) : answer(request);
 
-const call = async (path: string, store: StateStoreFetch = mockStateStore(), method = "GET") => {
-  const response = await handleApiRequest(
-    new Request(`https://dashboard.example${path}`, { method }),
-    stateStoreClient({ fetch: store, token: async () => MOCK_TOKEN }),
-  );
+const request = (path: string, method = "GET") =>
+  new Request(`https://dashboard.example${path}`, { method });
+
+const call = async (path: string, store: Handler = mockStateStore(), method = "GET") => {
+  const response = await serveDashboard(request(path, method), storeClient(store));
   const body: unknown = await response.json();
   return { status: response.status, body, text: JSON.stringify(body), headers: response.headers };
 };
@@ -26,7 +31,83 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("handleApiRequest", () => {
+describe("alchemyDashboard", () => {
+  it("answers 403 to a request that the gate refuses or fails on, before it reads the state", async () => {
+    const reads: string[] = [];
+    const state = storeClient(async (sent) => {
+      reads.push(sent.url);
+      return mockStateStore()(sent);
+    });
+    for (const allows of [() => Effect.succeed(false), () => Effect.die(new Error("gate down"))]) {
+      const response = await Effect.runPromise(
+        alchemyDashboard().pipe(
+          Effect.flatMap(({ fetch }) => fetch),
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(request("/api/stacks")),
+          ),
+          Effect.provideService(AlchemyState, state),
+          Effect.provideService(Gate, Gate.of({ allows })),
+        ),
+      ).then((answer) => HttpServerResponse.toWeb(answer));
+      expect(response.status).toBe(403);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    }
+    expect(reads).toEqual([]);
+  });
+
+  it("answers 404 outside /api", async () => {
+    const response = await serveDashboard(request("/"), storeClient(mockStateStore()));
+    expect(response.status).toBe(404);
+  });
+
+  it("reads no state from a store of a version that the client does not read", async () => {
+    const paths: string[] = [];
+    const store: Handler = async (sent) => {
+      paths.push(new URL(sent.url).pathname);
+      return new URL(sent.url).pathname === "/version"
+        ? Response.json({ version: 9 })
+        : mockStateStore()(sent);
+    };
+    for (const path of ["/api/stacks", "/api/stage?stack=acme%2Fweb&stage=prod"]) {
+      expect(await call(path, store)).toMatchObject({
+        status: 502,
+        body: { operation: "getVersion", status: null },
+      });
+    }
+    expect(paths).toEqual(["/version", "/version"]);
+  });
+
+  it("reads at most 8 rows at once, in the order of the fqns", async () => {
+    const fqns = Array.from({ length: 20 }, (_, index) => `Row${String(index).padStart(2, "0")}`);
+    let inFlight = 0;
+    let most = 0;
+    const { status, body } = await call(
+      "/api/stage?stack=s&stage=prod",
+      versioned(async (sent) => {
+        const path = new URL(sent.url).pathname;
+        if (path.endsWith("/resources")) {
+          return Response.json([...fqns].reverse());
+        }
+        if (path.endsWith("/output")) {
+          return new Response("");
+        }
+        inFlight++;
+        most = Math.max(most, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 2));
+        inFlight--;
+        const fqn = decodeURIComponent(decodeURIComponent(path.split("/").at(-1) ?? ""));
+        return Response.json({ logicalId: fqn, resourceType: "Cloudflare.Worker" });
+      }),
+    );
+    expect(status).toBe(200);
+    expect(most).toBe(8);
+    const answer = Schema.decodeUnknownSync(StageAnswer)(body);
+    expect(answer.complete ? answer.resources.map((resource) => resource.fqn) : []).toEqual(fqns);
+  });
+});
+
+describe("the dashboard API", () => {
   it("answers health with the store version, or 503 when the store is down or too new", async () => {
     expect(await call("/api/health")).toMatchObject({
       status: 200,
@@ -116,16 +197,13 @@ describe("handleApiRequest", () => {
     const store = mockStateStore({ "acme/fleet": { prod: { rows: fleetStage(32) } } });
     /** The calls to STATE_STORE of each HTTP request. */
     const counts: number[] = [];
-    const request = async (path: string) => {
+    const get = async (path: string) => {
       let calls = 0;
-      const response = await handleApiRequest(
-        new Request(`https://dashboard.example${path}`),
-        stateStoreClient({
-          fetch: async (sent) => {
-            calls++;
-            return store(sent);
-          },
-          token: async () => MOCK_TOKEN,
+      const response = await serveDashboard(
+        request(path),
+        storeClient(async (sent) => {
+          calls++;
+          return store(sent);
         }),
       );
       counts.push(calls);
@@ -135,7 +213,7 @@ describe("handleApiRequest", () => {
     };
 
     const first = Schema.decodeUnknownSync(StageAnswer)(
-      await request("/api/stage?stack=acme%2Ffleet&stage=prod"),
+      await get("/api/stage?stack=acme%2Ffleet&stage=prod"),
     );
     if (first.complete) {
       throw new Error("A stage of 65 resources needs more than one request");
@@ -144,7 +222,7 @@ describe("handleApiRequest", () => {
     const rows = [...first.rows];
     for (let after: string | null = first.nextAfter; after !== null;) {
       const batch = Schema.decodeUnknownSync(StageRows)(
-        await request(
+        await get(
           `/api/stage/rows?stack=acme%2Ffleet&stage=prod&after=${encodeURIComponent(after)}`,
         ),
       );
@@ -197,10 +275,7 @@ describe("handleApiRequest", () => {
     let current = [...full];
     const fetchPage = async (path: string) => {
       const store = mockStateStore({ "acme/fleet": { prod: { rows: current } } });
-      const response = await handleApiRequest(
-        new Request(`https://dashboard.example${path}`),
-        stateStoreClient({ fetch: store, token: async () => MOCK_TOKEN }),
-      );
+      const response = await serveDashboard(request(path), storeClient(store));
       expect(response.status).toBe(200);
       const body: unknown = await response.json();
       return body;
@@ -232,8 +307,8 @@ describe("handleApiRequest", () => {
   });
 
   it("answers 502 for a failed store request without its token or body", async () => {
-    const leaky: StateStoreFetch = async (request) =>
-      new Response(`${request.headers.get("authorization") ?? ""} ${FIXTURE_SECRETS.join(" ")}`, {
+    const leaky: Handler = async (sent) =>
+      new Response(`${sent.headers.get("authorization") ?? ""} ${FIXTURE_SECRETS.join(" ")}`, {
         status: 500,
       });
     for (const path of ["/api/stacks", "/api/stages?stack=a", "/api/stage?stack=a&stage=b"]) {
@@ -263,19 +338,17 @@ describe("handleApiRequest", () => {
     vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
       logged.push(args);
     });
-    const client = stateStoreClient({ fetch: mockStateStore(), token: async () => MOCK_TOKEN });
-    const broken = {
+    const client = storeClient(mockStateStore());
+    const broken = AlchemyState.of({
       ...client,
-      stacks: async () => {
-        const error = new Error(sentinel);
-        error.name = sentinel;
-        throw error;
-      },
-    };
-    const response = await handleApiRequest(
-      new Request("https://dashboard.example/api/stacks"),
-      broken,
-    );
+      listStacks: () =>
+        Effect.sync(() => {
+          const error = new Error(sentinel);
+          error.name = sentinel;
+          throw error;
+        }),
+    });
+    const response = await serveDashboard(request("/api/stacks"), broken);
     expect(response.status).toBe(500);
     expect(await response.text()).not.toContain(sentinel);
     expect(JSON.stringify(logged)).not.toContain(sentinel);

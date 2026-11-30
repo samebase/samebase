@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { fleetStage } from "../dev/fixtures.ts";
-import { MOCK_TOKEN, mockStateStore } from "../dev/mockStateStore.ts";
-import { handleApiRequest } from "../src/router.ts";
+import { mockStateStore, serveDashboard, storeClient } from "../dev/mockStateStore.ts";
 import { assembleStagePayload, rowRecord } from "../src/sanitize.ts";
-import { stateStoreClient } from "../src/stateStore.ts";
 import { boxResources } from "../ui/layout.ts";
 import { getStacks, getStage } from "../ui/api.ts";
 
@@ -52,11 +50,9 @@ describe("the UI's API client", () => {
 
   it("reads a large stage in batches through the router and draws all of it", async () => {
     const store = mockStateStore({ "acme/fleet": { prod: { rows: fleetStage(32) } } });
+    const state = storeClient(store);
     const paths = serve(async (path) =>
-      handleApiRequest(
-        new Request(`https://dashboard.example${path}`),
-        stateStoreClient({ fetch: store, token: async () => MOCK_TOKEN }),
-      ),
+      serveDashboard(new Request(`https://dashboard.example${path}`), state),
     );
     const payload = await getStage("acme/fleet", "prod", signal());
     expect(paths).toEqual([

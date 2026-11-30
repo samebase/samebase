@@ -29,13 +29,18 @@
   "type": "module",
   "sideEffects": false,
   "exports": {
-    ".": "./src/deploy.ts"
+    ".": "./src/index.ts",
+    "./cloudflare": "./src/cloudflare.ts"
   },
   "publishConfig": {
     "exports": {
       ".": {
-        "types": "./lib/deploy.d.ts",
-        "import": "./lib/deploy.js"
+        "types": "./lib/index.d.ts",
+        "import": "./lib/index.js"
+      },
+      "./cloudflare": {
+        "types": "./lib/cloudflare.d.ts",
+        "import": "./lib/cloudflare.js"
       }
     },
     "access": "public"

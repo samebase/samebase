@@ -1,10 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { FIXTURE_SECRETS, FIXTURE_STACKS, type FixtureStage } from "../dev/fixtures.ts";
-import { MOCK_TOKEN, mockStateStore } from "../dev/mockStateStore.ts";
-import { handleApiRequest } from "../src/router.ts";
+import { MOCK_TOKEN, mockStateStore, serveDashboard, storeClient } from "../dev/mockStateStore.ts";
 import { parseWithoutSecretValues, safeUrl } from "../src/sanitize.ts";
 import { StageAnswer, type StagePayload } from "../src/schema.ts";
-import { stateStoreClient } from "../src/stateStore.ts";
 import * as Schema from "effect/Schema";
 
 const decodeStage = Schema.decodeUnknownSync(StageAnswer);
@@ -15,11 +13,11 @@ async function stageText(
   stage: string,
   stacks: Readonly<Record<string, Readonly<Record<string, FixtureStage>>>> = FIXTURE_STACKS,
 ) {
-  const response = await handleApiRequest(
+  const response = await serveDashboard(
     new Request(
       `https://dashboard.example/api/stage?stack=${encodeURIComponent(stack)}&stage=${encodeURIComponent(stage)}`,
     ),
-    stateStoreClient({ fetch: mockStateStore(stacks), token: async () => MOCK_TOKEN }),
+    storeClient(mockStateStore(stacks)),
   );
   expect(response.status).toBe(200);
   return response.text();

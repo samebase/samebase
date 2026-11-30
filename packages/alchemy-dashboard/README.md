@@ -12,51 +12,76 @@ URLs of a stage output, and the run record of `@samebase/alchemy-kit/run-record`
 
 ## Use it in a stack
 
-```ts
-import * as Cloudflare from "@alchemy.run/cloudflare";
-import { allowEmails, dashboardWorker } from "@samebase/alchemy-dashboard";
-import * as Alchemy from "alchemy";
-import * as Effect from "effect/Effect";
+The package gives an Effect, `alchemyDashboard()`, which needs two services: `AlchemyState`, which
+reads the stacks, and `Gate`, which says who may read them. Your own Worker class completes it with
+layers from `@samebase/alchemy-dashboard/cloudflare`:
 
+```ts
+// src/dashboard.ts
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import { alchemyDashboard } from "@samebase/alchemy-dashboard";
+import {
+  AccessGate,
+  CloudflareStateStore,
+  dashboardWorkerProps,
+} from "@samebase/alchemy-dashboard/cloudflare";
+import { Effect, Layer } from "effect";
+
+export default class Dashboard extends Cloudflare.Worker<Dashboard>()(
+  "Dashboard",
+  Effect.gen(function* () {
+    const { accountId } = yield* Cloudflare.CloudflareEnvironment.current;
+    return {
+      ...dashboardWorkerProps,
+      main: import.meta.url,
+      name: "alchemy-dashboard",
+      access: {
+        policies: [
+          { decision: "allow" as const, include: [{ cloudflareAccountMember: accountId }] },
+        ],
+      },
+    };
+  }),
+  alchemyDashboard().pipe(Effect.provide(Layer.mergeAll(CloudflareStateStore(), AccessGate))),
+) {}
+```
+
+```ts
+// alchemy.run.ts
 export default Alchemy.Stack(
   "alchemy-dashboard",
   { providers: Cloudflare.providers(), state: Cloudflare.state() },
   Effect.gen(function* () {
-    const dashboard = yield* dashboardWorker({
-      access: allowEmails(["alice@example.com"]),
-    });
+    const dashboard = yield* Dashboard;
     return { url: dashboard.url };
   }),
 );
 ```
 
-`dashboardWorker` needs one of these two options:
+This class lets in the members of the Cloudflare account that the stack deploys to. Turn on
+Cloudflare Zero Trust in the account before you deploy with `access`.
 
-- `access`: Cloudflare Access in front of the Worker. `allowEmails(emails)` makes an application
-  that lets in only those emails, and throws without an email; any other `access` value of
-  `Cloudflare.Worker` with at least one policy works too.
-- `public: true`: no Cloudflare Access. Anyone with the URL sees every resource name of the
-  account's stacks.
+`@samebase/alchemy-dashboard/cloudflare` has:
 
-Without either, with an empty list of policies, or with `previews: false`, `dashboardWorker` throws.
-These options are optional:
-
-- `name`: the Worker's script name, `alchemy-dashboard` by default.
-- `domain`: a custom domain in a zone of the account. Without it, the Worker is on workers.dev.
-- `stateStoreWorker`: the store's Worker name, `alchemy-state-store` by default.
-- `stateStoreSecretName`: the token's name in the Secrets Store. By default it is the name that
-  Alchemy gives it: `AlchemyStateStoreToken`, or `AlchemyStateStoreToken_<store>` for another store.
-- `secretsStore`: `{ name }` or `{ storeId }` of the Secrets Store, `default_secrets_store` by
-  default.
-
-The token secret is looked up, never managed: destroying the stack leaves it in place.
-
-Turn on Cloudflare Zero Trust in the account before you deploy with `access`.
+- `CloudflareStateStore(options?)`: `AlchemyState` from the account's state store. `worker` is the
+  store's Worker name, `alchemy-state-store` by default, and `secretsStore` is `{ name }` or
+  `{ storeId }` of the Secrets Store with the store's token, `default_secrets_store` by default. The
+  store's Worker and its token are looked up, never managed: destroying the stack leaves them.
+- `AccessGate`: lets in only a request with a valid Cloudflare Access token of the Worker's own
+  `access` application. The Worker checks the token itself (signature by the team's keys, the
+  application's audience, the expiry), so in the seconds after a first deploy, before the Access
+  application is in front of the Worker, `/api/*` answers 403 and no data. Cloudflare does not give
+  `ctx.access` to a Worker with static assets, so the gate does not use it.
+- `PublicGate`: lets everyone in. Anyone with the URL sees every stack, stage and resource name of
+  the store. Use it only without `access`.
+- `dashboardWorkerProps`: the compatibility date, the UI as static assets with the single-page
+  fallback, `/api/*` to the Worker first, and observability without invocation logs (a request URL
+  names stacks and stages).
 
 ## API
 
-Every route is a `GET` under `/api`. Stack names can hold `/`, so they are query parameters. The
-schemas of the answers are in `src/schema.ts`.
+Every route is a `GET` under `/api`, and passes the gate first. Stack names can hold `/`, so they
+are query parameters. The schemas of the answers are in `src/schema.ts`.
 
 - `/api/health`: `{ ok, stateStoreVersion }`, or `503` when the store cannot be read or has a
   version that the dashboard does not read.
@@ -71,7 +96,8 @@ schemas of the answers are in `src/schema.ts`.
 Cloudflare allows a Worker request 32 calls to service bindings, so a request reads at most 20 rows
 of the store. The UI reads the other rows of a larger stage and draws the diagram from all of them.
 
-A failed request to the store answers `502` with the operation and the store's status.
+A request that the gate refuses answers `403`. A failed request to the store answers `502` with the
+operation and the store's status.
 
 ## Develop
 
@@ -80,4 +106,4 @@ pnpm --filter @samebase/alchemy-dashboard dev
 ```
 
 The dev server serves the UI and the API over a mock store with sample stacks, through the same
-router, client and sanitizer as the Worker. It needs no Cloudflare account.
+dashboard Effect, client and sanitizer as the Worker. It needs no Cloudflare account.

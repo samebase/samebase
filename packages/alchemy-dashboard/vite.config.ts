@@ -6,15 +6,14 @@ import react from "@vitejs/plugin-react";
 import * as Schema from "effect/Schema";
 import type { Plugin } from "vite";
 import { defineConfig } from "vite-plus";
-import { MOCK_TOKEN, mockStateStore } from "./dev/mockStateStore.ts";
-import { handleApiRequest } from "./src/router.ts";
-import { stateStoreClient } from "./src/stateStore.ts";
+import { mockStateStore, serveDashboard, storeClient } from "./dev/mockStateStore.ts";
 
 /**
-`/api/*` of the dev server, through the real router, client and sanitizer, over the mock store of
+`/api/*` of the dev server, through the real dashboard, client and sanitizer, over the mock store of
 dev/mockStateStore.ts: `vp dev` needs no Cloudflare account.
 */
 function mockApi(): Plugin {
+  const state = storeClient(mockStateStore());
   return {
     name: "alchemy-dashboard-mock-api",
     configureServer(server) {
@@ -26,8 +25,7 @@ function mockApi(): Plugin {
         const request = new Request(new URL(req.url, "http://localhost"), {
           method: req.method ?? "GET",
         });
-        const client = stateStoreClient({ fetch: mockStateStore(), token: async () => MOCK_TOKEN });
-        void handleApiRequest(request, client).then(async (response) => {
+        void serveDashboard(request, state).then(async (response) => {
           res.statusCode = response.status;
           response.headers.forEach((value, key) => res.setHeader(key, value));
           res.end(await response.text());

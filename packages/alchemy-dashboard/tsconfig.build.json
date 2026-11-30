@@ -1,6 +1,6 @@
 {
-  // The published build: the deploy module and the Worker's module, as JavaScript with declarations
-  // in lib. src/deploy.ts names the Worker's module beside itself, so both keep their layout.
+  // The published build: the root module and `./cloudflare`, as JavaScript with declarations in lib.
+  // src/cloudflare.ts names the built UI beside lib, so lib keeps the layout of src.
   "extends": "./tsconfig.node.json",
   "compilerOptions": {
     "noEmit": false,
@@ -10,5 +10,5 @@
     "outDir": "./lib"
   },
   "include": [],
-  "files": ["src/deploy.ts", "src/worker.ts"]
+  "files": ["src/index.ts", "src/cloudflare.ts"]
 }

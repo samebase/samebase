@@ -1,8 +1,44 @@
 // A stand-in for the HTTP API of Alchemy's Cloudflare state store Worker (contract version 8), over
 // the fixture stacks: the same routes, bearer token, path encoding and empty answers.
+import * as Effect from "effect/Effect";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Redacted from "effect/Redacted";
+import { alchemyDashboard } from "../src/index.ts";
+import { AlchemyState, Gate } from "../src/services.ts";
+import { stateStoreClient } from "../src/stateStore.ts";
 import { FIXTURE_STACKS, type FixtureStage } from "./fixtures.ts";
 
 export const MOCK_TOKEN = "mock-state-store-token";
+
+type Handler = (request: Request) => Promise<Response>;
+
+/** The client of the store that `handler` serves, with the mock token. A thrown error fails a request. */
+export const storeClient = (handler: Handler) =>
+  stateStoreClient({
+    fetch: (request) =>
+      HttpClientRequest.toWeb(request).pipe(
+        Effect.flatMap((web) => Effect.tryPromise(() => handler(web))),
+        Effect.map((response) => HttpClientResponse.fromWeb(request, response)),
+      ),
+    token: Effect.succeed(Redacted.make(MOCK_TOKEN)),
+  });
+
+/** The dashboard's answer to `request` over `state`, behind a gate that lets everyone in. */
+export const serveDashboard = (request: Request, state: AlchemyState["Service"]) =>
+  Effect.runPromise(
+    alchemyDashboard().pipe(
+      Effect.flatMap(({ fetch }) => fetch),
+      Effect.provideService(
+        HttpServerRequest.HttpServerRequest,
+        HttpServerRequest.fromWeb(request),
+      ),
+      Effect.provideService(AlchemyState, state),
+      Effect.provideService(Gate, Gate.of({ allows: () => Effect.succeed(true) })),
+    ),
+  ).then((response) => HttpServerResponse.toWeb(response));
 
 const LEGACY_BOOTSTRAP_STACK = "CloudflareStateStore";
 

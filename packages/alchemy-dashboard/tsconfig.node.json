@@ -1,5 +1,5 @@
 {
-  // The code that runs in Node: the deploy module, the Vite config with its mock store, and the tests.
+  // The code that runs in Node: the Vite config with its mock store, and the tests.
   "compilerOptions": {
     "target": "ES2023",
     "module": "NodeNext",
@@ -19,5 +19,5 @@
     "skipLibCheck": true,
     "isolatedModules": true
   },
-  "include": ["src/deploy.ts", "dev", "test", "vite.config.ts"]
+  "include": ["dev", "test", "vite.config.ts"]
 }
