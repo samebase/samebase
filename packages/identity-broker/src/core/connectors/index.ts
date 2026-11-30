@@ -39,7 +39,8 @@ export const github = <R1 = never, R2 = never>(
   // GitHub publishes RFC 8414 metadata for this issuer and sends it as `iss` on its
   // authorization response (RFC 9207).
   issuer: "https://github.com/login/oauth",
-  scopes: ["read:user", "user:email"],
+  // No `read:user`: the identity needs only public members of `/user`, and `/user/emails`.
+  scopes: ["user:email"],
   identity: githubIdentity,
   selectAccount: options.selectAccount ?? true,
   clientId: options.clientId,

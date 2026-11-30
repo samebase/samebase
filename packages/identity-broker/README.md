@@ -521,6 +521,7 @@ the flow that makes it.
 discovery name them. `@samebase/identity-broker/connectors` has `google` and `github`, `oidc` for
 any OpenID Connect provider found through discovery, and `oauth` for a plain OAuth 2.0 provider with
 your own `identity` function. Each connector's callback is `<issuer>/connectors/<name>/callback`.
+`github` asks GitHub for `user:email` only.
 
 ```ts
 import * as Connectors from "@samebase/identity-broker/connectors";

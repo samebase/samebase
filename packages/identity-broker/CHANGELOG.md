@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.51.0
+
+- Changed: the GitHub connector asks for `user:email` only, no longer for `read:user`. The broker
+  reads the id, the name or login, and the avatar from `GET /user`, which are public, and the
+  verified primary address from `GET /user/emails`. GitHub's permission page shows a user one
+  permission less. The claims that an app gets stay the same.
+
 ## 0.50.0
 
 - Added: `/authorize` takes `prompt=consent` and `prompt=select_account` (OIDC Core 3.1.2.1).
