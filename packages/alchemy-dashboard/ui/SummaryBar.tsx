@@ -1,4 +1,5 @@
-import { ExternalLink, Moon, RefreshCw, Sun } from "lucide-react";
+import { useSidebarActions, useSidebarLayoutPresentation } from "@samebase/sidebars/SidebarRuntime";
+import { ExternalLink, Moon, PanelLeftOpen, RefreshCw, Sun } from "lucide-react";
 import { useState } from "react";
 import type { StagePayload } from "../src/schema.ts";
 import type { Selection } from "./App.tsx";
@@ -27,6 +28,26 @@ function ThemeToggle() {
       className="p-1.5 hover:bg-muted"
     >
       {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+    </button>
+  );
+}
+
+/** On a phone, the way from the diagram to the stack list. */
+function ShowStacks() {
+  const { isMobile } = useSidebarLayoutPresentation();
+  const { setMobilePane } = useSidebarActions();
+  if (!isMobile) {
+    return null;
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => setMobilePane("left")}
+      aria-label="Stacks"
+      title="Stacks"
+      className="p-1.5 hover:bg-muted"
+    >
+      <PanelLeftOpen className="size-4" />
     </button>
   );
 }
@@ -123,6 +144,7 @@ export function SummaryBar({
           <RefreshCw className={`size-4 ${loading ? "animate-spin" : ""}`} />
         </button>
         <ThemeToggle />
+        <ShowStacks />
       </div>
     </header>
   );

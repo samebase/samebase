@@ -127,10 +127,7 @@ export function Inspector({
   ];
 
   return (
-    <aside
-      aria-label={`${box.name} details`}
-      className="absolute inset-x-0 bottom-0 z-10 max-h-[60%] overflow-y-auto border-t bg-background md:static md:max-h-none md:w-96 md:shrink-0 md:border-t-0 md:border-l"
-    >
+    <aside aria-label={`${box.name} details`}>
       <div className="flex items-start gap-3 px-4 py-3">
         <AlchemyIsometricIcon
           resourceType={box.resourceType}

@@ -1,8 +1,12 @@
+import { PaneFrame } from "@samebase/sidebars/PaneFrame";
+import { SidebarLayout } from "@samebase/sidebars/SidebarLayout";
+import { SidebarRuntimeProvider, useSidebarActions } from "@samebase/sidebars/SidebarRuntime";
 import { useCallback, useEffect, useState } from "react";
 import type { StagePayload } from "../src/schema.ts";
 import { getStacks, getStage, getStages } from "./api.ts";
 import { DiagramCanvas } from "./DiagramCanvas.tsx";
 import { Inspector } from "./Inspector.tsx";
+import { usePaneState } from "./paneState.ts";
 import { Sidebar, type StagesOf } from "./Sidebar.tsx";
 import { SummaryBar } from "./SummaryBar.tsx";
 
@@ -34,7 +38,17 @@ type StageResult = {
   error: string | null;
 };
 
+/** The stack list on the left, the stage in the middle, and the selected box's details on the right. */
 export function App() {
+  return (
+    <SidebarRuntimeProvider controller={usePaneState()}>
+      <Dashboard />
+    </SidebarRuntimeProvider>
+  );
+}
+
+function Dashboard() {
+  const { setMobilePane } = useSidebarActions();
   const [stacks, setStacks] = useState<readonly string[] | null>(null);
   const [stacksError, setStacksError] = useState<string | null>(null);
   const [stages, setStages] = useState<ReadonlyMap<string, StagesOf>>(new Map());
@@ -44,11 +58,21 @@ export function App() {
   const [refreshes, setRefreshes] = useState(0);
   const [selectedBox, setSelectedBox] = useState<string | null>(null);
 
-  const select = useCallback((next: Selection) => {
-    writeSelection(next);
-    setSelection(next);
-    setSelectedBox(null);
-  }, []);
+  const select = useCallback(
+    (next: Selection) => {
+      writeSelection(next);
+      setSelection(next);
+      setSelectedBox(null);
+      setMobilePane("main");
+    },
+    [setMobilePane],
+  );
+
+  /** On a phone the selected box's details take the screen, and closing them shows the diagram. */
+  const selectBox = (box: string | null) => {
+    setSelectedBox(box);
+    setMobilePane(box === null ? "main" : "right");
+  };
 
   /** The stages of `stack`, fetched once; a failed fetch is tried again on the next call. */
   const loadStages = useCallback(async (stack: string) => {
@@ -135,51 +159,65 @@ export function App() {
   };
 
   const payload = view?.payload ?? null;
-  return (
-    <div className="flex h-dvh flex-col md:flex-row">
-      <Sidebar
-        stacks={stacks}
-        error={stacksError}
-        stages={stages}
-        expanded={expanded}
-        selection={selection}
-        onToggle={toggleStack}
-        onSelect={select}
+  const left = (
+    <Sidebar
+      stacks={stacks}
+      error={stacksError}
+      stages={stages}
+      expanded={expanded}
+      selection={selection}
+      onToggle={toggleStack}
+      onSelect={select}
+    />
+  );
+  const right =
+    payload === null || selectedBox === null ? undefined : (
+      <PaneFrame
+        content={
+          <Inspector
+            payload={payload}
+            boxId={selectedBox}
+            onSelect={selectBox}
+            onClose={() => selectBox(null)}
+          />
+        }
       />
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        {selection === null ? (
-          <p className="p-4 text-sm text-muted-foreground">
-            {stacks?.length === 0 ? "The state store holds no stacks yet." : null}
-          </p>
-        ) : (
-          <>
-            <SummaryBar
-              selection={selection}
-              payload={payload}
-              loading={loading}
-              onRefresh={() => setRefreshes((count) => count + 1)}
-            />
-            {view?.error ? (
-              <p role="alert" className="p-4 text-sm text-destructive">
-                {view.error}
-              </p>
-            ) : null}
-            {payload ? (
-              <div className="relative flex min-h-0 flex-1">
-                <DiagramCanvas payload={payload} selected={selectedBox} onSelect={setSelectedBox} />
-                {selectedBox === null ? null : (
-                  <Inspector
-                    payload={payload}
-                    boxId={selectedBox}
-                    onSelect={setSelectedBox}
-                    onClose={() => setSelectedBox(null)}
-                  />
-                )}
-              </div>
-            ) : null}
-          </>
-        )}
-      </main>
-    </div>
+    );
+  const main = (
+    <main className="flex h-full min-h-0 min-w-0 flex-col">
+      {selection === null ? (
+        <p className="p-4 text-sm text-muted-foreground">
+          {stacks?.length === 0 ? "The state store holds no stacks yet." : null}
+        </p>
+      ) : (
+        <>
+          <SummaryBar
+            selection={selection}
+            payload={payload}
+            loading={loading}
+            onRefresh={() => setRefreshes((count) => count + 1)}
+          />
+          {view?.error ? (
+            <p role="alert" className="p-4 text-sm text-destructive">
+              {view.error}
+            </p>
+          ) : null}
+          {payload ? (
+            <div className="relative flex min-h-0 flex-1">
+              <DiagramCanvas payload={payload} selected={selectedBox} onSelect={selectBox} />
+            </div>
+          ) : null}
+        </>
+      )}
+    </main>
+  );
+  return (
+    <SidebarLayout
+      addressChrome={null}
+      left={left}
+      main={main}
+      right={right}
+      resizeHandleLabels={{ left: "Resize the stack list", right: "Resize the details" }}
+    />
   );
 }

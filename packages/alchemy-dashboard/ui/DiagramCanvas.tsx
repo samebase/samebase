@@ -192,8 +192,18 @@ function Canvas({ payload, selected, onSelect }: CanvasProps) {
     }
   }, [layout]);
 
-  // A new layout fits the canvas before it paints: the fit needs the canvas size.
-  useLayoutEffect(fit, [fit]);
+  // A new layout fits the canvas before it paints, and fits again when the pane changes size, such
+  // as when the details pane opens or a pane is resized: the fit needs the canvas size.
+  useLayoutEffect(() => {
+    const element = canvas.current;
+    if (!element) {
+      return;
+    }
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [fit]);
 
   const zoomAt = useCallback((factor: number, cx: number, cy: number) => {
     setView((current) => {
