@@ -1,0 +1,14 @@
+{
+  // The published build: the deploy module and the Worker's module, as JavaScript with declarations
+  // in lib. src/deploy.ts names the Worker's module beside itself, so both keep their layout.
+  "extends": "./tsconfig.node.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "rewriteRelativeImportExtensions": true,
+    "rootDir": "./src",
+    "outDir": "./lib"
+  },
+  "include": [],
+  "files": ["src/deploy.ts", "src/worker.ts"]
+}

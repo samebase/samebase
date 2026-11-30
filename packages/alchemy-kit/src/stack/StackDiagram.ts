@@ -56,51 +56,48 @@ export function namespaceOf(node: unknown): string[] {
 /**
 What the diagram shows of a row. Alchemy state holds secrets in clear text, such as the value of an
 `Alchemy.Random` or a plain text binding, so a row keeps only these fields and never its whole
-`attr` or `props`.
+`attr` or `props`. Null for a row without the fields of `isStateRow`, which no diagram shows.
 */
-function readRow({ fqn, state }: StateRow) {
+export function readStateRow({ fqn, state }: StateRow) {
   if (!isStateRow(state)) {
-    return [];
+    return null;
   }
   const { logicalId, resourceType, status, downstream } = state;
   const record = asRecord(state);
   const attr = asRecord(record["attr"]);
-  return [
-    {
-      fqn,
-      logicalId,
-      resourceType,
-      status,
-      downstream,
-      namespace: namespaceOf(record["namespace"]),
-      facts: resourceFacts(resourceType, { attr, props: asRecord(record["props"]) }),
-      dashboard: resourceDashboard(resourceType, attr) ?? null,
-      bindings: workerBindings(record["bindings"]),
-      /** The `attr` values that a Worker binding names this row by, such as its bucket. */
-      targets: targetFields(attr),
-      /** The `.convex.cloud` URL of a Convex deployment: rows with the same URL are one deployment. */
-      deploymentUrl:
-        resourceType === "Convex.Deployment" ? (readString(attr, "url") ?? null) : null,
-      /** A Convex deployment's `siteUrl` (the app) and `url`, and a Worker's `url` and `urls`. */
-      urls: [
-        ...new Set(
-          [attr["siteUrl"], attr["url"], ...list(attr["urls"])]
-            .filter((url) => typeof url === "string")
-            .filter((url) => URL.canParse(url) && /^https?:\/\//.test(url)),
-        ),
-      ],
-      /** The URL that a box shows: the app of a Convex deployment, the URL of a Worker. */
-      link:
-        (resourceType === "Convex.Deployment"
-          ? readString(attr, "siteUrl")
-          : resourceType === "Cloudflare.Worker"
-            ? readString(attr, "url")
-            : undefined) ?? null,
-    },
-  ];
+  return {
+    fqn,
+    logicalId,
+    resourceType,
+    status,
+    downstream,
+    namespace: namespaceOf(record["namespace"]),
+    facts: resourceFacts(resourceType, { attr, props: asRecord(record["props"]) }),
+    dashboard: resourceDashboard(resourceType, attr) ?? null,
+    bindings: workerBindings(record["bindings"]),
+    /** The `attr` values that a Worker binding names this row by, such as its bucket. */
+    targets: targetFields(attr),
+    /** The `.convex.cloud` URL of a Convex deployment: rows with the same URL are one deployment. */
+    deploymentUrl: resourceType === "Convex.Deployment" ? (readString(attr, "url") ?? null) : null,
+    /** A Convex deployment's `siteUrl` (the app) and `url`, and a Worker's `url` and `urls`. */
+    urls: [
+      ...new Set(
+        [attr["siteUrl"], attr["url"], ...list(attr["urls"])]
+          .filter((url) => typeof url === "string")
+          .filter((url) => URL.canParse(url) && /^https?:\/\//.test(url)),
+      ),
+    ],
+    /** The URL that a box shows: the app of a Convex deployment, the URL of a Worker. */
+    link:
+      (resourceType === "Convex.Deployment"
+        ? readString(attr, "siteUrl")
+        : resourceType === "Cloudflare.Worker"
+          ? readString(attr, "url")
+          : undefined) ?? null,
+  };
 }
 
-export type DiagramRow = ReturnType<typeof readRow>[number];
+export type DiagramRow = NonNullable<ReturnType<typeof readStateRow>>;
 
 export interface DiagramBox {
   /** The fqn of the first row. */
@@ -156,8 +153,11 @@ deployment it creates. A line also carries the Worker binding names that name th
 
 `urls` are the URLs of every row of the stage.
 */
-export function stageDiagram(stateRows: readonly StateRow[]) {
-  const rows = stateRows.flatMap(readRow);
+export const stageDiagram = (stateRows: readonly StateRow[]) =>
+  stageDiagramFromRows(stateRows.flatMap((row) => readStateRow(row) ?? []));
+
+/** `stageDiagram` of rows that `readStateRow` read, such as rows read in batches. */
+export function stageDiagramFromRows(rows: readonly DiagramRow[]) {
   const upstream = new Map<string, string[]>(rows.map((row) => [row.fqn, []]));
   for (const row of rows) {
     for (const fqn of row.downstream) {
@@ -244,7 +244,7 @@ export function stageDiagram(stateRows: readonly StateRow[]) {
   return { boxes, lines, urls: new Set(rows.flatMap((row) => row.urls)) };
 }
 
-export type StageDiagram = ReturnType<typeof stageDiagram>;
+export type StageDiagram = ReturnType<typeof stageDiagramFromRows>;
 
 /** What a box says under its name: its type name, then the schedule of a Worker in words. */
 export const boxSubtitle = (box: DiagramBox) =>
@@ -344,7 +344,7 @@ const bindingNames = (box: DiagramBox, other: DiagramBox) =>
 The rows that get a box, as groups that share one box, in row order: the Cloudflare Email rows, and
 Convex deployments with the same `attr.url`.
 */
-function boxGroups(rows: DiagramRow[]) {
+function boxGroups(rows: readonly DiagramRow[]) {
   const groups: { email: boolean; rows: [DiagramRow, ...DiagramRow[]] }[] = [];
   for (const row of rows) {
     if (row.resourceType === "Convex.Project") {

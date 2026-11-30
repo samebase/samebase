@@ -1,0 +1,289 @@
+import * as Schema from "effect/Schema";
+import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { FIXTURE_SECRETS, fleetStage } from "../dev/fixtures.ts";
+import { MOCK_TOKEN, mockStateStore } from "../dev/mockStateStore.ts";
+import { handleApiRequest } from "../src/router.ts";
+import { assembleStagePayload, parseWithoutSecretValues, rowRecord } from "../src/sanitize.ts";
+import { StageAnswer, StageRows } from "../src/schema.ts";
+import { stateStoreClient, type StateStoreFetch } from "../src/stateStore.ts";
+
+/** `answer` behind a store of version 8, as each `/state` request first checks it. */
+const versioned =
+  (answer: StateStoreFetch): StateStoreFetch =>
+  async (request) =>
+    new URL(request.url).pathname === "/version" ? Response.json({ version: 8 }) : answer(request);
+
+const call = async (path: string, store: StateStoreFetch = mockStateStore(), method = "GET") => {
+  const response = await handleApiRequest(
+    new Request(`https://dashboard.example${path}`, { method }),
+    stateStoreClient({ fetch: store, token: async () => MOCK_TOKEN }),
+  );
+  const body: unknown = await response.json();
+  return { status: response.status, body, text: JSON.stringify(body), headers: response.headers };
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("handleApiRequest", () => {
+  it("answers health with the store version, or 503 when the store is down or too new", async () => {
+    expect(await call("/api/health")).toMatchObject({
+      status: 200,
+      body: { ok: true, stateStoreVersion: 8 },
+    });
+    const down = await call("/api/health", async () => {
+      throw new TypeError("down");
+    });
+    expect(down).toMatchObject({ status: 503, body: { ok: false, stateStoreVersion: null } });
+    const newer = await call("/api/health", async () => Response.json({ version: 9 }));
+    expect(newer).toMatchObject({ status: 503, body: { ok: false, stateStoreVersion: null } });
+  });
+
+  it("lists stacks and the stages of a stack whose name holds /", async () => {
+    const stacks = await call("/api/stacks");
+    expect(stacks.body).toEqual({
+      stacks: ["acme/fleet", "acme/platform/api", "acme/web", "empty", "tools/nightly"],
+    });
+    expect(stacks.headers.get("cache-control")).toBe("no-store");
+    const stages = await call(`/api/stages?stack=${encodeURIComponent("acme/platform/api")}`);
+    expect(stages.body).toEqual({ stack: "acme/platform/api", stages: ["pr-12", "prod"] });
+  });
+
+  it("answers a small stage whole, in one request", async () => {
+    const { status, body } = await call("/api/stage?stack=acme%2Fplatform%2Fapi&stage=prod");
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      complete: true,
+      stack: "acme/platform/api",
+      stage: "prod",
+      resourceCount: 7,
+    });
+    expect(Schema.is(StageAnswer)(body)).toBe(true);
+  });
+
+  it("answers 400 for a missing query parameter or a name of . or ..", async () => {
+    expect(await call("/api/stages")).toMatchObject({ status: 400 });
+    expect(await call("/api/stage?stack=a")).toMatchObject({
+      status: 400,
+      body: { error: "The query parameter stage is missing" },
+    });
+    expect(await call("/api/stage?stage=prod&stack=")).toMatchObject({ status: 400 });
+    for (const path of [
+      "/api/stages?stack=..",
+      "/api/stage?stack=.&stage=prod",
+      "/api/stage?stack=acme%2Fweb&stage=..",
+      "/api/stage/rows?stack=..&stage=prod&after=Cache+00",
+    ]) {
+      expect(await call(path)).toMatchObject({ status: 400 });
+    }
+  });
+
+  it("answers 502 when the store lists a . or .. resource fqn", async () => {
+    const badStore = versioned(async (request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/resources")) {
+        return Response.json(["."]);
+      }
+      return new Response("");
+    });
+    expect(await call("/api/stage?stack=acme%2Fweb&stage=prod", badStore)).toMatchObject({
+      status: 502,
+      body: { error: "The state store request failed", operation: "getState", status: null },
+    });
+  });
+
+  it("answers 400 for missing after or invalid limit, and clamps valid limit", async () => {
+    const rows = (query: string) => call(`/api/stage/rows?stack=acme%2Ffleet&stage=prod&${query}`);
+    for (const query of ["", "after=", "after=Cache+00&limit=-2", "after=Cache+00&limit=1.5"]) {
+      expect(await rows(query)).toMatchObject({ status: 400 });
+    }
+    expect(await rows("after=Cache+00&limit=500")).toMatchObject({
+      status: 200,
+      body: { after: "Cache 00", nextAfter: "Cache 20" },
+    });
+    expect(await rows("after=Cache+00&limit=0")).toMatchObject({
+      status: 200,
+      body: { nextAfter: "Cache 01" },
+    });
+    expect(await rows("after=Worker+28")).toMatchObject({
+      status: 200,
+      body: { after: "Worker 28", totalResources: 65, nextAfter: null },
+    });
+  });
+
+  it("reads a stage of 65 resources in batches of at most 25 store calls each", async () => {
+    const store = mockStateStore({ "acme/fleet": { prod: { rows: fleetStage(32) } } });
+    /** The calls to STATE_STORE of each HTTP request. */
+    const counts: number[] = [];
+    const request = async (path: string) => {
+      let calls = 0;
+      const response = await handleApiRequest(
+        new Request(`https://dashboard.example${path}`),
+        stateStoreClient({
+          fetch: async (sent) => {
+            calls++;
+            return store(sent);
+          },
+          token: async () => MOCK_TOKEN,
+        }),
+      );
+      counts.push(calls);
+      expect(response.status).toBe(200);
+      const body: unknown = await response.json();
+      return body;
+    };
+
+    const first = Schema.decodeUnknownSync(StageAnswer)(
+      await request("/api/stage?stack=acme%2Ffleet&stage=prod"),
+    );
+    if (first.complete) {
+      throw new Error("A stage of 65 resources needs more than one request");
+    }
+    expect(first).toMatchObject({ totalResources: 65, nextAfter: "Cache 19" });
+    const rows = [...first.rows];
+    for (let after: string | null = first.nextAfter; after !== null;) {
+      const batch = Schema.decodeUnknownSync(StageRows)(
+        await request(
+          `/api/stage/rows?stack=acme%2Ffleet&stage=prod&after=${encodeURIComponent(after)}`,
+        ),
+      );
+      rows.push(...batch.rows);
+      after = batch.nextAfter;
+    }
+    expect(counts).toEqual([23, 22, 22, 7]);
+    expect(Math.max(...counts)).toBeLessThanOrEqual(25);
+
+    const payload = assembleStagePayload({
+      stack: "acme/fleet",
+      stage: "prod",
+      rows,
+      outputUrls: first.outputUrls,
+      samebaseMeta: first.samebaseMeta,
+    });
+    expect(payload.resourceCount).toBe(65);
+    expect(payload.diagram.boxes).toHaveLength(65);
+    expect(payload.diagram.lines).toHaveLength(64);
+    expect(payload.diagram.lines).toContainEqual({
+      a: "Worker 31",
+      b: "Cache 31",
+      from: "Worker 31",
+      labels: ["CACHE"],
+    });
+    expect(payload.diagram.lines).toContainEqual({
+      a: "Worker 00",
+      b: "Db",
+      from: "Worker 00",
+      labels: ["DB"],
+    });
+    // The batches give the payload that all rows read at once give.
+    const states = fleetStage(32).map((row) => ({
+      fqn: row.fqn,
+      state: parseWithoutSecretValues(JSON.stringify(row)),
+    }));
+    expect(payload).toEqual(
+      assembleStagePayload({
+        stack: "acme/fleet",
+        stage: "prod",
+        rows: states.map(rowRecord),
+        outputUrls: [],
+        samebaseMeta: null,
+      }),
+    );
+  });
+
+  it("does not skip surviving resources when a resource is removed between pages", async () => {
+    const full = fleetStage(32);
+    let current = [...full];
+    const fetchPage = async (path: string) => {
+      const store = mockStateStore({ "acme/fleet": { prod: { rows: current } } });
+      const response = await handleApiRequest(
+        new Request(`https://dashboard.example${path}`),
+        stateStoreClient({ fetch: store, token: async () => MOCK_TOKEN }),
+      );
+      expect(response.status).toBe(200);
+      const body: unknown = await response.json();
+      return body;
+    };
+
+    const first = Schema.decodeUnknownSync(StageAnswer)(
+      await fetchPage("/api/stage?stack=acme%2Ffleet&stage=prod"),
+    );
+    if (first.complete) {
+      throw new Error("Expected multiple pages");
+    }
+    // Remove an earlier resource before reading the next page.
+    current = full.filter((row) => row.fqn !== "Cache 00");
+    const byFqn = new Map(first.rows.map((row) => [row.fqn, row] as const));
+    for (let after: string | null = first.nextAfter; after !== null;) {
+      const batch = Schema.decodeUnknownSync(StageRows)(
+        await fetchPage(
+          `/api/stage/rows?stack=acme%2Ffleet&stage=prod&after=${encodeURIComponent(after)}`,
+        ),
+      );
+      for (const row of batch.rows) {
+        byFqn.set(row.fqn, row);
+      }
+      after = batch.nextAfter;
+    }
+    for (const surviving of current) {
+      expect(byFqn.has(surviving.fqn)).toBe(true);
+    }
+  });
+
+  it("answers 502 for a failed store request without its token or body", async () => {
+    const leaky: StateStoreFetch = async (request) =>
+      new Response(`${request.headers.get("authorization") ?? ""} ${FIXTURE_SECRETS.join(" ")}`, {
+        status: 500,
+      });
+    for (const path of ["/api/stacks", "/api/stages?stack=a", "/api/stage?stack=a&stage=b"]) {
+      for (const store of [leaky, versioned(leaky)]) {
+        const { status, body, text } = await call(path, store);
+        expect(status).toBe(502);
+        expect(body).toMatchObject({ error: "The state store request failed", status: 500 });
+        for (const secret of [MOCK_TOKEN, ...FIXTURE_SECRETS]) {
+          expect(text).not.toContain(secret);
+        }
+      }
+    }
+    const refused = await call(
+      "/api/stacks",
+      versioned(async () => new Response("", { status: 401 })),
+    );
+    expect(refused.body).toEqual({
+      error: "The state store request failed",
+      operation: "listStacks",
+      status: 401,
+    });
+  });
+
+  it("logs a fixed text for an unexpected error, never its name or message", async () => {
+    const sentinel = "secret-sentinel-in-error-name";
+    const logged: unknown[][] = [];
+    vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      logged.push(args);
+    });
+    const client = stateStoreClient({ fetch: mockStateStore(), token: async () => MOCK_TOKEN });
+    const broken = {
+      ...client,
+      stacks: async () => {
+        const error = new Error(sentinel);
+        error.name = sentinel;
+        throw error;
+      },
+    };
+    const response = await handleApiRequest(
+      new Request("https://dashboard.example/api/stacks"),
+      broken,
+    );
+    expect(response.status).toBe(500);
+    expect(await response.text()).not.toContain(sentinel);
+    expect(JSON.stringify(logged)).not.toContain(sentinel);
+    expect(logged).toEqual([["The dashboard API failed with an unexpected error"]]);
+  });
+
+  it("answers 404 for another path and 405 for another method", async () => {
+    expect(await call("/api/nothing")).toMatchObject({ status: 404 });
+    expect(await call("/api/stacks", mockStateStore(), "POST")).toMatchObject({ status: 405 });
+  });
+});
