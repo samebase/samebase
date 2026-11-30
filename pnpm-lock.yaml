@@ -313,6 +313,9 @@ importers:
       '@samebase/alchemy-convex':
         specifier: workspace:*
         version: link:../../packages/alchemy-convex
+      '@samebase/alchemy-kit':
+        specifier: workspace:*
+        version: link:../../packages/alchemy-kit
       '@samebase/identity-broker':
         specifier: workspace:*
         version: link:../../packages/identity-broker
