@@ -61,7 +61,7 @@ function stubGitHub(user: unknown, emailList: unknown) {
       // (docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps).
       return Response.json({
         access_token: "gho_token",
-        scope: "read:user,user:email",
+        scope: "user:email",
         token_type: "bearer",
       });
     }
