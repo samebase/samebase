@@ -119,7 +119,7 @@ overrides:
   js-yaml: 5.4.3
   lodash: 4.18.1
   mailparser: 3.9.38
-  "minimatch@3": 10.2.6
+  "minimatch@3": 11.0.1
   nanoid: 6.0.2
   "picomatch@2": 4.0.7
   "picomatch@4.0.3": 4.0.7
