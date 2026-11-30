@@ -64,3 +64,40 @@ export function usePaneState(): SidebarLayoutStateController {
   }, []);
   return useMemo(() => ({ state, setState: update }), [state, update]);
 }
+
+const FOLDED_GROUPS_KEY = "alchemy-dashboard-folded-groups";
+
+const readFoldedGroups = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
+
+/** The folded groups stored on this device, or none. */
+function storedFoldedGroups(): ReadonlySet<string> {
+  try {
+    return new Set(
+      Option.getOrElse(readFoldedGroups(localStorage.getItem(FOLDED_GROUPS_KEY)), () => []),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/** The folded groups of the stack list, kept in local storage on this device. A new group is open. */
+export function useFoldedGroups() {
+  const [folded, setFolded] = useState(storedFoldedGroups);
+  const toggle = (group: string) => {
+    setFolded((current) => {
+      const next = new Set(current);
+      if (!next.delete(group)) {
+        next.add(group);
+      }
+      try {
+        localStorage.setItem(FOLDED_GROUPS_KEY, JSON.stringify([...next]));
+      } catch {
+        // Storage can be off: the folds then last for this page only.
+      }
+      return next;
+    });
+  };
+  return { folded, toggle };
+}
