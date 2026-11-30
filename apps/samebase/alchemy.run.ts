@@ -9,7 +9,6 @@ import { execFileSync } from "node:child_process";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as GitHub from "@alchemy.run/github";
 import * as Convex from "@samebase/alchemy-convex";
-import { withRunRecord } from "@samebase/alchemy-kit/run-record";
 import * as IdentityBroker from "@samebase/identity-broker/alchemy";
 import * as Alchemy from "alchemy";
 import { adopt } from "alchemy/AdoptPolicy";
@@ -69,7 +68,7 @@ export default Alchemy.Stack(
       Convex.providers(),
       IdentityBroker.providers(),
     ),
-    state: withRunRecord(Cloudflare.state()),
+    state: Convex.withRunRecord(Cloudflare.state()),
   },
   Effect.gen(function* () {
     const { stage } = yield* Alchemy.Stack;
