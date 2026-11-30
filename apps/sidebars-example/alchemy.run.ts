@@ -6,12 +6,11 @@
 //
 // The stack name is the repository and the folder of this file: a stack of the repository root is
 // named samebase/samebase, and a stack in a folder samebase/samebase/<folder>. Its state is in the
-// `alchemy-state-store` project of the Convex team, where the repository pages of Samebase read it. A run
-// needs the team token CONVEX_ACCESS_TOKEN, or the Convex CLI login (`npx convex login`) on a
-// development machine, and a Cloudflare login (`npx alchemy login`, or CLOUDFLARE_API_TOKEN and
-// CLOUDFLARE_ACCOUNT_ID in .env) with Workers Scripts Edit.
+// Cloudflare account's state store (`alchemy-state-store`), where the repository pages of Samebase
+// read it. A run needs a Cloudflare login (`npx alchemy login`, or CLOUDFLARE_API_TOKEN and
+// CLOUDFLARE_ACCOUNT_ID in .env) with Workers Scripts Edit and Secrets Store Edit.
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import * as Convex from "@samebase/alchemy-convex";
+import { withRunRecord } from "@samebase/alchemy-kit/run-record";
 import * as Alchemy from "alchemy";
 import * as Effect from "effect/Effect";
 
@@ -19,7 +18,7 @@ export default Alchemy.Stack(
   "samebase/samebase/apps/sidebars-example",
   {
     providers: Cloudflare.providers(),
-    state: Convex.withRunRecord(Convex.state()),
+    state: withRunRecord(Cloudflare.state()),
   },
   Effect.gen(function* () {
     const { stage } = yield* Alchemy.Stack;
