@@ -1,8 +1,10 @@
 // The Alchemy stack of samebase.com, run from this folder by .github/workflows/alchemy.yml. Stages:
 // `prod` on each push to main, `pr-<number>` for each pull request, `dev-<name>` at each
 // `pnpm run dev` (scripts/run-worktree-dev.ts). Every run needs CONVEX_ACCESS_TOKEN or
-// `npx convex login`; `prod` also needs a Cloudflare token with Workers Scripts Edit, Account
-// Settings Read, Account API Tokens Write, and Workers Routes Edit and Zone Read on samebase.com.
+// `npx convex login`. The state of every stage is in the Cloudflare account's state store
+// (`alchemy-state-store`), so every run also needs a Cloudflare token with Workers Scripts Edit,
+// Account Settings Read, and Secrets Store Edit, or a Cloudflare login; `prod` also needs Account
+// API Tokens Write, and Workers Routes Edit and Zone Read on samebase.com.
 import { execFileSync } from "node:child_process";
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as GitHub from "@alchemy.run/github";
@@ -66,7 +68,7 @@ export default Alchemy.Stack(
       Convex.providers(),
       IdentityBroker.providers(),
     ),
-    state: Convex.withRunRecord(Convex.state()),
+    state: Convex.withRunRecord(Cloudflare.state()),
   },
   Effect.gen(function* () {
     const { stage } = yield* Alchemy.Stack;
