@@ -1910,6 +1910,7 @@ export const trackedFilePaths = [
   "packages/alchemy-dashboard/ui/index.html",
   "packages/alchemy-dashboard/ui/layout.ts",
   "packages/alchemy-dashboard/ui/main.tsx",
+  "packages/alchemy-dashboard/ui/paneState.ts",
   "packages/alchemy-dashboard/vite.config.ts",
   "packages/alchemy-kit/.gitignore",
   "packages/alchemy-kit/CHANGELOG.md",
