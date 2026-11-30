@@ -39,6 +39,10 @@ export default class Dashboard extends Cloudflare.Worker<Dashboard>()(
         policies: [
           { decision: "allow" as const, include: [{ cloudflareAccountMember: accountId }] },
         ],
+        allowedIdps: [
+          Cloudflare.Access.IdentityProvider.lookup({ type: "cloudflare" }).identityProviderId,
+        ],
+        autoRedirectToIdentity: true,
       },
     };
   }),
@@ -58,8 +62,13 @@ export default Alchemy.Stack(
 );
 ```
 
-This class lets in the members of the Cloudflare account that the stack deploys to. Turn on
-Cloudflare Zero Trust in the account before you deploy with `access`.
+This class lets in the members of the Cloudflare account that the stack deploys to, and they sign in
+with their own Cloudflare account. Another rule or login method goes in your own `access`, such as
+everyone with an email address of one domain:
+
+```ts
+access: { policies: [{ decision: "allow", include: [{ emailDomain: "example.com" }] }] },
+```
 
 `@samebase/alchemy-dashboard/cloudflare` has:
 
@@ -77,6 +86,25 @@ Cloudflare Zero Trust in the account before you deploy with `access`.
 - `dashboardWorkerProps`: the compatibility date, the UI as static assets with the single-page
   fallback, `/api/*` to the Worker first, and observability without invocation logs (a request URL
   names stacks and stages).
+
+## What the Cloudflare account needs
+
+- Cloudflare Zero Trust, turned on once in the account.
+- A deploy credential that may write Access applications and read identity providers: the API token
+  permissions "Access: Apps and Policies Edit" and "Access: Identity Providers Read". An
+  `alchemy login` has them.
+- The "Cloudflare" login method in the Zero Trust organization. Cloudflare adds it to a newly
+  created Zero Trust organization as the default login method, with "Restrict to account members"
+  on. An organization made before that adds it once: in the Cloudflare dashboard, go to **Zero
+  Trust** > **Integrations** > **Identity providers**, select **Add new identity provider**, select
+  **Cloudflare**, turn on **Restrict to account members**, and select **Save**. Or declare it in a
+  stack that you keep (destroying that stack removes the method):
+
+  ```ts
+  yield * Cloudflare.Access.IdentityProvider("Cloudflare", { type: "cloudflare" });
+  ```
+
+Access on a Worker refuses WebSocket connections; the dashboard uses none.
 
 ## API
 

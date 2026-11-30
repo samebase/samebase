@@ -37,6 +37,12 @@ export default class Dashboard extends Cloudflare.Worker<Dashboard>()(
               policies: [
                 { decision: "allow" as const, include: [{ cloudflareAccountMember: accountId }] },
               ],
+              // Only the "Cloudflare" login method, with no method picker.
+              allowedIdps: [
+                Cloudflare.Access.IdentityProvider.lookup({ type: "cloudflare" })
+                  .identityProviderId,
+              ],
+              autoRedirectToIdentity: true,
             },
           }),
     };

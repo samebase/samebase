@@ -10,7 +10,8 @@ Worker is the class in `src/dashboard.ts`.
    `CLOUDFLARE_ACCOUNT_ID`.
 2. Deploy once with any Alchemy stack that uses `Cloudflare.state()`, so the account has a state
    store and its token in the Secrets Store. This stack's first deploy does it too.
-3. Turn on Cloudflare Zero Trust in the account.
+3. Give the account what Cloudflare Access needs: see
+   [What the Cloudflare account needs](../../packages/alchemy-dashboard/README.md#what-the-cloudflare-account-needs).
 
 ## Run locally
 
@@ -27,8 +28,9 @@ pnpm --filter @samebase/alchemy-dashboard-example run deploy
 ```
 
 The command builds the UI, then runs `alchemy deploy`. By default Cloudflare Access lets in only the
-members of the Cloudflare account that the stack deploys to. For another rule, write it in the
-`access` of your own class.
+members of the Cloudflare account that the stack deploys to, and only through the "Cloudflare" login
+method: the address goes straight to the Cloudflare sign-in. For another rule or login method, write
+it in the `access` of your own class.
 
 These variables are optional:
 
