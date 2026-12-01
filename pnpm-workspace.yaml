@@ -74,6 +74,11 @@ audit:
     # the default, 1. The glob copy bundled in vite-plus uses 2, but only on patterns from this
     # repository's own config, and anyone who can edit those can already run code here.
     - GHSA-g3hv-75wg-m249
+    # TODO(2026-12-01): Remove once nothing resolves minimatch below 11.0.8, the first fixed release.
+    # No 10.x release has the fix, and an override to 11 is not safe (see above). The flaw is in
+    # minimatch.escape() only. Our call in apps/samebase/src/repository/editor/simpleView.ts and the
+    # packages that resolve minimatch (ESLint 8, typescript-estree, ts-morph, glob 7) do not call it.
+    - GHSA-c859-jr93-m5j4
     # TODO(2026-11-17): Remove once picomatch publishes a fix. No patched release exists yet (latest
     # is 4.0.7). The flaw needs a crafted glob pattern. picomatch only reaches the Alchemy CLI and
     # build tooling (tinyglobby, fdir, unplugin, the TanStack Start plugin), which match patterns from
@@ -119,11 +124,12 @@ overrides:
   shell-quote: 1.12.0
   seroval: 1.6.12
   source-map-js: 1.2.2
+  terser: 5.51.4
   tinypool: 2.2.0
   undici: 8.12.2
   valibot: 1.5.0
   vite: "catalog:"
-  ws: 8.22.0
+  ws: 8.23.0
   vitest: "catalog:"
   zod: 4.6.7
 # Every dependency lifecycle script is reviewed explicitly. `true` allows the
