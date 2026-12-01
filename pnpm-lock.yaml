@@ -915,9 +915,6 @@ importers:
       '@distilled.cloud/core':
         specifier: 1.0.0-rc.20
         version: 1.0.0-rc.20(effect@4.1.4)
-      '@samebase/alchemy-kit':
-        specifier: workspace:^
-        version: link:../alchemy-kit
     devDependencies:
       '@alchemy.run/cloudflare':
         specifier: 2.0.0-beta.87
@@ -934,6 +931,9 @@ importers:
       '@effect/vitest':
         specifier: 4.1.4
         version: 4.1.4(effect@4.1.4)(vitest@5.1.0)
+      '@samebase/alchemy-kit':
+        specifier: workspace:*
+        version: link:../alchemy-kit
       '@types/node':
         specifier: 24.19.2
         version: 24.19.2

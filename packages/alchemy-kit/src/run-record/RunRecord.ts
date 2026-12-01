@@ -441,9 +441,13 @@ export const withRunRecord = <E, R>(inner: Layer.Layer<State, E, R>): Layer.Laye
               const current = yield* run;
               const { stackFile } = current;
               if (gitHubRepositoryIdOf(current) === undefined || stackFile === undefined) return;
-              const stacks = (yield* service.listStacks()).filter((other) => other !== stack);
+              // `sort` of the fresh filtered array, not `toSorted`: stack files type-check this
+              // source with the ES2022 lib.
+              const stacks = (yield* service.listStacks())
+                .filter((other) => other !== stack)
+                .sort();
               const others = yield* Effect.forEach(
-                stacks.toSorted(),
+                stacks,
                 (other) =>
                   service.getOutput({ stack: other, stage: "prod" }).pipe(
                     // An output that cannot be read, such as one sealed with another key, is no record.

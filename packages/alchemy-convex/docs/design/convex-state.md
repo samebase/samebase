@@ -85,15 +85,16 @@ Alchemy state holds no time, author, commit, branch, or run; the only "when" is 
 section follows). The engine writes the stage output once, after a full successful apply
 (`alchemy/Apply.ts`, `state.setOutput` after `Output.evaluate`).
 
-- Placement: `Convex.withRunRecord(state)` wraps `setOutput` of any state layer (since 0.35.0;
-  before, `Convex.state()` did it). The stored document is the stack's output plus the reserved key
-  `__deployment_run__` (`samebase.run` before 0.50.0); the stack's own keys stay as they are, and a
-  value that the stack itself put under `__deployment_run__` wins. `getOutput` returns the document
-  as stored: the reader strips nothing, and a stack that spreads the whole output of another stack
-  into its props sees the key and a new `recordedAt` after every deploy; such a stack reads the
-  named outputs. An output that is not a plain object (a string, an array, a Date, a Redacted value)
-  has no place for the key and is stored as it is, with a warning in the log. The record needs no
-  store function, so this part keeps the wire names of version 1.
+- Placement: `withRunRecord(state)` of `@samebase/alchemy-kit/run-record` wraps `setOutput` of any
+  state layer (since 0.35.0, as `Convex.withRunRecord` until 0.51.0; before, `Convex.state()` did
+  it). The stored document is the stack's output plus the reserved key `__deployment_run__`
+  (`samebase.run` before 0.50.0); the stack's own keys stay as they are, and a value that the stack
+  itself put under `__deployment_run__` wins. `getOutput` returns the document as stored: the reader
+  strips nothing, and a stack that spreads the whole output of another stack into its props sees the
+  key and a new `recordedAt` after every deploy; such a stack reads the named outputs. An output
+  that is not a plain object (a string, an array, a Date, a Redacted value) has no place for the key
+  and is stored as it is, with a warning in the log. The record needs no store function, so this
+  part keeps the wire names of version 1.
 - The record, version 1 of `DeploymentRun` in `@samebase/alchemy-kit/deployment-run`, no secret:
 
   ```json
@@ -344,11 +345,11 @@ deploy conflict (0.25.1 made the conflict rare).
 
 - The store functions take Alchemy's arguments only. A resource write reads and writes only the row
   of that resource.
-- `Convex.withRunRecord(state)` is a layer over any state layer. It derives the record once, when
-  the first output write or the first check of a new stack needs it, and adds it to each output that
-  `setOutput` writes, under `__deployment_run__`. It passes every other call to the state as it is.
-  The record and the layer use no Convex function, so `withRunRecord(Cloudflare.state())` writes the
-  same output document.
+- `withRunRecord(state)` of `@samebase/alchemy-kit/run-record` is a layer over any state layer. It
+  derives the record once, when the first output write or the first check of a new stack needs it,
+  and adds it to each output that `setOutput` writes, under `__deployment_run__`. It passes every
+  other call to the state as it is. The record and the layer use no Convex function, so
+  `withRunRecord(Cloudflare.state())` writes the same output document.
 - `state:readStack` and `reader:repository` give each stage as `{ name, resources, output }`, the
   JSON texts of Alchemy state, with `output: null` for a stage without one. The repository reader
   gives every stage of the stacks of the repository. It removes the secrets and nothing else: it

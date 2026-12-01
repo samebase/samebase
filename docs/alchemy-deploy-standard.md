@@ -76,8 +76,9 @@ on Cloudflare. A stack with a Convex deployment can keep it in Convex.
 [samebase/base](https://github.com/samebase/base) is the starter for an app on Convex. The Samebase
 stack, `apps/samebase/alchemy.run.ts`, is the same shape with Cloudflare resources added.
 
-- **State**: `state: Convex.withRunRecord(Convex.state())`. The state of every stack and stage of
-  the team lives in the `alchemy-state-store` project of that team, which the first run creates.
+- **State**: `state: withRunRecord(Convex.state())`, with `withRunRecord` of
+  `@samebase/alchemy-kit/run-record`. The state of every stack and stage of the team lives in the
+  `alchemy-state-store` project of that team, which the first run creates.
 - **One secret**: `CONVEX_ACCESS_TOKEN`, a team access token, or the organization's OAuth token in a
   repository that Samebase created. The run mints every deploy key itself, and the keys never leave
   the run. An OAuth token comes back as its own key, with no limits.
