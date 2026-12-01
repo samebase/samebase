@@ -21,8 +21,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fromValues } from "../src/Credentials.ts";
 import { ManagementApi, ManagementApiLive } from "../src/ManagementApi.ts";
 import { createDeployKey } from "../src/Push.ts";
-import { DEPLOYMENT_RUN_KEY } from "@samebase/alchemy-kit/deployment-run";
-import { withRunRecord } from "@samebase/alchemy-kit/run-record";
 import { makeConvexState, makeFunctionApi, state, STORE_PROJECT_NAME } from "../src/State.ts";
 import { STORE_VERSION } from "../src/store/convex/version.ts";
 import { FakeConvex, recorded, stateFixture } from "./fakeConvex.ts";
@@ -366,43 +364,6 @@ describe("Convex.state", () => {
       `answers store version ${STORE_VERSION + 1}, and this package needs store version ${STORE_VERSION}`,
     );
     expect(await run(runs())).toHaveLength(1);
-  });
-
-  it("reads, writes, and destroys with the record of a run that finds only the time", async () => {
-    const fake = new FakeConvex().install();
-    const deployment =
-      fake.project(fake.addProject({ name: STORE_PROJECT_NAME, teamId: TEAM }))
-        ?.prodDeploymentName ?? "";
-    fake.addStore(deployment, STORE_VERSION);
-    // The layers in a directory that is no git checkout, outside CI (CI sets these).
-    vi.stubEnv("GITHUB_ACTIONS", "");
-    vi.stubEnv("CI", "");
-    const cwd = process.cwd();
-    process.chdir(dir);
-    try {
-      const service = await run(
-        Effect.gen(function* () {
-          return yield* yield* State;
-        }).pipe(
-          Effect.provide(withRunRecord(state())),
-          Effect.provide(NodeServices.layer),
-          Effect.provide(
-            ConfigProvider.layer(ConfigProvider.fromEnvRecord({ CONVEX_ACCESS_TOKEN: TOKEN })),
-          ),
-          Effect.scoped,
-        ),
-      );
-      await run(service.set({ ...stack, fqn: "Project", value: created("Project") }));
-      await run(service.setOutput({ ...stack, value: { url: "u" } }));
-      expect(await run(service.getOutput(stack))).toEqual({
-        url: "u",
-        [DEPLOYMENT_RUN_KEY]: { version: 1, recordedAt: expect.any(String), ci: null },
-      });
-      await run(service.deleteStack({ stack: "samebase/app" }));
-      expect(await run(service.listStacks())).toEqual([]);
-    } finally {
-      process.chdir(cwd);
-    }
   });
 
   // The fake's push raises the version and keeps the rows. A real push of store version 4 leaves

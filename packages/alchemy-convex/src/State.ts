@@ -34,10 +34,7 @@
 // fails the run.
 //
 // The store holds Alchemy's state interface and nothing else, so a stack can
-// use the state store of Alchemy's Cloudflare package in its place. The run
-// record that Samebase reads is a layer over any state: see `withRunRecord` in
-// `@samebase/alchemy-kit/run-record`, and `deploymentRunOf` in
-// `@samebase/alchemy-kit/deployment-run` for its reader.
+// use the state store of Alchemy's Cloudflare package in its place.
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as Effect from "effect/Effect";

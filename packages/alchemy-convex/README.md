@@ -174,11 +174,9 @@ Alchemy's state interface and nothing else, so `Cloudflare.state()` can take its
 measurements.
 
 ```ts
-import { withRunRecord } from "@samebase/alchemy-kit/run-record";
-
 export default Alchemy.Stack(
   process.env["GITHUB_REPOSITORY"] ?? "my-org/my-app", // the stack name: the repository
-  { providers: Convex.providers(), state: withRunRecord(Convex.state()) },
+  { providers: Convex.providers(), state: Convex.state() },
   Effect.gen(function* () {
     /* ... */
   }),
@@ -235,14 +233,7 @@ To rotate the key, from a directory that selects the project `alchemy-state-stor
 4. When `npx convex run --prod state:sealing` answers `"sealed": true`, remove the old variable. A
    key that left the deployment before that cannot open its values.
 
-### What the output records about a run
-
-Alchemy state holds no time, commit, branch, or run. `withRunRecord` of
-`@samebase/alchemy-kit/run-record` adds them to the stage output of any state layer,
-`Convex.state()` or `Cloudflare.state()`, under the key `__deployment_run__`. Samebase shows a stage
-only when its output has a record of its repository. The record and its reader are in
-[Run record](https://github.com/samebase/samebase/tree/main/packages/alchemy-kit#run-record) of
-`@samebase/alchemy-kit`.
+### One read of a stack
 
 A reader gets every stage of a stack, with its resources and output, from the store function
 `state:readStack({ stack })` in one call.
