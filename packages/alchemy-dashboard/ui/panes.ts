@@ -17,8 +17,11 @@ const PHONE_SIDE_PX = 320;
 const PHONE_PEEK_PX = 40;
 
 /** The width of a side pane in a carousel `width` wide. */
-export const phoneSideWidth = (width: number) =>
+const phoneSideWidth = (width: number) =>
   Math.max(1, Math.min(PHONE_SIDE_PX, width - PHONE_PEEK_PX));
+
+/** The same width for CSS, which knows the carousel's width before the first paint. */
+export const PHONE_SIDE_CSS = `min(${PHONE_SIDE_PX}px, 100% - ${PHONE_PEEK_PX}px)`;
 
 /**
 The pane a carousel `width` wide shows at the scroll position `left`: the one whose snap position is
