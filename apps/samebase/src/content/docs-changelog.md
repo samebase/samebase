@@ -3,6 +3,14 @@
 What changed in Samebase, newest first. Each `v` number is the Samebase version that shipped the
 change. If a change needs action from you, the entry says so.
 
+## 2026-12-01
+
+- **v2450: The record of a deploy has a neutral name.** A deploy writes who ran it (repository,
+  commit, branch, pull request, CI run, time) into each stage output under `__deployment_run__`, in
+  place of `samebase.run`. A deploy that finds only part of this still writes what it found, and a
+  deploy run by hand says so. Samebase and the Alchemy dashboard read both keys, so an app made
+  before this needs no change. To move it, follow the starter changelog entry v2450.
+
 ## 2026-11-27
 
 - **v2420: Sign-in at login.samebase.com.** A new app signs in with Google and GitHub through
