@@ -36,18 +36,32 @@ function failure(status: number, body: Option.Option<unknown>) {
   return `${error.value.error}${upstream === undefined ? "" : ` (${upstream})`}`;
 }
 
-/** The answer of `path` as `schema` gives it. Any other answer fails with what to do about it. */
-const getJson = <S extends Schema.ConstraintDecoder<unknown>>(
+/** A decoded answer, with its `ETag` when it has one. */
+type Answer<A> = { readonly value: A; readonly etag: string | null };
+
+/**
+The answer of `path` as `schema` gives it. Any other answer fails with what to do about it. With
+`known`, an earlier answer with an ETag, it asks only for a newer one: 304 gives `known` itself, not
+decoded again.
+*/
+const getAnswer = <S extends Schema.ConstraintDecoder<unknown>>(
   client: HttpClient.HttpClient,
   path: string,
   schema: S,
-  urlParams: Record<string, string> = {},
+  urlParams: Record<string, string>,
+  known: Answer<S["Type"]> | undefined,
 ) =>
   Effect.gen(function* () {
     const response = yield* client.get(path, {
       urlParams,
-      headers: { accept: "application/json" },
+      headers:
+        known === undefined || known.etag === null
+          ? { accept: "application/json" }
+          : { accept: "application/json", "if-none-match": known.etag },
     });
+    if (response.status === 304 && known !== undefined) {
+      return known;
+    }
     const json = (response.headers["content-type"] ?? "").startsWith("application/json");
     const body = json ? yield* Effect.option(response.json) : Option.none();
     if (response.status < 200 || response.status >= 300) {
@@ -61,7 +75,7 @@ const getJson = <S extends Schema.ConstraintDecoder<unknown>>(
           : "The dashboard API answered with a page instead of JSON, such as the Cloudflare Access login page. Reload the page to sign in again.",
       });
     }
-    return yield* Schema.decodeUnknownEffect(schema)(body.value).pipe(
+    const value = yield* Schema.decodeUnknownEffect(schema)(body.value).pipe(
       Effect.mapError(
         () =>
           new ApiError({
@@ -70,11 +84,33 @@ const getJson = <S extends Schema.ConstraintDecoder<unknown>>(
           }),
       ),
     );
+    return { value, etag: response.headers["etag"] ?? null };
   }).pipe(
     Effect.catchTag(["HttpClientError"], (error) =>
       Effect.fail(new ApiError({ message: error.message })),
     ),
   );
+
+const getJson = <S extends Schema.ConstraintDecoder<unknown>>(
+  client: HttpClient.HttpClient,
+  path: string,
+  schema: S,
+  urlParams: Record<string, string> = {},
+) => Effect.map(getAnswer(client, path, schema, urlParams, undefined), ({ value }) => value);
+
+/** Asks for `path` with the last answer of these `urlParams` in `answers`, and keeps the new one. */
+const getRemembered = <S extends Schema.ConstraintDecoder<unknown>>(
+  client: HttpClient.HttpClient,
+  answers: Map<string, Answer<S["Type"]>>,
+  path: string,
+  schema: S,
+  urlParams: Record<string, string>,
+) => {
+  const key = JSON.stringify(urlParams);
+  return getAnswer(client, path, schema, urlParams, answers.get(key)).pipe(
+    Effect.tap((answer) => Effect.sync(() => answers.set(key, answer))),
+  );
+};
 
 export class DashboardApi extends Context.Service<
   DashboardApi,
@@ -82,45 +118,69 @@ export class DashboardApi extends Context.Service<
     readonly session: Effect.Effect<typeof Session.Type, ApiError>;
     readonly stacks: Effect.Effect<typeof Stacks.Type, ApiError>;
     readonly stages: (stack: string) => Effect.Effect<typeof Stages.Type, ApiError>;
-    /** A whole stage: one request for a small stage, else one more for each batch of its rows. */
-    readonly stage: (stack: string, stage: string) => Effect.Effect<StagePayload, ApiError>;
+    /**
+    A whole stage: one request for a small stage, else one more for each batch of its rows. Each
+    request asks only for a newer answer than the last one, and `changed` is false when no answer
+    was newer than the ones of the stage that this API gave last.
+    */
+    readonly stage: (
+      stack: string,
+      stage: string,
+    ) => Effect.Effect<{ payload: StagePayload; changed: boolean }, ApiError>;
   }
 >()("alchemy-dashboard/DashboardApi") {
   static readonly layerHttp = Layer.effect(
     DashboardApi,
     Effect.gen(function* () {
       const client = yield* HttpClient.HttpClient;
+      // The last answers, by their query parameters, and the stage they gave, by its ETags.
+      const firsts = new Map<string, Answer<typeof StageAnswer.Type>>();
+      const batches = new Map<string, Answer<typeof StageRows.Type>>();
+      const stages = new Map<string, { etags: string; payload: StagePayload }>();
       return DashboardApi.of({
         session: getJson(client, "/api/session", Session),
         stacks: getJson(client, "/api/stacks", Stacks),
         stages: (stack) => getJson(client, "/api/stages", Stages, { stack }),
         stage: (stack, stage) =>
           Effect.gen(function* () {
-            const first = yield* getJson(client, "/api/stage", StageAnswer, { stack, stage });
-            if (first.complete) {
-              return first;
-            }
-            const byFqn = new Map(first.rows.map((row) => [row.fqn, row] as const));
-            for (let after: string | null = first.nextAfter; after !== null;) {
+            const first = yield* getRemembered(client, firsts, "/api/stage", StageAnswer, {
+              stack,
+              stage,
+            });
+            const etags = [first.etag];
+            const rows = first.value.complete ? [] : [...first.value.rows];
+            for (let after = first.value.complete ? null : first.value.nextAfter; after !== null;) {
               // The type stops the loop's narrowing of `after` from reading this assignment's own type.
-              const batch: typeof StageRows.Type = yield* getJson(
+              const batch: Answer<typeof StageRows.Type> = yield* getRemembered(
                 client,
+                batches,
                 "/api/stage/rows",
                 StageRows,
                 { stack, stage, after },
               );
-              for (const row of batch.rows) {
-                byFqn.set(row.fqn, row);
-              }
-              after = batch.nextAfter;
+              etags.push(batch.etag);
+              rows.push(...batch.value.rows);
+              after = batch.value.nextAfter;
             }
-            return assembleStagePayload({
-              stack,
-              stage,
-              rows: [...byFqn.values()],
-              outputUrls: first.outputUrls,
-              samebaseMeta: first.samebaseMeta,
-            });
+            const key = JSON.stringify([stack, stage]);
+            const last = stages.get(key);
+            const joined = etags.includes(null) ? null : etags.join(" ");
+            if (last !== undefined && last.etags === joined) {
+              return { payload: last.payload, changed: false };
+            }
+            const payload = first.value.complete
+              ? first.value
+              : assembleStagePayload({
+                  stack,
+                  stage,
+                  rows,
+                  outputUrls: first.value.outputUrls,
+                  samebaseMeta: first.value.samebaseMeta,
+                });
+            if (joined !== null) {
+              stages.set(key, { etags: joined, payload });
+            }
+            return { payload, changed: true };
           }),
       });
     }),
