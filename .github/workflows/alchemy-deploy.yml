@@ -72,6 +72,11 @@ on:
       ALCHEMY_ENV:
         description: The variables of the Alchemy steps, one `NAME=value` on each line
         required: false
+    outputs:
+      deployed:
+        description:
+          "`true` when this run deployed the stage, so a later job of the caller can test it"
+        value: ${{ jobs.deploy.outputs.deployed }}
 
 env:
   STAGE:
@@ -122,6 +127,8 @@ jobs:
       'pull_request' && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      deployed: ${{ steps.deploy.outcome == 'success' }}
     # A deploy, not a plan. The address is the step output `url` of the deploy, which a deploy
     # command can write.
     environment:
