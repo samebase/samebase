@@ -1,0 +1,113 @@
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import * as Schema from "effect/Schema";
+import type { Plugin } from "vite";
+import { defineConfig } from "vite-plus";
+import { mockStateStore, openGate, serveDashboard, storeClient } from "./dev/mockStateStore.ts";
+
+/**
+`/api/*` of the dev server, through the real dashboard, client and sanitizer, over the mock store of
+dev/mockStateStore.ts: `vp dev` needs no Cloudflare account. `DASHBOARD_SIGN_OUT` gives the gate a
+sign-out address.
+*/
+function mockApi(): Plugin {
+  const state = storeClient(mockStateStore());
+  const gate = openGate(process.env["DASHBOARD_SIGN_OUT"] || undefined);
+  return {
+    name: "alchemy-dashboard-mock-api",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (!req.url?.startsWith("/api/")) {
+          next();
+          return;
+        }
+        const request = new Request(new URL(req.url, "http://localhost"), {
+          method: req.method ?? "GET",
+        });
+        void serveDashboard(request, state, gate).then(async (response) => {
+          res.statusCode = response.status;
+          response.headers.forEach((value, key) => res.setHeader(key, value));
+          res.end(await response.text());
+        });
+      });
+    },
+  };
+}
+
+const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url)).replace(/\/$/, "");
+
+const readManifest = Schema.decodeUnknownSync(
+  Schema.Struct({ name: Schema.String, version: Schema.String, license: Schema.String }),
+);
+
+/** The licence and notice files of a package, such as `LICENSE` and `THIRD_PARTY_NOTICES.md`. */
+const NOTICE_FILE = /^(licen[cs]e|notice|third[-_]party[-_]notices)(\.(md|txt))?$/i;
+
+/**
+`THIRD-PARTY-NOTICES.txt` in dist/ui: the name, version, licence and the licence and notice files
+of each package that the build bundles. A bundled package without a licence file fails the build.
+*/
+function thirdPartyNotices(): Plugin {
+  return {
+    name: "alchemy-dashboard-third-party-notices",
+    apply: "build",
+    generateBundle() {
+      const packages = new Set<string>();
+      for (const id of this.getModuleIds()) {
+        const file = id.split("?")[0] ?? "";
+        if (!path.isAbsolute(file) || !existsSync(file)) {
+          continue;
+        }
+        let dir = path.dirname(realpathSync(file));
+        while (!existsSync(path.join(dir, "package.json")) && path.dirname(dir) !== dir) {
+          dir = path.dirname(dir);
+        }
+        if (dir !== PACKAGE_DIR && existsSync(path.join(dir, "package.json"))) {
+          packages.add(dir);
+        }
+      }
+      const sections = [...packages].map((dir) => {
+        const { name, version, license } = readManifest(
+          JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")),
+        );
+        const files = readdirSync(dir)
+          .filter((file) => NOTICE_FILE.test(file))
+          .sort();
+        if (!files.some((file) => /^licen[cs]e/i.test(file))) {
+          throw new Error(`The bundled package ${name} has no licence file`);
+        }
+        return {
+          name,
+          text: `${name} ${version} (${license})\n\n${files
+            .map((name) => readFileSync(path.join(dir, name), "utf8").trim())
+            .join("\n\n")}`,
+        };
+      });
+      const separator = `\n\n${"-".repeat(72)}\n\n`;
+      this.emitFile({
+        type: "asset",
+        fileName: "THIRD-PARTY-NOTICES.txt",
+        source: `The code in this directory bundles these packages, under their own licences.${separator}${sections
+          .sort((a, b) => a.name.localeCompare(b.name))
+          .map((section) => section.text)
+          .join(separator)}\n`,
+      });
+    },
+  };
+}
+
+export default defineConfig({
+  root: "ui",
+  plugins: [react(), tailwindcss(), mockApi(), thirdPartyNotices()],
+  build: {
+    outDir: "../dist/ui",
+    emptyOutDir: true,
+  },
+  server: {
+    host: "127.0.0.1",
+    port: 43141,
+  },
+});

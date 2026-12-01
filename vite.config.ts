@@ -349,7 +349,17 @@ export default defineConfig({
             "packages/identity-broker/**",
             "packages/alchemy-convex/**",
             "packages/alchemy-kit/**",
+            "packages/alchemy-dashboard/**",
           ],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: "alchemy-dashboard",
+          environment: "node",
+          include: ["packages/alchemy-dashboard/test/**/*.test.ts"],
+          exclude: ["**/node_modules/**"],
         },
       },
       {

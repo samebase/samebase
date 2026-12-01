@@ -1,0 +1,89 @@
+{
+  "name": "@samebase/alchemy-dashboard",
+  "version": "0.1.0",
+  "description": "A self-hosted dashboard for the stacks in an Alchemy v2 Cloudflare state store: a Worker with a diagram of each stage, behind Cloudflare Access",
+  "keywords": [
+    "alchemy",
+    "cloudflare",
+    "dashboard",
+    "infrastructure-as-code",
+    "state"
+  ],
+  "homepage": "https://github.com/samebase/samebase/tree/main/packages/alchemy-dashboard#readme",
+  "bugs": {
+    "url": "https://github.com/samebase/samebase/issues"
+  },
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/samebase/samebase.git",
+    "directory": "packages/alchemy-dashboard"
+  },
+  "files": [
+    "lib",
+    "dist/ui",
+    "README.md",
+    "LICENSE",
+    "NOTICE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./cloudflare": "./src/cloudflare.ts"
+  },
+  "publishConfig": {
+    "exports": {
+      ".": {
+        "types": "./lib/index.d.ts",
+        "import": "./lib/index.js"
+      },
+      "./cloudflare": {
+        "types": "./lib/cloudflare.d.ts",
+        "import": "./lib/cloudflare.js"
+      }
+    },
+    "access": "public"
+  },
+  "scripts": {
+    "dev": "vp dev",
+    "build": "vp build && tsc --project tsconfig.build.json",
+    "build:ui": "vp build",
+    "typecheck": "tsc --noEmit --project tsconfig.worker.json && tsc --noEmit --project tsconfig.node.json && tsc --noEmit --project tsconfig.ui.json",
+    "lint": "pnpm --dir ../.. exec vp lint --tsconfig packages/alchemy-dashboard/tsconfig.node.json --report-unused-disable-directives packages/alchemy-dashboard/src packages/alchemy-dashboard/ui packages/alchemy-dashboard/dev packages/alchemy-dashboard/test packages/alchemy-dashboard/vite.config.ts",
+    "test": "pnpm --dir ../.. exec vp test run --project alchemy-dashboard",
+    "check": "pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run build",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "@samebase/alchemy-kit": "workspace:*"
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.87",
+    "@cloudflare/workers-types": "5.20261028.1",
+    "@dagrejs/dagre": "3.1.3",
+    "@samebase/sidebars": "workspace:*",
+    "@tailwindcss/vite": "4.3.3",
+    "@types/node": "24.19.2",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.1.2",
+    "alchemy": "2.0.0-beta.87",
+    "effect": "4.1.4",
+    "lucide-react": "0.577.0",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "tailwindcss": "4.3.3",
+    "typescript": "7.0.2",
+    "vite": "catalog:",
+    "vite-plus": "catalog:"
+  },
+  "peerDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.87",
+    "alchemy": "2.0.0-beta.87",
+    "effect": "^4.1.4"
+  },
+  "engines": {
+    "node": ">=24.11.0"
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "name": "@samebase/alchemy-dashboard-example",
+  "version": "0.0.0",
+  "private": true,
+  "description": "An Alchemy v2 stack that deploys @samebase/alchemy-dashboard for the account's Cloudflare state store",
+  "license": "Apache-2.0",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit --project tsconfig.json",
+    "lint": "pnpm --dir ../.. exec vp lint --tsconfig apps/alchemy-dashboard-example/tsconfig.json --report-unused-disable-directives apps/alchemy-dashboard-example/alchemy.run.ts apps/alchemy-dashboard-example/src",
+    "check": "pnpm run typecheck && pnpm run lint",
+    "deploy": "pnpm --filter @samebase/alchemy-dashboard run build:ui && alchemy deploy",
+    "destroy": "alchemy destroy"
+  },
+  "devDependencies": {
+    "@alchemy.run/cloudflare": "2.0.0-beta.87",
+    "@samebase/alchemy-dashboard": "workspace:*",
+    "@types/node": "24.19.2",
+    "alchemy": "2.0.0-beta.87",
+    "effect": "4.1.4",
+    "typescript": "7.0.2"
+  },
+  "engines": {
+    "node": ">=24.11.0"
+  }
+}

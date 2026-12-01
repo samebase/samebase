@@ -1,0 +1,8 @@
+@samebase/alchemy-dashboard
+Copyright 2026 Samebase
+
+The built UI in dist/ui bundles third-party code under its own licences, among them React and
+React DOM (MIT), @dagrejs/dagre (MIT), lucide-react (ISC, with portions from Feather under MIT),
+effect (MIT) and the resource type names and icons of @samebase/alchemy-kit (Apache-2.0, see its
+NOTICE). dist/ui/THIRD-PARTY-NOTICES.txt, which the UI build writes, holds the licence and notice
+files of each bundled package.
