@@ -57,10 +57,14 @@
     height: 100%;
   }
 
-  /* The panes fill the page. */
+  /*
+  The panes fill the page. Clipped, or Chrome on Android makes the row of panes the page's
+  scroller: no pull-to-refresh, and the row returns to its start when a pane is added.
+  */
   #root {
     display: flex;
     flex-direction: column;
+    overflow: clip;
   }
 
   body {
