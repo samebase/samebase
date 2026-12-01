@@ -2298,6 +2298,7 @@ export const trackedFilePaths = [
   "packages/sidebars/test/publicApi.test.ts",
   "packages/sidebars/test/resizeHandle.test.tsx",
   "packages/sidebars/test/rootState.test.ts",
+  "packages/sidebars/test/runtimeActions.test.tsx",
   "packages/sidebars/test/structureCss.test.ts",
   "packages/sidebars/tsconfig.json",
   "packages/sidebars/vite.config.ts",

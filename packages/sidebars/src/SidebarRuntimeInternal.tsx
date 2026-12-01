@@ -208,6 +208,8 @@ function areMobileSurfacesEqual(
 export function SidebarRuntimeProvider({ children, controller }: SidebarRuntimeProviderProps) {
   const isMobile = useIsMobileSidebarLayout();
   const sidebarLayoutStore = useCreateSidebarLayoutStore();
+  // The actions depend on the setter only, so they keep their identity when the state changes.
+  const { setState: setControllerState } = controller;
 
   const updatePaneState = useCallback(
     <Key extends keyof SidebarLayoutState>(
@@ -215,7 +217,7 @@ export function SidebarRuntimeProvider({ children, controller }: SidebarRuntimeP
       nextValue: SetStateAction<SidebarLayoutState[Key]>,
       persistenceMode: SidebarLayoutStatePersistenceMode,
     ) => {
-      controller.setState((state) => {
+      setControllerState((state) => {
         const nextFieldValue = resolveNextPaneValue(state[key], nextValue);
         if (state[key] === nextFieldValue) {
           return state;
@@ -226,7 +228,7 @@ export function SidebarRuntimeProvider({ children, controller }: SidebarRuntimeP
         return nextState;
       }, persistenceMode);
     },
-    [controller],
+    [setControllerState],
   );
 
   const setLeftDesktopOpen = useCallback(
@@ -243,7 +245,7 @@ export function SidebarRuntimeProvider({ children, controller }: SidebarRuntimeP
   );
   const setDesktopWidths = useCallback(
     ({ leftWidthPx, rightWidthPx }: { leftWidthPx: number; rightWidthPx: number }) => {
-      controller.setState((state) => {
+      setControllerState((state) => {
         if (
           state.leftDesktopWidthPx === leftWidthPx &&
           state.rightDesktopWidthPx === rightWidthPx
@@ -254,7 +256,7 @@ export function SidebarRuntimeProvider({ children, controller }: SidebarRuntimeP
         return { ...state, leftDesktopWidthPx: leftWidthPx, rightDesktopWidthPx: rightWidthPx };
       }, "width_deferred");
     },
-    [controller],
+    [setControllerState],
   );
   const setLeftMobileWidthPx = useCallback(
     (nextWidthPx: SetStateAction<number>) => {
@@ -271,7 +273,7 @@ export function SidebarRuntimeProvider({ children, controller }: SidebarRuntimeP
 
   const setMobilePane = useCallback(
     (nextPane: SetStateAction<MobilePane>) => {
-      controller.setState((state) => {
+      setControllerState((state) => {
         const nextMobilePane = resolveNextPaneValue(state.mobilePane, nextPane);
         if (
           state.mobilePane === nextMobilePane &&
@@ -290,12 +292,12 @@ export function SidebarRuntimeProvider({ children, controller }: SidebarRuntimeP
         };
       }, "immediate");
     },
-    [controller],
+    [setControllerState],
   );
 
   const setMobileSurface = useCallback(
     (nextSurface: SetStateAction<SidebarLayoutState["mobileSurface"]>) => {
-      controller.setState((state) => {
+      setControllerState((state) => {
         const nextMobileSurface = resolveNextPaneValue(state.mobileSurface, nextSurface);
         if (areMobileSurfacesEqual(state.mobileSurface, nextMobileSurface)) {
           return state;
@@ -304,7 +306,7 @@ export function SidebarRuntimeProvider({ children, controller }: SidebarRuntimeP
         return { ...state, mobileSurface: nextMobileSurface };
       }, "immediate");
     },
-    [controller],
+    [setControllerState],
   );
 
   const settleMobileMergedSurface = useCallback(
@@ -317,7 +319,7 @@ export function SidebarRuntimeProvider({ children, controller }: SidebarRuntimeP
       side: SidebarSide;
       sideWidthPx: number;
     }) => {
-      controller.setState((state) => {
+      setControllerState((state) => {
         const nextMobileSurface = {
           kind: "merged",
           mainWidthPx,
@@ -343,7 +345,7 @@ export function SidebarRuntimeProvider({ children, controller }: SidebarRuntimeP
         return nextState;
       }, "immediate");
     },
-    [controller],
+    [setControllerState],
   );
 
   const {
