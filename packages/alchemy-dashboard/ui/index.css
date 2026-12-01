@@ -82,18 +82,6 @@
     flex-direction: column;
   }
 
-  /* Safari on an iPhone pulls to refresh only a page that scrolls, so there the page is 1px taller
-     than the screen. Only iOS knows `-webkit-touch-callout`. */
-  @supports (-webkit-touch-callout: none) {
-    body {
-      height: calc(100% + 1px);
-    }
-
-    #root {
-      height: calc(100% - 1px);
-    }
-  }
-
   body {
     background-color: var(--color-background);
     color: var(--color-foreground);
