@@ -1,7 +1,8 @@
 // The stage diagram: drag to pan, the wheel or the buttons to zoom, and Fit to show it whole. On a
 // touch screen two fingers pan and pinch, and one finger is left to the browser, which swipes the
 // panes. A click on a box selects it, a click on the canvas clears the selection. Hovering or
-// selecting a box dims the boxes and lines that do not touch it.
+// selecting a box dims the boxes and lines that do not touch it. A box in progress pulses, and a box
+// that an answer adds or changes flashes once.
 import { Component, Mount, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import * as Effect from "effect/Effect";
@@ -21,6 +22,21 @@ import { GetStage } from "./queries.ts";
 
 /** The Alchemy statuses of a row after its last apply finished. */
 const SETTLED = new Set(["created", "updated"]);
+
+/**
+The statuses that Alchemy writes to a row while a deploy works on it, before the one it writes when
+it is done. `replaced` waits for the old resource to be deleted.
+
+@see https://github.com/alchemy-run/alchemy/blob/v2.0.0-beta.87/packages/alchemy/src/State/ResourceState.ts
+*/
+export const IN_PROGRESS = new Set([
+  "creating",
+  "updating",
+  "deleting",
+  "replacing",
+  "replaced",
+  "running",
+]);
 
 const MIN_SCALE = 0.2;
 const MAX_SCALE = 2.5;
@@ -68,19 +84,50 @@ const pinchOf = (touches: ReadonlyArray<Touch>) => {
 };
 
 /**
-The dagre layout of a diagram, made once for each fetched stage. The library has no memo for a
-value derived from a query result, and a layout is no state of the Model, so it is cached here by
-the result's own object.
+The dagre layout of a diagram. The library has no memo for a value derived from a query result, and
+a layout is no state of the Model, so it is cached here: by the result's own object, and by what the
+layout reads, so that an answer that changes only statuses keeps every box in place.
 */
 const layouts = new WeakMap<StagePayload["diagram"], DiagramLayout>();
+const layoutsByShape = new Map<string, DiagramLayout>();
 const layoutOf = (diagram: StagePayload["diagram"]) => {
   const known = layouts.get(diagram);
   if (known !== undefined) {
     return known;
   }
-  const layout = layoutDiagram(diagram);
+  const shape = JSON.stringify([
+    diagram.lines,
+    diagram.boxes.map((box) => [
+      box.id,
+      box.namespace,
+      box.urls.length > 0,
+      box.link !== null,
+      ownBindings(box).length,
+      box.folded.length,
+    ]),
+  ]);
+  const layout = layoutsByShape.get(shape) ?? layoutDiagram(diagram);
   layouts.set(diagram, layout);
+  // The latest shapes only: a deploy makes a few.
+  layoutsByShape.delete(shape);
+  layoutsByShape.set(shape, layout);
+  for (const old of layoutsByShape.keys()) {
+    if (layoutsByShape.size <= 8) {
+      break;
+    }
+    layoutsByShape.delete(old);
+  }
   return layout;
+};
+
+/** A short hash of what a box shows, to tell an answer that changed it. */
+const boxHash = (box: DiagramBoxPayload) => {
+  const text = JSON.stringify(box);
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index++) {
+    hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+  }
+  return (hash >>> 0).toString(36);
 };
 
 export const DiagramMessage = UiSchema.TaggedEnum({
@@ -205,9 +252,18 @@ const DiagramDef = Html.component({
     stack: Schema.String,
     stage: Schema.String,
     selected: Schema.NullOr(Schema.String),
+    /** The stage is live: an answer keeps the pan and zoom. */
+    live: Schema.Boolean,
   }),
   model: Schema.Struct({
     view: View,
+    /**
+    The hash of each box as the last answer showed it, by box id: the memory of the page before,
+    which the next answer is compared with. The library keeps no earlier query result.
+    */
+    shown: Schema.Record(Schema.String, Schema.String),
+    /** The boxes that the last answer added or changed. */
+    changed: Schema.Array(Schema.String),
     size: Schema.NullOr(Size),
     drag: Schema.NullOr(Schema.Struct({ ...Point.fields, moved: Schema.Boolean })),
     hovered: Schema.NullOr(Schema.String),
@@ -250,8 +306,18 @@ const touchedUp = (pointerId: number) =>
     $.evolve({ touches: (touches) => touches.filter(({ id }) => id !== pointerId), tap: null }),
   );
 
+/** The animation of a box: a pulse while a row of it is in progress, a flash when it changed. */
+const boxAnimation = (busy: boolean, flash: boolean) =>
+  busy && flash
+    ? "animate-live-flash-pulse motion-reduce:animate-none"
+    : busy
+      ? "animate-live-pulse motion-reduce:animate-none"
+      : flash
+        ? "animate-live-flash motion-reduce:animate-none"
+        : null;
+
 const DiagramBox = DiagramDef.fragment(
-  (h, box: DiagramBoxPayload, index: number, open: boolean, dim: boolean) => {
+  (h, box: DiagramBoxPayload, index: number, open: boolean, dim: boolean, flash: boolean) => {
     const unsettled = box.statuses.filter((status) => !SETTLED.has(status));
     const bindings = ownBindings(box);
     return (
@@ -261,6 +327,10 @@ const DiagramBox = DiagramDef.fragment(
           "relative flex h-full flex-col border bg-background p-[0.625em] transition-opacity",
           open && "border-foreground",
           dim && "opacity-40",
+          boxAnimation(
+            box.statuses.some((status) => IN_PROGRESS.has(status)),
+            flash,
+          ),
         )
         // A press on a box is the box's: an event goes only to the innermost element with a
         // handler for it, so the canvas starts no drag.
@@ -351,9 +421,22 @@ const DiagramBox = DiagramDef.fragment(
   },
 );
 
-/** The lines, frames, labels and boxes: built again only when the layout, selection or hover change. */
+/**
+The lines, frames, labels and boxes: built again only when the layout, the boxes, the selection or
+the hover change. The layout places the boxes, and the boxes are those of the last answer. A box is
+built again when its hash changes, so that it flashes once more.
+*/
 const DiagramContent = DiagramDef.fragment(
-  (h, layout: DiagramLayout, selected: string | null, hovered: string | null) => {
+  (
+    h,
+    layout: DiagramLayout,
+    boxes: ReadonlyArray<DiagramBoxPayload>,
+    shown: Readonly<Record<string, string>>,
+    changed: ReadonlyArray<string>,
+    selected: string | null,
+    hovered: string | null,
+  ) => {
+    const placed = new Map(layout.placed.map((node) => [node.box.id, node]));
     const active = hovered ?? selected;
     const touches = (line: { source: string; target: string }) =>
       line.source === active || line.target === active;
@@ -440,26 +523,32 @@ const DiagramContent = DiagramDef.fragment(
               })
               .children(line.labels.join("\n")),
       ),
-      layout.placed.map((node, index) =>
-        h.div
-          .key(`box:${node.box.id}`)
-          .class("absolute")
-          .style({
-            left: `${node.x}px`,
-            top: `${node.y}px`,
-            width: `${node.width}px`,
-            height: `${node.height}px`,
-          })
-          .children(
-            DiagramBox(
-              h,
-              node.box,
-              index,
-              node.box.id === selected,
-              active !== null && node.box.id !== active && !near.has(node.box.id),
-            ),
-          ),
-      ),
+      boxes.flatMap((box, index) => {
+        const node = placed.get(box.id);
+        return node === undefined
+          ? []
+          : [
+              h.div
+                .key(`box:${box.id}:${shown[box.id] ?? ""}`)
+                .class("absolute")
+                .style({
+                  left: `${node.x}px`,
+                  top: `${node.y}px`,
+                  width: `${node.width}px`,
+                  height: `${node.height}px`,
+                })
+                .children(
+                  DiagramBox(
+                    h,
+                    box,
+                    index,
+                    box.id === selected,
+                    active !== null && box.id !== active && !near.has(box.id),
+                    changed.includes(box.id),
+                  ),
+                ),
+            ];
+      }),
     );
   },
 );
@@ -506,6 +595,8 @@ const ResourceList = DiagramDef.fragment((h, payload: StagePayload) =>
 export const DiagramNoDeps = DiagramDef.make({
   init: () => ({
     view: { x: 0, y: 0, scale: 1 },
+    shown: {},
+    changed: [],
     size: null,
     drag: null,
     hovered: null,
@@ -583,8 +674,24 @@ export const DiagramNoDeps = DiagramDef.make({
     ClickedZoomIn: ($) => $.combine(zoomedAtCentre(1.25)),
     ClickedZoomOut: ($) => $.combine(zoomedAtCentre(0.8)),
     ClickedFit: ($) => $.combine(fitted),
-    // Each new answer for the stage, a refresh's too, fits its diagram.
-    LoadedStage: ($) => $.combine(fitted),
+    // The first answer for the stage fits its diagram, and so does each later one, such as a
+    // refresh's, while the stage is not live. The boxes that an answer adds or changes flash.
+    LoadedStage: ($) => {
+      const stage = $.queries.stage;
+      if (!AsyncResult.isSuccess(stage)) {
+        return $.model;
+      }
+      const before = $.model.shown;
+      const first = Object.keys(before).length === 0;
+      const shown = Object.fromEntries(
+        stage.value.diagram.boxes.map((box) => [box.id, boxHash(box)]),
+      );
+      const changed = first ? [] : Object.keys(shown).filter((id) => before[id] !== shown[id]);
+      return $.combine(
+        ($) => $.evolve({ shown, changed }),
+        first || !$.props.live ? fitted : ($) => $.model,
+      );
+    },
   },
   view: (h, model) => {
     const stage = h.queries.stage;
@@ -634,7 +741,17 @@ export const DiagramNoDeps = DiagramDef.make({
               height: `${layout.height}px`,
               transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
             })
-            .children(h.lazy(DiagramContent, layout, h.props.selected, model.hovered)),
+            .children(
+              h.lazy(
+                DiagramContent,
+                layout,
+                payload.diagram.boxes,
+                model.shown,
+                model.changed,
+                h.props.selected,
+                model.hovered,
+              ),
+            ),
         ),
       h.div
         .class("absolute bottom-3 left-3 flex border bg-background")

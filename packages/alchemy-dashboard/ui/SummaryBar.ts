@@ -11,12 +11,14 @@ import { Icon } from "./Icon.ts";
 import { GetSession, GetStage } from "./queries.ts";
 
 export const SummaryBarMessage = UiSchema.TaggedEnum({
+  ClickedLive: {},
   ClickedRefresh: {},
   ClickedTheme: {},
   ClickedStacks: {},
 });
 
 export const SummaryBarEvents = UiSchema.TaggedEnum({
+  RequestedLive: { live: Schema.Boolean },
   RequestedRefresh: {},
   RequestedTheme: { dark: Schema.Boolean },
   RequestedStacks: {},
@@ -28,6 +30,7 @@ const SummaryBarDef = Html.component({
     stack: Schema.String,
     stage: Schema.String,
     dark: Schema.Boolean,
+    live: Schema.Boolean,
     /** The way to the stack list: on a phone, or while the list is closed. */
     stacksButton: Schema.Boolean,
   }),
@@ -56,15 +59,33 @@ const ControlButton = <M>(h: Html.H<M>, label: string, message: M) =>
     .class("p-1.5 hover:bg-muted")
     .on("click", message);
 
+/** Turns the live view on and off. Its dot pulses while it is on. */
+const LiveButton = <M>(h: Html.H<M>, live: boolean, message: M) =>
+  h.button
+    .attrs({ type: "button", "aria-pressed": live ? "true" : "false" })
+    .class("flex items-center gap-1.5 px-2 py-1 text-xs hover:bg-muted", live && "bg-muted")
+    .on("click", message)
+    .children(
+      h.span
+        .attr("aria-hidden", "true")
+        .class(
+          live
+            ? "size-2 animate-pulse rounded-full bg-red-500 motion-reduce:animate-none"
+            : "size-2 rounded-full bg-muted-foreground",
+        ),
+      "Live",
+    );
+
 export const SummaryBarNoDeps = SummaryBarDef.make({
   init: () => ({}),
   update: {
+    ClickedLive: ($) => $.emit(SummaryBarEvents.RequestedLive({ live: !$.props.live })),
     ClickedRefresh: ($) => $.emit(SummaryBarEvents.RequestedRefresh()),
     ClickedTheme: ($) => $.emit(SummaryBarEvents.RequestedTheme({ dark: !$.props.dark })),
     ClickedStacks: ($) => $.emit(SummaryBarEvents.RequestedStacks()),
   },
   view: (h) => {
-    const { stack, stage, dark } = h.props;
+    const { stack, stage, dark, live } = h.props;
     const result = h.queries.stage;
     const payload = AsyncResult.isSuccess(result) ? result.value : null;
     // A refresh keeps the diagram of the stage until the new answer arrives.
@@ -143,6 +164,7 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
               ),
             ),
         h.div.class("flex items-center gap-1").children(
+          LiveButton(h, live, SummaryBarMessage.ClickedLive()),
           ControlButton(h, "Refresh", SummaryBarMessage.ClickedRefresh())
             .class("disabled:opacity-50")
             .disabled(loading)

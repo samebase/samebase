@@ -35,6 +35,25 @@
   --color-destructive: hsl(var(--destructive));
 }
 
+/* A box of the diagram in progress pulses its border, and one that changed flashes once. */
+@theme {
+  --animate-live-pulse: live-pulse 2s ease-in-out infinite;
+  --animate-live-flash: live-flash 1s ease-out;
+  --animate-live-flash-pulse: live-flash 1s ease-out, live-pulse 2s ease-in-out infinite;
+
+  @keyframes live-pulse {
+    50% {
+      border-color: oklch(76.9% 0.188 70.08);
+    }
+  }
+
+  @keyframes live-flash {
+    from {
+      background-color: oklch(76.9% 0.188 70.08 / 0.35);
+    }
+  }
+}
+
 /* Names, URLs and titles hold no spaces: they break at any character and stop after N lines. */
 @utility max-lines-* {
   display: -webkit-box;

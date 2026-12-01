@@ -1,7 +1,8 @@
 // The stack list on the left, the stage in the middle, and the selected box's details on the right.
 // On a desktop the side panes resize by a drag or the arrow keys on a handle, and the list closes and
-// opens. On a phone the panes are a horizontal carousel that snaps to each pane.
-import { Command, Component, Mount, Router, UiSchema } from "@effect/ui";
+// opens. On a phone the panes are a horizontal carousel that snaps to each pane. While the stage is
+// live, it is read again a while after each answer.
+import { Command, Component, Mount, Router, Subscription, UiSchema } from "@effect/ui";
 import { Html, HtmlCommand, HtmlHead, HtmlSubscription } from "@effect/ui/html";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -10,8 +11,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { StagePayload } from "../src/schema.ts";
 import { DashboardApi } from "./DashboardApi.ts";
-import { Diagram } from "./Diagram.ts";
+import { Diagram, IN_PROGRESS } from "./Diagram.ts";
 import { Inspector } from "./Inspector.ts";
 import {
   clampWidth,
@@ -40,6 +42,14 @@ export const AppMessage = UiSchema.TaggedEnum({
   RequestedRefreshSummaryBar: {},
   RequestedThemeSummaryBar: { dark: Schema.Boolean },
   RequestedStacksSummaryBar: {},
+  RequestedLiveSummaryBar: { live: Schema.Boolean },
+  LoadedStage: {},
+  ChangedVisibility: { visible: Schema.Boolean },
+  TickedLive: {},
+  TimedOutLive: {},
+  SucceededCheckStage: { stage: StagePayload, changed: Schema.Boolean },
+  /** `stage` is the one that the page shows, which stays. */
+  FailedCheckStage: { stage: Schema.NullOr(StagePayload) },
   ChangedViewport: { phone: Schema.Boolean },
   ChangedColorScheme: { dark: Schema.Boolean },
   ScrolledCarousel: { left: Schema.Number },
@@ -83,6 +93,44 @@ export class ReloadStage extends Command.Service<ReloadStage>()("dashboard/Reloa
   static readonly layer = this.toLayer(() => Effect.void);
 }
 
+/**
+Reads a stage for the live view. Each run writes `GetStage`, so the entry that it invalidates is
+never fetched again: the new stage, the same object when no answer changed, which renders nothing,
+or after a failed read the stage that the page shows.
+*/
+export class CheckStage extends Command.Service<CheckStage>()("dashboard/CheckStage", {
+  args: Selection.fields,
+  success: AppMessage,
+  invalidates: (selection) => [GetStage.entry(selection)],
+  writes: (message, selection) =>
+    (message._tag === "SucceededCheckStage" || message._tag === "FailedCheckStage") &&
+    message.stage !== null
+      ? [GetStage.set(selection, message.stage)]
+      : [],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* DashboardApi;
+      return (selection) =>
+        api.stage(selection.stack, selection.stage).pipe(
+          Effect.map(({ payload, changed }) =>
+            AppMessage.SucceededCheckStage({ stage: payload, changed }),
+          ),
+          Effect.catchTag("ApiError", () =>
+            Effect.map(GetStage.peek(selection), (shown) =>
+              AppMessage.FailedCheckStage({
+                stage: AsyncResult.isSuccess(shown) ? shown.value : null,
+              }),
+            ),
+          ),
+        );
+    }),
+  );
+}
+
+/** The wait after an answer before the next read, doubled after each failed read up to 30 s. */
+const liveWait = (failures: number) => Math.min(2000 * 2 ** failures, 30_000);
+
 /** The width of the layout: the carousel's scroll position tells a pane only with it. */
 export const TrackWidth = Mount.makeStream("TrackWidth", {}, (node: HTMLDivElement) =>
   Stream.callback<number>((queue) =>
@@ -111,8 +159,25 @@ const AppModel = Schema.Struct({
   pane: Pane,
   width: Schema.Number,
   resizing: Schema.NullOr(Schema.Struct({ side: Side, x: Schema.Number, width: Schema.Number })),
+  /** The reads of the live view, which is on while the address says `live`. */
+  live: Schema.Struct({
+    /** A read is under way: the next one waits for its answer. */
+    reading: Schema.Boolean,
+    /** The reads in a row that failed. */
+    failures: Schema.Number,
+    /** The answers that changed the stage: each starts again the 3 minutes until live turns off. */
+    changes: Schema.Number,
+  }),
+  hidden: Schema.Boolean,
+  /** The stage was opened or refreshed: its next answer turns live on when a row is in progress. */
+  awaitingStage: Schema.Boolean,
 });
 type AppModel = typeof AppModel.Type;
+
+const selectionOf = ({ search }: DashboardRoute): Selection | null =>
+  search.stack !== undefined && search.stage !== undefined
+    ? { stack: search.stack, stage: search.stage }
+    : null;
 
 const AppDef = Html.component({
   name: "App",
@@ -123,15 +188,28 @@ const AppDef = Html.component({
   }),
   model: AppModel,
   message: AppMessage,
+  // A read under way does not run on after Back.
+  restore: (model) => ({ ...model, live: { ...model.live, reading: false } }),
   queries: {
     stacks: { query: GetStacks, args: () => ({}) },
+    stage: {
+      query: GetStage,
+      args: ({ model }) => selectionOf(model.route) ?? undefined,
+      onChange: (result) =>
+        AsyncResult.isSuccess(result) && !result.waiting ? AppMessage.LoadedStage() : undefined,
+    },
   },
 });
 
-const selectionOf = ({ search }: DashboardRoute): Selection | null =>
-  search.stack !== undefined && search.stage !== undefined
-    ? { stack: search.stack, stage: search.stage }
-    : null;
+/** Turns live on or off, in the address. */
+const liveTurned = (live: boolean) =>
+  AppDef.update(($) =>
+    $.run(
+      Router.patchSearch(DashboardRoute, $.model.route, { live: live || undefined }).pipe(
+        Command.asNoop,
+      ),
+    ),
+  );
 
 const darkOf = ({ theme, systemDark }: { theme: Theme | null; systemDark: boolean | null }) =>
   theme === null ? systemDark : theme === "dark";
@@ -241,17 +319,36 @@ export const AppNoDeps = AppDef.make({
       pane: "main" as const,
       width: 0,
       resizing: null,
+      live: { reading: false, failures: 0, changes: 0 },
+      hidden: false,
+      awaitingStage: true,
     };
     // A page opens on the stage: a phone would otherwise show the first pane, the list.
     return $.props.initialPhone ? $.set(model).run(showPane("main", "instant")) : model;
   },
   update: {
-    ChangedRoute: ($, { route }) => $.evolve({ route }),
-    // The stage goes into the address and is fetched again; the details close.
+    ChangedRoute: ($, { route }) => {
+      const before = selectionOf($.model.route);
+      const after = selectionOf(route);
+      return $.evolve({
+        route,
+        awaitingStage: (awaiting) =>
+          awaiting ||
+          (after !== null && (after.stack !== before?.stack || after.stage !== before.stage)),
+        // Live that turns on reads without the longer wait of earlier failures.
+        live: (live) =>
+          route.search.live && !$.model.route.search.live ? { ...live, failures: 0 } : live,
+      });
+    },
+    // The stage goes into the address, not live, and is fetched again; the details close.
     PickedStackList: ($, { stack, stage }) =>
-      $.combine(selectedBox(null))
+      $.combine(selectedBox(null), ($) => $.evolve({ awaitingStage: true }))
         .run(
-          Router.patchSearch(DashboardRoute, $.model.route, { stack, stage }).pipe(Command.asNoop),
+          Router.patchSearch(DashboardRoute, $.model.route, {
+            stack,
+            stage,
+            live: undefined,
+          }).pipe(Command.asNoop),
         )
         .run(ReloadStage.make({ stack, stage })),
     RequestedCloseStackList: ($) =>
@@ -263,8 +360,54 @@ export const AppNoDeps = AppDef.make({
     RequestedCloseInspector: ($) => $.combine(selectedBox(null)),
     RequestedRefreshSummaryBar: ($) => {
       const selection = selectionOf($.model.route);
-      return selection === null ? $.model : $.run(ReloadStage.make(selection));
+      return selection === null
+        ? $.model
+        : $.evolve({ awaitingStage: true }).run(ReloadStage.make(selection));
     },
+    RequestedLiveSummaryBar: ($, { live }) => $.combine(liveTurned(live)),
+    // An answer that opens the stage turns live on for a row in progress. The details of a box that
+    // is gone close.
+    LoadedStage: ($) => {
+      const stage = $.queries.stage;
+      if (!AsyncResult.isSuccess(stage)) {
+        return $.model;
+      }
+      const { resources, diagram } = stage.value;
+      const selected = $.model.selectedBox;
+      const turnsLive =
+        $.model.awaitingStage &&
+        !$.model.route.search.live &&
+        resources.some((resource) => IN_PROGRESS.has(resource.status));
+      return $.combine(
+        ($) => $.evolve({ awaitingStage: false }),
+        selected === null || diagram.boxes.some((box) => box.id === selected)
+          ? ($) => $.model
+          : selectedBox(null),
+        turnsLive ? liveTurned(true) : ($) => $.model,
+      );
+    },
+    ChangedVisibility: ($, { visible }) => $.evolve({ hidden: !visible }),
+    TickedLive: ($) => {
+      const selection = selectionOf($.model.route);
+      return selection === null || $.model.live.reading
+        ? $.model
+        : $.evolve({ live: (live) => ({ ...live, reading: true }) }).run(
+            CheckStage.make(selection),
+          );
+    },
+    TimedOutLive: ($) => $.combine(liveTurned(false)),
+    SucceededCheckStage: ($, { changed }) =>
+      $.evolve({
+        live: ({ changes }) => ({
+          reading: false,
+          failures: 0,
+          changes: changed ? changes + 1 : changes,
+        }),
+      }),
+    FailedCheckStage: ($) =>
+      $.evolve({
+        live: (live) => ({ ...live, reading: false, failures: live.failures + 1 }),
+      }),
     RequestedThemeSummaryBar: ($, { dark }) => {
       const theme = dark ? "dark" : "light";
       return $.evolve({ theme }).run(SaveTheme.make({ theme }));
@@ -301,13 +444,31 @@ export const AppNoDeps = AppDef.make({
       return $.combine(resized(side, width + keyResize(side, key, shift)), savedPanes);
     },
   },
-  subscriptions: ({ model }) => [
-    Router.subscription(DashboardRoute, model.route, (route) => AppMessage.ChangedRoute({ route })),
-    HtmlSubscription.onMediaQuery(PHONE, (phone) => AppMessage.ChangedViewport({ phone })),
-    HtmlSubscription.onMediaQuery("(prefers-color-scheme: dark)", (dark) =>
-      AppMessage.ChangedColorScheme({ dark }),
-    ),
-  ],
+  subscriptions: ({ model }) => {
+    const live =
+      model.route.search.live === true && selectionOf(model.route) !== null && !model.hidden;
+    return [
+      Router.subscription(DashboardRoute, model.route, (route) =>
+        AppMessage.ChangedRoute({ route }),
+      ),
+      HtmlSubscription.onMediaQuery(PHONE, (phone) => AppMessage.ChangedViewport({ phone })),
+      HtmlSubscription.onMediaQuery("(prefers-color-scheme: dark)", (dark) =>
+        AppMessage.ChangedColorScheme({ dark }),
+      ),
+      HtmlSubscription.onVisibility((visible) => AppMessage.ChangedVisibility({ visible })),
+      // The next read waits for the last answer, and none starts while the page is hidden.
+      live &&
+        !model.live.reading &&
+        Subscription.make("live", liveWait(model.live.failures), (wait) =>
+          Stream.fromEffect(Effect.as(Effect.sleep(wait), AppMessage.TickedLive())),
+        ),
+      // Live turns off after 3 minutes without an answer that changed the stage.
+      live &&
+        Subscription.make("liveQuiet", model.live.changes, () =>
+          Stream.fromEffect(Effect.as(Effect.sleep("3 minutes"), AppMessage.TimedOutLive())),
+        ),
+    ];
+  },
   // The theme is the class `dark` on the root element. Until the system's scheme is known, the
   // class that index.html's script set before the first paint stays as it is.
   head: ({ model }) => {
@@ -316,6 +477,7 @@ export const AppNoDeps = AppDef.make({
   },
   view: (h, model) => {
     const selection = selectionOf(model.route);
+    const live = model.route.search.live === true;
     const dark = darkOf(model) === true;
     const shown = shownWidths(model);
     const details = selection !== null && model.selectedBox !== null;
@@ -381,10 +543,12 @@ export const AppNoDeps = AppDef.make({
                         stack: selection.stack,
                         stage: selection.stage,
                         dark,
+                        live,
                         stacksButton: model.phone || !model.panes.leftDesktopOpen,
                       },
                       onEmit: {
                         RequestedRefresh: () => AppMessage.RequestedRefreshSummaryBar(),
+                        RequestedLive: ({ live }) => AppMessage.RequestedLiveSummaryBar({ live }),
                         RequestedTheme: ({ dark }) => AppMessage.RequestedThemeSummaryBar({ dark }),
                         RequestedStacks: () => AppMessage.RequestedStacksSummaryBar(),
                       },
@@ -393,7 +557,7 @@ export const AppNoDeps = AppDef.make({
                       // A new stage is a new diagram: its view and hover start over.
                       Diagram(h, {
                         key: JSON.stringify([selection.stack, selection.stage]),
-                        props: { ...selection, selected: model.selectedBox },
+                        props: { ...selection, selected: model.selectedBox, live },
                         onEmit: {
                           RequestedSelect: ({ box }) => AppMessage.RequestedSelectDiagram({ box }),
                         },
@@ -430,8 +594,13 @@ export const AppNoDeps = AppDef.make({
 
 export const App = AppNoDeps.pipe(
   Component.provide(
-    Layer.mergeAll(GetStacks.layer, ReloadStage.layer, SaveTheme.layer, SavePanes.layer).pipe(
-      Layer.provide(DashboardApi.layerHttp),
-    ),
+    Layer.mergeAll(
+      GetStacks.layer,
+      GetStage.layer,
+      ReloadStage.layer,
+      CheckStage.layer,
+      SaveTheme.layer,
+      SavePanes.layer,
+    ).pipe(Layer.provide(DashboardApi.layerHttp)),
   ),
 );

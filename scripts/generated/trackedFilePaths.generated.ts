@@ -1899,6 +1899,7 @@ export const trackedFilePaths = [
   "packages/alchemy-dashboard/tsconfig.node.json",
   "packages/alchemy-dashboard/tsconfig.ui.json",
   "packages/alchemy-dashboard/tsconfig.worker.json",
+  "packages/alchemy-dashboard/ui/App.play.test.ts",
   "packages/alchemy-dashboard/ui/App.story.test.ts",
   "packages/alchemy-dashboard/ui/App.ts",
   "packages/alchemy-dashboard/ui/DashboardApi.ts",
