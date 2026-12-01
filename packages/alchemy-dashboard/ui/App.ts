@@ -22,7 +22,7 @@ import {
   Pane,
   paneAt,
   PHONE,
-  phoneSideWidth,
+  PHONE_SIDE_CSS,
   Side,
   sideBounds,
 } from "./panes.ts";
@@ -490,7 +490,7 @@ export const AppNoDeps = AppDef.make({
         model.resizing !== null && "cursor-col-resize select-none",
       )
       .style({
-        "--side-phone": `${phoneSideWidth(model.width)}px`,
+        "--side-phone": PHONE_SIDE_CSS,
         "--left": `${shown.left}px`,
         "--right": `${shown.right}px`,
       })
