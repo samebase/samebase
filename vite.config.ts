@@ -358,8 +358,16 @@ export default defineConfig({
         test: {
           name: "alchemy-dashboard",
           environment: "node",
-          include: ["packages/alchemy-dashboard/test/**/*.test.ts"],
+          // The UI's Stories and Scenes sit next to their components, as Effect UI's guide does it.
+          include: [
+            "packages/alchemy-dashboard/test/**/*.test.ts",
+            "packages/alchemy-dashboard/ui/**/*.test.ts",
+          ],
           exclude: ["**/node_modules/**"],
+          // @effect/vitest resolves a vitest of its own peers, so the tests run through Vite here,
+          // with every import of vitest on the runner.
+          alias: { vitest: "vite-plus/test" },
+          server: { deps: { inline: true } },
         },
       },
       {

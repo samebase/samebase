@@ -1,69 +1,98 @@
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import { describe, expect, it } from "vite-plus/test";
 import { fleetStage } from "../dev/fixtures.ts";
 import { mockStateStore, serveDashboard, storeClient } from "../dev/mockStateStore.ts";
 import { assembleStagePayload, rowRecord } from "../src/sanitize.ts";
+import { DashboardApi } from "../ui/DashboardApi.ts";
 import { boxResources } from "../ui/layout.ts";
-import { getStacks, getStage } from "../ui/api.ts";
 
-/** The browser's `fetch`: each request answers `answer`, from a path such as `/api/stacks`. */
-const serve = (answer: (path: string) => Promise<Response>) => {
+const ORIGIN = "https://dashboard.example";
+
+/**
+Runs `use` with the UI's API client over a `fetch` whose every request answers `answer`, from a path
+such as `/api/stacks`. The browser resolves the client's paths against the page; here, `ORIGIN`.
+*/
+async function withApi<A, E>(
+  answer: (path: string) => Promise<Response>,
+  use: (api: DashboardApi["Service"]) => Effect.Effect<A, E>,
+) {
   const paths: string[] = [];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn<typeof globalThis.fetch>(async (input) => {
-      const path =
-        typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      paths.push(path);
-      return answer(path);
-    }),
+  const fetch: typeof globalThis.fetch = async (input) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const path = `${url.pathname}${url.search}`;
+    paths.push(path);
+    return answer(path);
+  };
+  const client = Layer.effect(
+    HttpClient.HttpClient,
+    Effect.map(HttpClient.HttpClient, HttpClient.mapRequest(HttpClientRequest.prependUrl(ORIGIN))),
+  ).pipe(Layer.provide(FetchHttpClient.layer));
+  const exit = await Effect.runPromiseExit(
+    Effect.gen(function* () {
+      return yield* use(yield* DashboardApi);
+    }).pipe(
+      Effect.provide(DashboardApi.layerHttp.pipe(Layer.provide(client))),
+      Effect.provideService(FetchHttpClient.Fetch, fetch),
+    ),
   );
-  return paths;
+  return { exit, paths };
+}
+
+const failureOf = async (answer: (path: string) => Promise<Response>) => {
+  const { exit } = await withApi(answer, (api) => Effect.flip(api.stacks));
+  return exit._tag === "Success" ? exit.value.message : "succeeded";
 };
 
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
-
-const signal = () => new AbortController().signal;
+const json = (body: string) =>
+  new Response(body, { headers: { "content-type": "application/json" } });
 
 describe("the UI's API client", () => {
   it("fails with what to do when a 200 answer is a page, such as the Access login", async () => {
-    serve(
-      async () =>
-        new Response("<!doctype html><title>Sign in</title>", {
-          headers: { "content-type": "text/html; charset=utf-8" },
-        }),
-    );
-    await expect(getStacks(signal())).rejects.toThrow(/Cloudflare Access login page/);
+    const page = new Response("<!doctype html><title>Sign in</title>", {
+      headers: { "content-type": "text/html; charset=utf-8" },
+    });
+    expect(await failureOf(async () => page)).toMatch(/Cloudflare Access login page/);
   });
 
   it("fails on JSON that does not parse or that has another shape", async () => {
-    const json = (body: string) =>
-      new Response(body, { headers: { "content-type": "application/json" } });
-    serve(async () => json(`{"stacks": [`));
-    await expect(getStacks(signal())).rejects.toThrow(/does not parse/);
-    serve(async () => json(JSON.stringify({ complete: true, stack: "a", stage: "b" })));
-    await expect(getStage("a", "b", signal())).rejects.toThrow(/another shape/);
-    serve(async () => json(JSON.stringify({ stacks: [1] })));
-    await expect(getStacks(signal())).rejects.toThrow(/another shape/);
+    expect(await failureOf(async () => json(`{"stacks": [`))).toMatch(/does not parse/);
+    expect(await failureOf(async () => json(JSON.stringify({ stacks: [1] })))).toMatch(
+      /another shape/,
+    );
+  });
+
+  it("says what to do when the store refuses the token", async () => {
+    const refused = json(JSON.stringify({ error: "The state store request failed", status: 401 }));
+    expect(
+      await failureOf(
+        async () => new Response(refused.body, { status: 502, headers: refused.headers }),
+      ),
+    ).toMatch(/refused the dashboard's token \(401\)/);
   });
 
   it("reads a large stage in batches through the router and draws all of it", async () => {
     const store = mockStateStore({ "acme/fleet": { prod: { rows: fleetStage(32) } } });
     const state = storeClient(store);
-    const paths = serve(async (path) =>
-      serveDashboard(new Request(`https://dashboard.example${path}`), state),
+    const { exit, paths } = await withApi(
+      (path) => serveDashboard(new Request(`${ORIGIN}${path}`), state),
+      (api) => api.stage("acme/fleet", "prod"),
     );
-    const payload = await getStage("acme/fleet", "prod", signal());
     expect(paths).toEqual([
       "/api/stage?stack=acme%2Ffleet&stage=prod",
       "/api/stage/rows?stack=acme%2Ffleet&stage=prod&after=Cache+19",
       "/api/stage/rows?stack=acme%2Ffleet&stage=prod&after=Worker+06",
       "/api/stage/rows?stack=acme%2Ffleet&stage=prod&after=Worker+26",
     ]);
-    expect(payload.resourceCount).toBe(65);
-    expect(payload.diagram.boxes).toHaveLength(65);
-    expect(payload.diagram.lines).toHaveLength(64);
+    expect(exit._tag).toBe("Success");
+    if (exit._tag === "Success") {
+      expect(exit.value.resourceCount).toBe(65);
+      expect(exit.value.diagram.boxes).toHaveLength(65);
+      expect(exit.value.diagram.lines).toHaveLength(64);
+    }
   });
 });
 

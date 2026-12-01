@@ -139,3 +139,9 @@ pnpm --filter @samebase/alchemy-dashboard dev
 The dev server serves the UI and the API over a mock store with sample stacks, through the same
 dashboard Effect, client and sanitizer as the Worker. It needs no Cloudflare account. Set
 `DASHBOARD_SIGN_OUT` to an address to show the sign-out button.
+
+The UI in `ui/` is built with [Effect UI](https://github.com/Effect-TS/ui), which is not on npm yet.
+It is pinned to one snapshot build of
+[commit `9a74c82`](https://github.com/Effect-TS/ui/commit/9a74c8278e18ceea2ef0aa153d1b78fb69a8694a)
+from pkg.pr.new. Its guide ships as `node_modules/@effect/ui/AGENTS.md`. The tests of the UI's logic
+(`ui/*.story.test.ts`) are Effect UI Stories and Scenes, beside their components.

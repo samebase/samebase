@@ -57,10 +57,14 @@
     height: 100%;
   }
 
-  /* The sidebar layout's root grows in a flex column. */
+  /*
+  The panes fill the page. Clipped, or Chrome on Android makes the row of panes the page's
+  scroller: no pull-to-refresh, and the row returns to its start when a pane is added.
+  */
   #root {
     display: flex;
     flex-direction: column;
+    overflow: clip;
   }
 
   body {
@@ -71,20 +75,6 @@
   button:not(:disabled) {
     cursor: pointer;
   }
-}
-
-/* The panes of @samebase/sidebars, in the page's colours. */
-[data-sidebar-layout-part="root"] {
-  --sidebar-layout-focus-outline: 1px solid var(--color-ring);
-}
-[data-sidebar-layout-part="pane"],
-[data-sidebar-layout-part="pane-surface"],
-[data-sidebar-layout-part="pane-frame"] {
-  background: var(--color-background);
-}
-[data-sidebar-layout-part="pane"]::before,
-[data-sidebar-layout-part="pane"]::after {
-  background: var(--color-border);
 }
 
 /* The faces and the mark of the isometric resource icons of the Alchemy stack diagram. */
