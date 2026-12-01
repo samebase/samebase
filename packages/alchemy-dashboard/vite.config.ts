@@ -5,15 +5,18 @@ import tailwindcss from "@tailwindcss/vite";
 import * as Schema from "effect/Schema";
 import type { Plugin } from "vite";
 import { defineConfig } from "vite-plus";
+import { FIXTURE_STACKS, replayStage } from "./dev/fixtures.ts";
 import { mockStateStore, openGate, serveDashboard, storeClient } from "./dev/mockStateStore.ts";
 
 /**
 `/api/*` of the dev server, through the real dashboard, client and sanitizer, over the mock store of
-dev/mockStateStore.ts: `vp dev` needs no Cloudflare account. `DASHBOARD_SIGN_OUT` gives the gate a
-sign-out address.
+dev/mockStateStore.ts and a stage that replays a deploy: `vp dev` needs no Cloudflare account.
+`DASHBOARD_SIGN_OUT` gives the gate a sign-out address.
 */
 function mockApi(): Plugin {
-  const state = storeClient(mockStateStore());
+  const state = storeClient(
+    mockStateStore({ ...FIXTURE_STACKS, "acme/replay": { deploy: replayStage() } }),
+  );
   const gate = openGate(process.env["DASHBOARD_SIGN_OUT"] || undefined);
   return {
     name: "alchemy-dashboard-mock-api",
@@ -23,8 +26,10 @@ function mockApi(): Plugin {
           next();
           return;
         }
+        const ifNoneMatch = req.headers["if-none-match"];
         const request = new Request(new URL(req.url, "http://localhost"), {
           method: req.method ?? "GET",
+          headers: ifNoneMatch === undefined ? {} : { "if-none-match": ifNoneMatch },
         });
         void serveDashboard(request, state, gate).then(async (response) => {
           res.statusCode = response.status;

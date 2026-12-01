@@ -198,6 +198,105 @@ export const fleetStage = (workers: number) => {
 
 export type FixtureStage = { rows: readonly { fqn: string }[]; output?: unknown };
 
+/** A row of the replayed deploy: written at `from`, gone at `until`, and `busy` in between. */
+type ReplayStep = {
+  from: number;
+  until?: number;
+  busy?: readonly [start: number, end: number, status: string];
+  done?: string;
+  row: Omit<Row, "status">;
+};
+
+/** Seconds: a deploy takes about 20 of them, then the stage rests. */
+const REPLAY_CYCLE = 30;
+
+const REPLAY: readonly ReplayStep[] = [
+  {
+    from: 0,
+    row: {
+      fqn: "Cache",
+      logicalId: "Cache",
+      resourceType: "Cloudflare.KV.Namespace",
+      attr: { namespaceId: "kv-replay", title: "replay-cache" },
+    },
+  },
+  {
+    from: 0,
+    busy: [2, 6, "updating"],
+    done: "updated",
+    row: {
+      fqn: "Db",
+      logicalId: "Db",
+      resourceType: "Cloudflare.D1Database",
+      attr: { databaseId: "db-replay", databaseName: "replay", accountId: ACCOUNT },
+    },
+  },
+  {
+    from: 0,
+    until: 12,
+    busy: [9, 12, "deleting"],
+    row: {
+      fqn: "Legacy",
+      logicalId: "Legacy",
+      resourceType: "Cloudflare.Worker",
+      attr: worker("replay-legacy"),
+    },
+  },
+  {
+    from: 1,
+    busy: [1, 4, "creating"],
+    row: {
+      fqn: "Uploads",
+      logicalId: "Uploads",
+      resourceType: "Cloudflare.R2.Bucket",
+      attr: { bucketName: "replay-uploads", accountId: ACCOUNT, jurisdiction: "default" },
+    },
+  },
+  {
+    from: 3,
+    busy: [3, 7, "creating"],
+    row: {
+      fqn: "Jobs",
+      logicalId: "Jobs",
+      resourceType: "Cloudflare.Queues.Queue",
+      attr: { queueName: "replay-jobs", queueId: "q-replay" },
+    },
+  },
+  {
+    from: 5,
+    busy: [5, 20, "creating"],
+    row: {
+      fqn: "Api",
+      logicalId: "Api",
+      resourceType: "Cloudflare.Worker",
+      attr: worker("replay-api"),
+      bindings: [
+        { type: "d1", name: "DB", databaseId: "db-replay" },
+        { type: "kv_namespace", name: "CACHE", namespaceId: "kv-replay" },
+        { type: "r2_bucket", name: "UPLOADS", bucketName: "replay-uploads" },
+        { type: "queue", name: "JOBS", queueName: "replay-jobs" },
+      ],
+    },
+  },
+];
+
+/**
+A stage whose rows replay a deploy in a loop, by the clock: rows are written, move through the
+statuses that Alchemy writes while it works, and one is deleted. For the live view of `vp dev`.
+*/
+export const replayStage = (): FixtureStage => ({
+  get rows() {
+    const second = (Date.now() / 1000) % REPLAY_CYCLE;
+    return REPLAY.filter(({ from, until }) => second >= from && second < (until ?? Infinity)).map(
+      ({ busy, done = "created", row: fields }) =>
+        row({
+          ...fields,
+          status: busy && second >= busy[0] && second < busy[1] ? busy[2] : done,
+        }),
+    );
+  },
+});
+
 /** The stacks of the mock store, by stack, then stage. `CloudflareStateStore` is the old bootstrap stack. */
 export const FIXTURE_STACKS: Readonly<Record<string, Readonly<Record<string, FixtureStage>>>> = {
   "acme/platform/api": {
