@@ -174,9 +174,11 @@ Alchemy's state interface and nothing else, so `Cloudflare.state()` can take its
 measurements.
 
 ```ts
+import { withRunRecord } from "@samebase/alchemy-kit/run-record";
+
 export default Alchemy.Stack(
   process.env["GITHUB_REPOSITORY"] ?? "my-org/my-app", // the stack name: the repository
-  { providers: Convex.providers(), state: Convex.withRunRecord(Convex.state()) },
+  { providers: Convex.providers(), state: withRunRecord(Convex.state()) },
   Effect.gen(function* () {
     /* ... */
   }),
@@ -235,51 +237,15 @@ To rotate the key, from a directory that selects the project `alchemy-state-stor
 
 ### What the output records about a run
 
-Alchemy state holds no time, commit, branch, or run. `Convex.withRunRecord(state)` adds them to the
-stage output of any state layer, `Convex.state()` or `Cloudflare.state()`: the document that
-`setOutput` stores is the stack's output plus the key `__deployment_run__`. Samebase shows a stage
-only when its output has a record of its repository. On GitHub Actions the record comes from the
-run's variables, the event payload and git; on a development machine from git and, for a github.com
-`origin` remote, from one GitHub API request for the repository ids. It holds no secret. The
-function comes from `@samebase/alchemy-kit/run-record` and works over any state layer.
+Alchemy state holds no time, commit, branch, or run. `withRunRecord` of
+`@samebase/alchemy-kit/run-record` adds them to the stage output of any state layer,
+`Convex.state()` or `Cloudflare.state()`, under the key `__deployment_run__`. Samebase shows a stage
+only when its output has a record of its repository. The record and its reader are in
+[Run record](https://github.com/samebase/samebase/tree/main/packages/alchemy-kit#run-record) of
+`@samebase/alchemy-kit`.
 
-```json
-{
-  "convexUrl": "https://modest-guanaco-252.convex.cloud",
-  "__deployment_run__": {
-    "version": 1,
-    "recordedAt": "2026-12-01T10:15:42.120Z",
-    "stackFile": "alchemy.run.ts",
-    "repository": {
-      "provider": "github",
-      "serverUrl": "https://github.com",
-      "id": "1021726325",
-      "ownerId": "285392744",
-      "name": "samebase/base-alchemy"
-    },
-    "commit": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
-    "ref": "refs/heads/feature",
-    "change": {
-      "id": "42",
-      "url": "https://github.com/samebase/base-alchemy/pull/42",
-      "headCommit": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c"
-    },
-    "ci": {
-      "system": "github-actions",
-      "url": "https://github.com/samebase/base-alchemy/actions/runs/19876543210/attempts/1"
-    }
-  }
-}
-```
-
-`stackFile` is the working directory of the run below the repository root plus `alchemy.run.ts`.
-`change` is left out for a push and for a checkout outside GitHub Actions, and `ci` is `null` for a
-deploy run by hand. Any field that the run cannot find, such as `ref` on a detached HEAD, is left
-out, the record is still written, and the log says what and why. A value that the stack itself
-returns under `__deployment_run__` stays. Alchemy writes the output once after a full successful
-deploy, so a failed deploy leaves the previous record, a deploy of selected resources writes none,
-and a stage has no record until its first deploy is complete. A reader gets every stage of a stack,
-with its resources and output, from the store function `state:readStack({ stack })` in one call.
+A reader gets every stage of a stack, with its resources and output, from the store function
+`state:readStack({ stack })` in one call.
 
 ## Resources
 

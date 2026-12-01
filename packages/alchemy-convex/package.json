@@ -1,6 +1,6 @@
 {
   "name": "@samebase/alchemy-convex",
-  "version": "0.50.0",
+  "version": "0.51.0",
   "description": "The Convex plane for Alchemy v2: projects, deployments, environment variables, and the push of the functions",
   "keywords": [
     "alchemy",
@@ -56,8 +56,7 @@
   },
   "dependencies": {
     "@distilled.cloud/convex": "1.0.0-rc.20",
-    "@distilled.cloud/core": "1.0.0-rc.20",
-    "@samebase/alchemy-kit": "workspace:^"
+    "@distilled.cloud/core": "1.0.0-rc.20"
   },
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.87",
@@ -65,6 +64,7 @@
     "@arethetypeswrong/core": "0.18.5",
     "@effect/platform-node": "4.1.4",
     "@effect/vitest": "4.1.4",
+    "@samebase/alchemy-kit": "workspace:*",
     "@types/node": "24.19.2",
     "alchemy": "2.0.0-beta.87",
     "convex": "1.48.0",

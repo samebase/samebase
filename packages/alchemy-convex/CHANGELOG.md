@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.51.0
+
+- Breaking: `Convex.withRunRecord`, `Convex.runRecord`, `Convex.DEPLOYMENT_RUN_KEY`, the type
+  `Convex.DeploymentRun`, and `Convex.deploymentRunOf` are gone. The run record lives only in
+  `@samebase/alchemy-kit`, and this package no longer depends on it.
+- To upgrade, import `withRunRecord` and `runRecord` from `@samebase/alchemy-kit/run-record`, and
+  `DEPLOYMENT_RUN_KEY`, `DeploymentRun`, and `deploymentRunOf` from
+  `@samebase/alchemy-kit/deployment-run`. Write `state: withRunRecord(Convex.state())`. The store
+  and its `STORE_VERSION` do not change.
+
 ## 0.50.0
 
 - Needs `@samebase/alchemy-kit` 0.9.0. `Convex.withRunRecord(state)` writes the run record under
