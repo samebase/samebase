@@ -59,23 +59,23 @@ export const RowRecord = Schema.Struct({
 });
 export type RowRecord = typeof RowRecord.Type;
 
-/** What the dashboard shows of the run record of `@samebase/alchemy-kit/run-record`. */
+/**
+What the dashboard shows of the run record of `@samebase/alchemy-kit/deployment-run`, in its shape,
+with null for a field the record leaves out.
+*/
 const RunMeta = Schema.Struct({
-  repository: Schema.NullOr(Schema.String),
-  stackFile: Schema.String,
-  branch: Schema.String,
-  pullRequest: Schema.NullOr(Schema.Number),
-  headCommit: Schema.String,
-  runUrl: Schema.NullOr(Schema.String),
+  ref: Schema.NullOr(Schema.String),
+  change: Schema.NullOr(Schema.Struct({ id: Schema.String, url: Schema.NullOr(Schema.String) })),
+  commit: Schema.NullOr(Schema.String),
   recordedAt: Schema.String,
-  source: Schema.Literals(["github-actions", "checkout"]),
+  ci: Schema.NullOr(Schema.Struct({ url: Schema.NullOr(Schema.String) })),
 });
 export type RunMeta = typeof RunMeta.Type;
 
 /** What the dashboard shows of a stage output: the origins of its URLs, and its run record. */
 const OutputFields = {
   outputUrls: Strings,
-  samebaseMeta: Schema.NullOr(RunMeta),
+  run: Schema.NullOr(RunMeta),
 };
 
 const BoxBinding = Schema.Struct({ ...BindingFields, box: Schema.NullOr(Schema.String) });

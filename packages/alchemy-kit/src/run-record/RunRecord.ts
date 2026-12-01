@@ -14,12 +14,12 @@ import { State, StateStoreError, type StateService } from "alchemy/State";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { encodePath } from "../github-state/git.ts";
+import { deploymentRunOf, gitHubRepositoryIdOf, SAMEBASE_RUN_KEY } from "./DeploymentRun.ts";
 
 /** The key of the record in the stage output document. */
-export const RUN_RECORD_KEY = "samebase.run";
+export const RUN_RECORD_KEY = SAMEBASE_RUN_KEY;
 
 /** The name of the stack file. Alchemy resolves `--config` against the working directory and does not expose it to a state layer, so the record assumes the default name. */
 export const STACK_FILE_NAME = "alchemy.run.ts";
@@ -310,19 +310,11 @@ export const outputWithRunRecord = (output: unknown, record: RunRecord): object 
       : { ...output, [RUN_RECORD_KEY]: record }
     : undefined;
 
-/** The part of another stack's output that the rename check reads. Any other shape, version 1 included, is no record. */
-const RecordOfOutput = Schema.Struct({
-  [RUN_RECORD_KEY]: Schema.Struct({
-    version: Schema.Literal(2),
-    repositoryId: Schema.String,
-    stackFile: Schema.String,
-  }),
-});
-
 /**
  * The stack that this run must keep using, such as after a rename of its repository: another stack
- * than `stack` whose `prod` output has a record with the same `repositoryId` and `stackFile` as
- * `run`. Undefined when there is none.
+ * than `stack` whose `prod` output has a record of the same github.com repository id and
+ * `stackFile` as `run`. A record without a repository id, such as `samebase.run` version 1, is
+ * none. Undefined when there is none.
  */
 export const renamedStack = (
   stack: string,
@@ -330,12 +322,11 @@ export const renamedStack = (
   others: ReadonlyArray<{ readonly stack: string; readonly prodOutput: unknown }>,
 ) => {
   for (const other of others) {
-    const decoded = Schema.decodeUnknownOption(RecordOfOutput)(other.prodOutput);
-    if (Option.isNone(decoded)) continue;
-    const record = decoded.value[RUN_RECORD_KEY];
+    const record = deploymentRunOf(other.prodOutput);
+    if (record === undefined) continue;
     if (
       other.stack !== stack &&
-      record.repositoryId === run.repositoryId &&
+      gitHubRepositoryIdOf(record) === run.repositoryId &&
       record.stackFile === run.stackFile
     ) {
       return other.stack;

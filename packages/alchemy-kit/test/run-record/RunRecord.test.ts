@@ -20,6 +20,7 @@ import {
   runRecord,
   withRunRecord,
 } from "../../src/run-record/RunRecord.ts";
+import { DEPLOYMENT_RUN_KEY } from "../../src/run-record/DeploymentRun.ts";
 
 const PULL_REQUEST_EVENT = fileURLToPath(
   new URL("./fixtures/pull_request_event.json", import.meta.url),
@@ -266,26 +267,43 @@ describe("outputWithRunRecord", () => {
 describe("renamedStack", () => {
   const run = { repositoryId: "4242", stackFile: "alchemy.run.ts" };
 
-  it("names the other stack only for a version 2 record of the same id and stack file", () => {
+  it("names the other stack only for a record of the same repository id and stack file", () => {
+    const old = {
+      branch: "main",
+      pullRequest: null,
+      headCommit: HEAD_SHA,
+      runUrl: null,
+      source: "checkout",
+      recordedAt: "2026-10-21T10:00:00.000Z",
+    };
+    const v2 = { ...old, version: 2, repositoryOwnerId: "9100", repositoryName: "octo-org/shop" };
+    const github = { provider: "github", serverUrl: "https://github.com", name: "octo-org/shop" };
+    const fresh = { version: 1, recordedAt: "2026-12-01T10:00:00.000Z", ci: null };
     const records = {
-      "same id": { version: 2, repositoryId: "4242", repositoryName: "octo-org/shop" },
-      "another id": { version: 2, repositoryId: "5151", repositoryName: "octo-org/store" },
-      "version 1": { version: 1, repository: "octo-org/shop", repositoryId: "4242" },
-      "no record": undefined,
+      "same id": { [RUN_RECORD_KEY]: { ...v2, repositoryId: "4242" } },
+      "another id": { [RUN_RECORD_KEY]: { ...v2, repositoryId: "5151" } },
+      "version 1": { [RUN_RECORD_KEY]: { ...old, version: 1, repository: "octo-org/shop" } },
+      "new, same id": {
+        [DEPLOYMENT_RUN_KEY]: { ...fresh, repository: { ...github, id: "4242" } },
+      },
+      "new, no id": { [DEPLOYMENT_RUN_KEY]: { ...fresh, repository: github } },
+      "no record": {},
     };
     const blocking = [];
-    for (const [kind, record] of Object.entries(records)) {
+    for (const [kind, keyed] of Object.entries(records)) {
       for (const stackFile of ["alchemy.run.ts", "apps/site/alchemy.run.ts"]) {
-        const prodOutput =
-          record === undefined
-            ? { url: "u" }
-            : { url: "u", [RUN_RECORD_KEY]: { ...record, stackFile } };
-        const found = renamedStack("octo-org/store", run, [{ stack: "octo-org/shop", prodOutput }]);
+        const prodOutput = Object.fromEntries(
+          Object.entries(keyed).map(([key, record]) => [key, { ...record, stackFile }]),
+        );
+        const found = renamedStack("octo-org/store", run, [
+          { stack: "octo-org/shop", prodOutput: { url: "u", ...prodOutput } },
+        ]);
         if (found !== undefined) blocking.push({ kind, stackFile, found });
       }
     }
     expect(blocking).toEqual([
       { kind: "same id", stackFile: "alchemy.run.ts", found: "octo-org/shop" },
+      { kind: "new, same id", stackFile: "alchemy.run.ts", found: "octo-org/shop" },
     ]);
   });
 });
@@ -362,8 +380,15 @@ describe("withRunRecord", () => {
           [RUN_RECORD_KEY]: {
             version: 2,
             repositoryId: "4242",
+            repositoryOwnerId: "9100",
             repositoryName: "octo-org/shop",
             stackFile: "apps/site/alchemy.run.ts",
+            branch: "main",
+            pullRequest: null,
+            headCommit: HEAD_SHA,
+            runUrl: null,
+            source: "checkout",
+            recordedAt: "2026-10-21T10:00:00.000Z",
           },
         },
       },

@@ -288,14 +288,15 @@ const FIXTURE_STACKS = ((): RepositoryAlchemyStacks => {
   // commit of the fixture default branch.
   const record = {
     version: 1,
-    repository: "samebase/samebase",
-    stackFile: "alchemy.run.ts",
-    branch: "main",
-    pullRequest: null,
-    headCommit: "81145b7d2a32186823452c7515b2d5ba2d79b350",
-    runUrl: "https://github.com/samebase/samebase/actions/runs/39746887572/attempts/1",
-    source: "github-actions",
     recordedAt: "2026-10-22T08:22:58.152Z",
+    stackFile: "alchemy.run.ts",
+    repository: { provider: "github", serverUrl: "https://github.com", name: "samebase/samebase" },
+    commit: "81145b7d2a32186823452c7515b2d5ba2d79b350",
+    ref: "refs/heads/main",
+    ci: {
+      system: "github-actions",
+      url: "https://github.com/samebase/samebase/actions/runs/39746887572/attempts/1",
+    },
   } as const;
   // The head commit of the fixture pull request 1260.
   const pullRequestHead = "0000000000000000000000000000000000000001";
@@ -323,10 +324,17 @@ const FIXTURE_STACKS = ((): RepositoryAlchemyStacks => {
             // The captured run record of `pr-1768`, for the head commit of the pull request.
             run: {
               ...record,
-              branch: "alchemy-root-stack",
-              pullRequest: 1260,
-              headCommit: pullRequestHead,
-              runUrl: "https://github.com/samebase/samebase/actions/runs/39756039340/attempts/1",
+              ref: "refs/heads/alchemy-root-stack",
+              commit: pullRequestHead,
+              change: {
+                id: "1260",
+                url: "https://github.com/samebase/samebase/pull/1260",
+                headCommit: pullRequestHead,
+              },
+              ci: {
+                system: "github-actions",
+                url: "https://github.com/samebase/samebase/actions/runs/39756039340/attempts/1",
+              },
               recordedAt: "2026-10-22T09:34:35.577Z",
             },
             resources: [previewSiteRow],
@@ -363,17 +371,9 @@ const FIXTURE_STACKS = ((): RepositoryAlchemyStacks => {
           {
             name: "prod",
             run: {
-              version: 2,
-              source: record.source,
-              repositoryId: "1021726325",
-              repositoryOwnerId: "285392744",
-              repositoryName: record.repository,
+              ...record,
+              repository: { ...record.repository, id: "1021726325", ownerId: "285392744" },
               stackFile: "apps/sidebars-example/alchemy.run.ts",
-              branch: record.branch,
-              pullRequest: record.pullRequest,
-              headCommit: record.headCommit,
-              runUrl: record.runUrl,
-              recordedAt: record.recordedAt,
             },
             resources: [
               { fqn: "Site", value: fixtureWorkerRow("samebase-monorepo-sidebars-example") },

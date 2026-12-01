@@ -226,14 +226,17 @@ describe("useRepositoryPullRequests", () => {
               output: JSON.stringify({ url: "https://first-preview.example.com" }),
               run: {
                 version: 1 as const,
-                repository: "samebase/base-alchemy",
-                stackFile: "alchemy.run.ts",
-                branch: "codex/pr-24",
-                pullRequest: 24,
-                headCommit: headRefOid,
-                runUrl: null,
-                source: "checkout" as const,
                 recordedAt: "2026-10-21T19:58:06.882Z",
+                stackFile: "alchemy.run.ts",
+                repository: {
+                  provider: "github",
+                  serverUrl: "https://github.com",
+                  name: "samebase/base-alchemy",
+                },
+                commit: headRefOid,
+                ref: "refs/heads/codex/pr-24",
+                change: { id: "24", headCommit: headRefOid },
+                ci: null,
               },
             },
           ],
@@ -267,7 +270,7 @@ describe("useRepositoryPullRequests", () => {
         },
       ]);
     });
-    observation.stacks[0].stages[0].run.headCommit = "b".repeat(40);
+    observation.stacks[0].stages[0].run.change = { id: "24", headCommit: "b".repeat(40) };
     currentAlchemyState = { ...currentAlchemyState, observation: { ...observation } };
     await renderHarness();
     expect([...settledState().resourcesByPullRequestId.values()]).toMatchObject([

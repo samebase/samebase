@@ -1,3 +1,5 @@
+import { RUN_RECORD_KEYS } from "@samebase/alchemy-kit/deployment-run";
+import { isRecord } from "@samebase/dependent/main";
 import { validate } from "convex-helpers/validators";
 import { v } from "convex/values";
 import { ChevronRight } from "lucide-react";
@@ -40,10 +42,14 @@ const { object, string } = v;
 /** `resourceType` names the provider of the resource, such as `Convex.Deployment`. */
 const vResourceState = object({ status: string(), resourceType: string() });
 
-const RUN_SOURCE_LABELS = {
-  "github-actions": "GitHub Actions",
-  checkout: "Git checkout",
-} satisfies Record<AlchemyRunRecord["source"], string>;
+/** The CI system of a run by name, else as the record names it; a deploy run by hand has none. */
+function runSourceLabel(ci: AlchemyRunRecord["ci"]) {
+  return ci === null
+    ? "Git checkout"
+    : ci.system === "github-actions"
+      ? "GitHub Actions"
+      : ci.system;
+}
 
 /**
 One entry for each value of the stage output, named by its dotted path. A secret keeps only its
@@ -63,15 +69,15 @@ function outputEntries(output: unknown, path: string): { path: string; value: st
 
 /**
 The URLs in the stage output that no resource of the stage has, such as a custom domain of a Convex
-deployment, without the run record under `samebase.run`.
+deployment, without the run record under its top-level keys.
 */
 function outputUrls(output: string, resourceUrls: ReadonlySet<string>) {
-  const urls = outputEntries(JSON.parse(output), "").flatMap(({ path, value }) =>
-    !path.startsWith("samebase.run") &&
-    value &&
-    /^https?:\/\//.test(value) &&
-    URL.canParse(value) &&
-    !resourceUrls.has(value)
+  const parsed: unknown = JSON.parse(output);
+  const stackOutput = isRecord(parsed)
+    ? Object.fromEntries(Object.entries(parsed).filter(([key]) => !RUN_RECORD_KEYS.includes(key)))
+    : parsed;
+  const urls = outputEntries(stackOutput, "").flatMap(({ value }) =>
+    value && /^https?:\/\//.test(value) && URL.canParse(value) && !resourceUrls.has(value)
       ? [value]
       : [],
   );
@@ -208,51 +214,59 @@ function AlchemyResourceItem({ fqn, state }: { fqn: string; state: unknown }) {
 
 function AlchemyRunRecordRows({ record }: { record: AlchemyRunRecord }) {
   const recordedAt = Date.parse(record.recordedAt);
-  const source = RUN_SOURCE_LABELS[record.source];
-  const repository = record.version === 2 ? record.repositoryName : record.repository;
+  const source = runSourceLabel(record.ci);
+  const { change, commit, ref, repository } = record;
+  const commitUrl =
+    commit !== undefined && repository?.provider === "github"
+      ? `${repository.serverUrl}/${repository.name}/commit/${commit}`
+      : undefined;
 
   return (
     <>
-      {record.pullRequest === null ? null : (
+      {change === undefined ? null : (
         <AlchemyStateDetailRow label="Pull request">
           <AlchemyStateDetailItem
             name={
-              <a
-                href={`https://github.com/${repository}/pull/${record.pullRequest}`}
-                rel="noreferrer noopener"
-                target="_blank"
-              >
-                {`#${record.pullRequest}`}
-              </a>
+              change.url === undefined ? (
+                `#${change.id}`
+              ) : (
+                <a href={change.url} rel="noreferrer noopener" target="_blank">
+                  {`#${change.id}`}
+                </a>
+              )
             }
             detail={null}
           />
         </AlchemyStateDetailRow>
       )}
-      <AlchemyStateDetailRow label="Branch">
-        <AlchemyStateDetailItem name={record.branch} detail={null} />
-      </AlchemyStateDetailRow>
-      <AlchemyStateDetailRow label="Commit">
-        <AlchemyStateDetailItem
-          name={
-            <a
-              href={`https://github.com/${repository}/commit/${record.headCommit}`}
-              rel="noreferrer noopener"
-              target="_blank"
-            >
-              {record.headCommit.slice(0, 7)}
-            </a>
-          }
-          detail={null}
-        />
-      </AlchemyStateDetailRow>
+      {ref === undefined ? null : (
+        <AlchemyStateDetailRow label="Branch">
+          <AlchemyStateDetailItem name={ref.replace(/^refs\/(?:heads|tags)\//, "")} detail={null} />
+        </AlchemyStateDetailRow>
+      )}
+      {commit === undefined ? null : (
+        <AlchemyStateDetailRow label="Commit">
+          <AlchemyStateDetailItem
+            name={
+              commitUrl === undefined ? (
+                commit.slice(0, 7)
+              ) : (
+                <a href={commitUrl} rel="noreferrer noopener" target="_blank">
+                  {commit.slice(0, 7)}
+                </a>
+              )
+            }
+            detail={null}
+          />
+        </AlchemyStateDetailRow>
+      )}
       <AlchemyStateDetailRow label="Run">
         <AlchemyStateDetailItem
           name={
-            record.runUrl === null ? (
+            record.ci?.url === undefined ? (
               source
             ) : (
-              <a href={record.runUrl} rel="noreferrer noopener" target="_blank">
+              <a href={record.ci.url} rel="noreferrer noopener" target="_blank">
                 {source}
               </a>
             )

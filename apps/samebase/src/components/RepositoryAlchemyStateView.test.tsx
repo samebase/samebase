@@ -19,31 +19,38 @@ type AlchemyStage = Extract<
 const [, , prod] = observedAlchemyStackReply.value.stages;
 const [, pr1768, samebaseProd] = observedSamebaseStackReply.value.stages;
 
-/** The run record in the output of the captured pr-1768 stage. */
-const pr1768Record = {
-  version: 1,
-  repository: "samebase/samebase",
-  stackFile: "alchemy.run.ts",
-  branch: "alchemy-root-stack",
-  pullRequest: 1768,
-  headCommit: "429c1218a16d2ee74b9da68d684dc460a0a67ce8",
-  runUrl: "https://github.com/samebase/samebase/actions/runs/39756039340/attempts/1",
-  source: "github-actions",
-  recordedAt: "2026-10-22T09:34:35.577Z",
-} as const;
+const github = { provider: "github", serverUrl: "https://github.com" };
+const pr1768RunUrl = "https://github.com/samebase/samebase/actions/runs/39756039340/attempts/1";
 
-/** The run record in the output of the captured `prod` stage of samebase/samebase. */
-const prodRecord = {
+/** The run record in the output of the captured pr-1768 stage, as Samebase reads it. */
+const pr1768Record: AlchemyStage["run"] = {
   version: 1,
-  repository: "samebase/samebase",
-  stackFile: "apps/samebase/alchemy.run.ts",
-  branch: "main",
-  pullRequest: null,
-  headCommit: "1592243a49970f5c5142009b7ca7b2d71d31f104",
-  runUrl: "https://github.com/samebase/samebase/actions/runs/39746887572/attempts/1",
-  source: "github-actions",
+  recordedAt: "2026-10-22T09:34:35.577Z",
+  stackFile: "alchemy.run.ts",
+  repository: { ...github, name: "samebase/samebase" },
+  commit: "429c1218a16d2ee74b9da68d684dc460a0a67ce8",
+  ref: "refs/heads/alchemy-root-stack",
+  change: {
+    id: "1768",
+    url: "https://github.com/samebase/samebase/pull/1768",
+    headCommit: "429c1218a16d2ee74b9da68d684dc460a0a67ce8",
+  },
+  ci: { system: "github-actions", url: pr1768RunUrl },
+};
+
+/** The run record in the output of the captured `prod` stage of samebase/samebase, as Samebase reads it. */
+const prodRecord: AlchemyStage["run"] = {
+  version: 1,
   recordedAt: "2026-10-22T08:22:58.152Z",
-} as const;
+  stackFile: "apps/samebase/alchemy.run.ts",
+  repository: { ...github, name: "samebase/samebase" },
+  commit: "1592243a49970f5c5142009b7ca7b2d71d31f104",
+  ref: "refs/heads/main",
+  ci: {
+    system: "github-actions",
+    url: "https://github.com/samebase/samebase/actions/runs/39746887572/attempts/1",
+  },
+};
 
 const pr1768Stage: AlchemyStage = {
   name: pr1768.name,
@@ -118,20 +125,35 @@ describe("AlchemyStateTree", () => {
     ).not.toContain("Output");
   });
 
+  it("links the URLs of the stack's own output, and none of a run record key", () => {
+    const output = JSON.stringify({
+      samebase: { run: "https://own.example.com" },
+      "samebase.run": { runUrl: "https://old.example.com/run" },
+      __deployment_run__: { ci: { url: "https://new.example.com/run" } },
+    });
+    const container = renderTree(
+      oneStack("samebase/samebase", [{ ...pr1768Stage, resources: [], output }]),
+    );
+    const links = Array.from(container.querySelectorAll("summary a"), (link) =>
+      link.getAttribute("href"),
+    );
+    expect(links).toContain("https://own.example.com");
+    expect(links).not.toContain("https://old.example.com/run");
+    expect(links).not.toContain("https://new.example.com/run");
+  });
+
   it("shows a stack in both stores as two stacks, each with its store", async () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const stage: AlchemyStage = {
       name: "prod",
       run: {
         version: 1,
-        repository: "acme/app",
-        stackFile: "alchemy.run.ts",
-        branch: "main",
-        pullRequest: null,
-        headCommit: "0123456789abcdef0123456789abcdef01234567",
-        runUrl: null,
-        source: "checkout",
         recordedAt: "2026-11-12T10:00:00.000Z",
+        stackFile: "alchemy.run.ts",
+        repository: { ...github, name: "acme/app" },
+        commit: "0123456789abcdef0123456789abcdef01234567",
+        ref: "refs/heads/main",
+        ci: null,
       },
       resources: [],
       output: "{}",
@@ -205,7 +227,7 @@ describe("AlchemyStateTree", () => {
         "429c121",
         "https://github.com/samebase/samebase/commit/429c1218a16d2ee74b9da68d684dc460a0a67ce8",
       ],
-      ["GitHub Actions", pr1768Record.runUrl],
+      ["GitHub Actions", pr1768RunUrl],
       ["aware-bobcat-542", "https://aware-bobcat-542.convex.cloud"],
     ]);
     expect(container.querySelector("time")?.getAttribute("dateTime")).toBe(pr1768Record.recordedAt);
@@ -299,7 +321,7 @@ describe("AlchemyStateTree", () => {
           name: "prod",
           run: {
             ...prodRecord,
-            repository: "samebase/tmp-k7m2-rows",
+            repository: { ...github, name: "samebase/tmp-k7m2-rows" },
             stackFile: "alchemy.run.ts",
           },
           resources: [workerRow],
@@ -332,7 +354,7 @@ describe("AlchemyStateTree", () => {
           name: "prod",
           run: {
             ...prodRecord,
-            repository: "samebase/base-alchemy",
+            repository: { ...github, name: "samebase/base-alchemy" },
             stackFile: "alchemy.run.ts",
           },
           resources: [

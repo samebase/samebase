@@ -33,6 +33,8 @@ import {
 } from "./RepositoryEnvironmentTree";
 
 const DIAGRAM: RepositoryStackViewControl = { view: "diagram", onChange: () => {} };
+const GITHUB = { provider: "github", serverUrl: "https://github.com" };
+import type { AlchemyStage } from "../../../shared/alchemyStateModel";
 import { observedAlchemyStackReply } from "../../../convex/repository/fixtures/observedAlchemyState";
 import { observedSamebaseStackReply } from "../../../convex/repository/fixtures/observedSamebaseAlchemyState";
 import { observedScoutR2Resources } from "../../../convex/repository/fixtures/observedScoutR2Resources";
@@ -175,15 +177,15 @@ function observedBaseAlchemyStack(): RepositoryAlchemyStacks {
             name: prod.name,
             run: {
               version: 1,
-              repository: "samebase/base-alchemy",
-              stackFile: "alchemy.run.ts",
-              branch: "main",
-              pullRequest: null,
-              headCommit: "a4d98f2ad150dee07e19fa9c348e70240aca1dac",
-              runUrl:
-                "https://github.com/samebase/base-alchemy/actions/runs/39666079880/attempts/1",
-              source: "github-actions",
               recordedAt: "2026-10-21T19:58:06.882Z",
+              stackFile: "alchemy.run.ts",
+              repository: { ...GITHUB, name: "samebase/base-alchemy" },
+              commit: "a4d98f2ad150dee07e19fa9c348e70240aca1dac",
+              ref: "refs/heads/main",
+              ci: {
+                system: "github-actions",
+                url: "https://github.com/samebase/base-alchemy/actions/runs/39666079880/attempts/1",
+              },
             },
             resources: prod.resources.map((resource) => ({
               fqn: resource.fqn,
@@ -209,16 +211,17 @@ Worker is the captured PosthogProxy row renamed.
 */
 function samebaseStacksAfterTheMove(): RepositoryAlchemyStacks {
   const [, , prod] = observedSamebaseStackReply.value.stages;
-  const record = {
-    version: 1 as const,
-    repository: "samebase/samebase",
-    stackFile: "alchemy.run.ts",
-    branch: "main",
-    pullRequest: null,
-    headCommit: "1592243a49970f5c5142009b7ca7b2d71d31f104",
-    runUrl: "https://github.com/samebase/samebase/actions/runs/39746887572/attempts/1",
-    source: "github-actions" as const,
+  const record: AlchemyStage["run"] = {
+    version: 1,
     recordedAt: "2026-10-22T08:22:58.152Z",
+    stackFile: "alchemy.run.ts",
+    repository: { ...GITHUB, name: "samebase/samebase" },
+    commit: "1592243a49970f5c5142009b7ca7b2d71d31f104",
+    ref: "refs/heads/main",
+    ci: {
+      system: "github-actions",
+      url: "https://github.com/samebase/samebase/actions/runs/39746887572/attempts/1",
+    },
   };
   const rowOf = (fqn: string) => {
     const row = prod.resources.find((resource) => resource.fqn === fqn);
@@ -446,14 +449,12 @@ describe("Alchemy stack cards", () => {
       name: "prod",
       run: {
         version: 1 as const,
-        repository: "acme/app",
-        stackFile: "alchemy.run.ts",
-        branch: "main",
-        pullRequest: null,
-        headCommit: "0123456789abcdef0123456789abcdef01234567",
-        runUrl: null,
-        source: "checkout" as const,
         recordedAt: "2026-11-12T10:00:00.000Z",
+        stackFile: "alchemy.run.ts",
+        repository: { ...GITHUB, name: "acme/app" },
+        commit: "0123456789abcdef0123456789abcdef01234567",
+        ref: "refs/heads/main",
+        ci: null,
       },
       resources: [],
       output: "{}",
@@ -659,15 +660,15 @@ describe("Alchemy stack cards", () => {
                 name: prod.name,
                 run: {
                   version: 1,
-                  repository: "samebase/samebase",
-                  stackFile: "apps/samebase/alchemy.run.ts",
-                  branch: "main",
-                  pullRequest: null,
-                  headCommit: "1592243a49970f5c5142009b7ca7b2d71d31f104",
-                  runUrl:
-                    "https://github.com/samebase/samebase/actions/runs/39746887572/attempts/1",
-                  source: "github-actions",
                   recordedAt: "2026-10-22T08:22:58.152Z",
+                  stackFile: "apps/samebase/alchemy.run.ts",
+                  repository: { ...GITHUB, name: "samebase/samebase" },
+                  commit: "1592243a49970f5c5142009b7ca7b2d71d31f104",
+                  ref: "refs/heads/main",
+                  ci: {
+                    system: "github-actions",
+                    url: "https://github.com/samebase/samebase/actions/runs/39746887572/attempts/1",
+                  },
                 },
                 resources: prod.resources,
                 output: '{"url":"https://clear-butterfly-858.convex.site"}',
@@ -730,14 +731,12 @@ describe("Alchemy stack cards", () => {
               name: "prod",
               run: {
                 version: 1,
-                repository: "samebase/tmp-k7m2-rows",
-                stackFile: "alchemy.run.ts",
-                branch: "main",
-                pullRequest: null,
-                headCommit: "a".repeat(40),
-                runUrl: null,
-                source: "checkout",
                 recordedAt: "2026-10-21T12:00:00.000Z",
+                stackFile: "alchemy.run.ts",
+                repository: { ...GITHUB, name: "samebase/tmp-k7m2-rows" },
+                commit: "a".repeat(40),
+                ref: "refs/heads/main",
+                ci: null,
               },
               resources: [{ fqn: "Worker", value }],
               output: "{}",
@@ -884,15 +883,20 @@ describe("Alchemy stack cards", () => {
                   name: "pr-1768",
                   run: {
                     version: 1,
-                    repository: "samebase/samebase",
-                    stackFile: "alchemy.run.ts",
-                    branch: "alchemy-root-stack",
-                    pullRequest: 1768,
-                    headCommit: "429c1218a16d2ee74b9da68d684dc460a0a67ce8",
-                    runUrl:
-                      "https://github.com/samebase/samebase/actions/runs/39756039340/attempts/1",
-                    source: "github-actions",
                     recordedAt: "2026-10-22T09:34:35.577Z",
+                    stackFile: "alchemy.run.ts",
+                    repository: { ...GITHUB, name: "samebase/samebase" },
+                    commit: "429c1218a16d2ee74b9da68d684dc460a0a67ce8",
+                    ref: "refs/heads/alchemy-root-stack",
+                    change: {
+                      id: "1768",
+                      url: "https://github.com/samebase/samebase/pull/1768",
+                      headCommit: "429c1218a16d2ee74b9da68d684dc460a0a67ce8",
+                    },
+                    ci: {
+                      system: "github-actions",
+                      url: "https://github.com/samebase/samebase/actions/runs/39756039340/attempts/1",
+                    },
                   },
                   resources: preview.resources,
                   output: '{"url":"https://aware-bobcat-542.convex.site"}',

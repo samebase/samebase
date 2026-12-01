@@ -5,7 +5,7 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { ExternalLink, LogOut, Moon, PanelLeftOpen, RefreshCw, Sun } from "lucide";
-import type { StagePayload } from "../src/schema.ts";
+import type { RunMeta, StagePayload } from "../src/schema.ts";
 import { DashboardApi } from "./DashboardApi.ts";
 import { Icon } from "./Icon.ts";
 import { GetSession, GetStage } from "./queries.ts";
@@ -76,6 +76,31 @@ const LiveButton = <M>(h: Html.H<M>, live: boolean, message: M) =>
       "Live",
     );
 
+const ExternalAnchor = <M>(h: Html.H<M>, href: string, text: string) =>
+  h.a.attrs({ href, target: "_blank", rel: "noreferrer" }).class("underline").children(text);
+
+/** The ref, change, commit and time of the last run, with a link to it. */
+const RunLine = <M>(h: Html.H<M>, run: RunMeta) => {
+  const { ref, change, commit, ci } = run;
+  return h.p
+    .class("mt-1 text-xs text-muted-foreground")
+    .children(
+      ref === null ? null : ref.replace(/^refs\/(?:heads|tags)\//, ""),
+      change !== null && [
+        ref === null ? "(" : " (",
+        change.url === null ? `#${change.id}` : ExternalAnchor(h, change.url, `#${change.id}`),
+        ")",
+      ],
+      commit !== null && [
+        ref === null && change === null ? "" : " ",
+        h.span.class("font-mono").children(commit.slice(0, 7)),
+      ],
+      ref === null && change === null && commit === null ? "" : ", ",
+      h.time.attr("datetime", run.recordedAt).children(new Date(run.recordedAt).toLocaleString()),
+      ci !== null && ci.url !== null && [" ", ExternalAnchor(h, ci.url, "run")],
+    );
+};
+
 export const SummaryBarNoDeps = SummaryBarDef.make({
   init: () => ({}),
   update: {
@@ -90,7 +115,7 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
     const payload = AsyncResult.isSuccess(result) ? result.value : null;
     // A refresh keeps the diagram of the stage until the new answer arrives.
     const loading = AsyncResult.isInitial(result) || result.waiting;
-    const run = payload?.samebaseMeta ?? null;
+    const run = payload?.run ?? null;
     const session = h.queries.session;
     const signOut = AsyncResult.isSuccess(session) ? session.value.signOut : null;
     const theme = dark ? "Light theme" : "Dark theme";
@@ -121,26 +146,7 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
                 h.span.key(name).class("whitespace-nowrap").children(`${count} ${name}`),
               ),
             ),
-          run !== null &&
-            h.p
-              .class("mt-1 text-xs text-muted-foreground")
-              .children(
-                run.branch,
-                run.pullRequest === null ? null : ` (#${run.pullRequest})`,
-                " ",
-                h.span.class("font-mono").children(run.headCommit.slice(0, 7)),
-                ", ",
-                h.time
-                  .attr("datetime", run.recordedAt)
-                  .children(new Date(run.recordedAt).toLocaleString()),
-                run.runUrl !== null && [
-                  " ",
-                  h.a
-                    .attrs({ href: run.runUrl, target: "_blank", rel: "noreferrer" })
-                    .class("underline")
-                    .children("run"),
-                ],
-              ),
+          run !== null && RunLine(h, run),
         ),
         payload !== null &&
           payload.outputUrls.length > 0 &&

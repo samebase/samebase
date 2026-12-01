@@ -291,7 +291,7 @@ describe("the dashboard API", () => {
       stage: "prod",
       rows,
       outputUrls: first.outputUrls,
-      samebaseMeta: first.samebaseMeta,
+      run: first.run,
     });
     expect(payload.resourceCount).toBe(65);
     expect(payload.diagram.boxes).toHaveLength(65);
@@ -319,7 +319,7 @@ describe("the dashboard API", () => {
         stage: "prod",
         rows: states.map(rowRecord),
         outputUrls: [],
-        samebaseMeta: null,
+        run: null,
       }),
     );
   });

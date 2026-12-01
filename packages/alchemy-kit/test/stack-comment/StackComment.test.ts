@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEPLOYMENT_RUN_KEY } from "../../src/run-record/DeploymentRun.ts";
 import { RUN_RECORD_KEY } from "../../src/run-record/RunRecord.ts";
 import {
   readStackCards,
@@ -80,35 +81,61 @@ describe("readStackCards", () => {
     expect(await cardsAt("pr-1829", "samebase/same")).toEqual([]);
   });
 
-  it("selects a stage with a version 2 record by the repository id, under any stack name", async () => {
-    // The recorded app stage, deployed before a rename of the repository, and a stage of another
-    // repository under the current name.
+  it("selects a stage with a record of a repository id by that id, under any stack name", async () => {
+    // The recorded app stage, deployed before a rename of the repository, with each format of the
+    // record, and stages of another repository under the current name.
     const [app] = stages;
-    const recordOf = (repositoryId: string) => ({
+    const oldRecordOf = (repositoryId: string) => ({
       version: 2,
       repositoryId,
       repositoryOwnerId: "285392744",
       repositoryName: "samebase/old-name",
       stackFile: "apps/samebase/alchemy.run.ts",
+      branch: "main",
+      pullRequest: 1829,
+      headCommit: "7b23daa0376fd09b18063c181d58ea11ca4840fc",
+      runUrl: null,
+      source: "github-actions",
+      recordedAt: "2026-10-31T15:34:42.645Z",
+    });
+    const newRecordOf = (id: string) => ({
+      version: 1,
+      recordedAt: "2026-12-01T10:15:42.120Z",
+      stackFile: "apps/samebase/alchemy.run.ts",
+      repository: { provider: "github", serverUrl: "https://github.com", id, name: "x/y" },
+      ci: null,
     });
     const renamed = app
       ? [
           {
             ...app,
             stack: "samebase/old-name/apps/samebase",
-            output: { [RUN_RECORD_KEY]: recordOf("1021726325") },
+            output: { [RUN_RECORD_KEY]: oldRecordOf("1021726325") },
+          },
+          {
+            ...app,
+            stack: "samebase/older-name/apps/samebase",
+            output: { [DEPLOYMENT_RUN_KEY]: newRecordOf("1021726325") },
           },
           {
             ...app,
             stack: `${repository}/apps/other`,
-            output: { [RUN_RECORD_KEY]: recordOf("5151") },
+            output: { [RUN_RECORD_KEY]: oldRecordOf("5151") },
+          },
+          {
+            ...app,
+            stack: `${repository}/apps/another`,
+            output: { [DEPLOYMENT_RUN_KEY]: newRecordOf("5151") },
           },
         ]
       : [];
 
     const cards = await cardsAt("pr-1829", repository, renamed);
 
-    expect(cards.map(({ name }) => name)).toEqual(["samebase/old-name/apps/samebase"]);
+    expect(cards.map(({ name }) => name)).toEqual([
+      "samebase/old-name/apps/samebase",
+      "samebase/older-name/apps/samebase",
+    ]);
     expect(renderStackComment(cards)).toContain("<b>apps/samebase</b> <sub>pr-1829</sub>");
   });
 

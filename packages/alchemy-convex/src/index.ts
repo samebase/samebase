@@ -38,6 +38,11 @@ export {
 } from "./Project.ts";
 export { Providers, providers } from "./Providers.ts";
 export {
+  DEPLOYMENT_RUN_KEY,
+  type DeploymentRun,
+  deploymentRunOf,
+} from "@samebase/alchemy-kit/deployment-run";
+export {
   RUN_RECORD_KEY,
   type RunRecord,
   RunRecordError,
