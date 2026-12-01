@@ -13,19 +13,20 @@ import { boxResources } from "../ui/layout.ts";
 const ORIGIN = "https://dashboard.example";
 
 /**
-Runs `use` with the UI's API client over a `fetch` whose every request answers `answer`, from a path
-such as `/api/stacks`. The browser resolves the client's paths against the page; here, `ORIGIN`.
+Runs `use` with the UI's API client over a `fetch` whose every request answers `answer`, and records
+each path, such as `/api/stacks`. The browser resolves the client's paths against the page; here,
+`ORIGIN`.
 */
 async function withApi<A, E>(
-  answer: (path: string) => Promise<Response>,
+  answer: (request: Request) => Promise<Response>,
   use: (api: DashboardApi["Service"]) => Effect.Effect<A, E>,
 ) {
   const paths: string[] = [];
-  const fetch: typeof globalThis.fetch = async (input) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    const path = `${url.pathname}${url.search}`;
-    paths.push(path);
-    return answer(path);
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const url = new URL(request.url);
+    paths.push(`${url.pathname}${url.search}`);
+    return answer(request);
   };
   const client = Layer.effect(
     HttpClient.HttpClient,
@@ -42,7 +43,7 @@ async function withApi<A, E>(
   return { exit, paths };
 }
 
-const failureOf = async (answer: (path: string) => Promise<Response>) => {
+const failureOf = async (answer: () => Promise<Response>) => {
   const { exit } = await withApi(answer, (api) => Effect.flip(api.stacks));
   return exit._tag === "Success" ? exit.value.message : "succeeded";
 };
@@ -74,24 +75,57 @@ describe("the UI's API client", () => {
     ).toMatch(/refused the dashboard's token \(401\)/);
   });
 
-  it("reads a large stage in batches through the router and draws all of it", async () => {
-    const store = mockStateStore({ "acme/fleet": { prod: { rows: fleetStage(32) } } });
+  it("reads a large stage in batches through the router, then again with 304s until a row changes", async () => {
+    let rows = fleetStage(32);
+    const store = mockStateStore({
+      "acme/fleet": {
+        prod: {
+          get rows() {
+            return rows;
+          },
+        },
+      },
+    });
     const state = storeClient(store);
+    const statuses: number[] = [];
     const { exit, paths } = await withApi(
-      (path) => serveDashboard(new Request(`${ORIGIN}${path}`), state),
-      (api) => api.stage("acme/fleet", "prod"),
+      async (request) => {
+        const response = await serveDashboard(request, state);
+        statuses.push(response.status);
+        return response;
+      },
+      (api) =>
+        Effect.gen(function* () {
+          const first = yield* api.stage("acme/fleet", "prod");
+          const same = yield* api.stage("acme/fleet", "prod");
+          rows = rows.map((row) =>
+            row.fqn === "Worker 30" ? { ...row, status: "updating" } : row,
+          );
+          const updated = yield* api.stage("acme/fleet", "prod");
+          return { first, same, updated };
+        }),
     );
-    expect(paths).toEqual([
+    const batches = [
       "/api/stage?stack=acme%2Ffleet&stage=prod",
       "/api/stage/rows?stack=acme%2Ffleet&stage=prod&after=Cache+19",
       "/api/stage/rows?stack=acme%2Ffleet&stage=prod&after=Worker+06",
       "/api/stage/rows?stack=acme%2Ffleet&stage=prod&after=Worker+26",
-    ]);
+    ];
+    expect(paths).toEqual([...batches, ...batches, ...batches]);
+    expect(statuses).toEqual([200, 200, 200, 200, 304, 304, 304, 304, 304, 304, 304, 200]);
     expect(exit._tag).toBe("Success");
     if (exit._tag === "Success") {
-      expect(exit.value.resourceCount).toBe(65);
-      expect(exit.value.diagram.boxes).toHaveLength(65);
-      expect(exit.value.diagram.lines).toHaveLength(64);
+      const { first, same, updated } = exit.value;
+      expect(first.changed).toBe(true);
+      expect(first.payload.resourceCount).toBe(65);
+      expect(first.payload.diagram.boxes).toHaveLength(65);
+      expect(first.payload.diagram.lines).toHaveLength(64);
+      expect(same).toEqual({ payload: first.payload, changed: false });
+      expect(same.payload).toBe(first.payload);
+      expect(updated.changed).toBe(true);
+      expect(
+        updated.payload.resources.find((resource) => resource.fqn === "Worker 30")?.status,
+      ).toBe("updating");
     }
   });
 });

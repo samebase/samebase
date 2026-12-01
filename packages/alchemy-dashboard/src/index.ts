@@ -31,7 +31,13 @@ export const alchemyDashboard = () =>
         if (!allowed) {
           return json({ error: "Forbidden" }, 403);
         }
-        return yield* apiResponse(url, request.method, state, gate.signOut ?? null);
+        return yield* apiResponse(
+          url,
+          request.method,
+          state,
+          gate.signOut ?? null,
+          request.headers["if-none-match"],
+        );
       }),
     };
   });

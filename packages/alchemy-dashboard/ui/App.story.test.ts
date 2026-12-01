@@ -3,12 +3,31 @@ import { HtmlCommand } from "@effect/ui/html";
 import { Story } from "@effect/ui/testing";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { AppMessage, AppNoDeps, ReloadStage, SavePanes } from "./App.ts";
+import { fleetStage } from "../dev/fixtures.ts";
+import { assembleStagePayload, parseWithoutSecretValues, rowRecord } from "../src/sanitize.ts";
+import { AppMessage, AppNoDeps, CheckStage, ReloadStage, SavePanes } from "./App.ts";
 import { DashboardRoute } from "./routes.ts";
 import { DEFAULT_PANES } from "./settings.ts";
 
-const route = (search: { stack?: string; stage?: string }) =>
+const route = (search: { stack?: string; stage?: string; live?: true }) =>
   DashboardRoute.Dashboard({ params: { "*": "" }, search });
+
+const stageOf = (rows: ReadonlyArray<{ fqn: string }>) =>
+  assembleStagePayload({
+    stack: "acme/fleet",
+    stage: "prod",
+    rows: rows.map((row) =>
+      rowRecord({ fqn: row.fqn, state: parseWithoutSecretValues(JSON.stringify(row)) }),
+    ),
+    outputUrls: [],
+    samebaseMeta: null,
+  });
+
+const fleet = { stack: "acme/fleet", stage: "prod" } as const;
+const settled = stageOf(fleetStage(2));
+const creating = stageOf(
+  fleetStage(2).map((row) => (row.fqn === "Worker 01" ? { ...row, status: "creating" } : row)),
+);
 
 const props = (phone: boolean) => ({
   route: route({}),
@@ -43,11 +62,11 @@ describe("App", () => {
             s.pending[0]?.command.args,
             {
               route: route({}),
-              patch: { stack: "acme/fleet", stage: "prod" },
+              patch: { stack: "acme/fleet", stage: "prod", live: undefined },
               history: "replace",
               scroll: false,
             },
-            { stack: "acme/fleet", stage: "prod" },
+            fleet,
           ],
         );
         assert.strictEqual(s.model.pane, "main");
@@ -55,11 +74,12 @@ describe("App", () => {
           .resolve(Router.PatchSearch, "navigated")
           .resolve(ReloadStage, Component.noop)
           // The new route comes back from the Router.
-          .send(AppMessage.ChangedRoute({ route: route({ stack: "acme/fleet", stage: "prod" }) }))
-          .send(AppMessage.RequestedSelectDiagram({ box: "Worker" }))
+          .send(AppMessage.ChangedRoute({ route: route(fleet) }))
+          .loaded("stage", settled)
+          .send(AppMessage.RequestedSelectDiagram({ box: "Worker 00" }))
           .resolve(HtmlCommand.ScrollIntoView, { found: true });
         assert.strictEqual(s.model.pane, "right");
-        assert.strictEqual(s.model.selectedBox, "Worker");
+        assert.strictEqual(s.model.selectedBox, "Worker 00");
 
         // The list is 320 px wide, so the stage snaps at 320 and the details at 640.
         s.send(AppMessage.ScrolledCarousel({ left: 300 }));
@@ -103,6 +123,113 @@ describe("App", () => {
           .send(AppMessage.PressedHandleKey({ side: "left", key: "ArrowRight", shift: true }))
           .resolve(SavePanes, Component.noop);
         assert.strictEqual(s.model.panes.leftDesktopWidthPx, 160 + 96);
+      }),
+  );
+
+  /** The args of the Command that writes `live` into the address of `from`. */
+  const liveSearch = (from: DashboardRoute, live: true | undefined) => ({
+    route: from,
+    patch: { live },
+    history: "replace",
+    scroll: false,
+  });
+
+  /** The Subscriptions of the live view: the next read and the end of the quiet time. */
+  const liveKeys = (s: { subscriptions: ReadonlyArray<string> }) =>
+    s.subscriptions.filter((key) => key.startsWith("live"));
+
+  it.effect(
+    "live: a row in progress turns it on in the address, and each read waits for the last answer",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* Story.make(AppNoDeps, { ...props(false), route: route(fleet) });
+        s.loaded("stacks", { stacks: ["acme/fleet"] })
+          .loaded("stage", creating)
+          .expectExact(Router.PatchSearch);
+        assert.deepStrictEqual(s.pending[0]?.command.args, liveSearch(route(fleet), true));
+        s.resolve(Router.PatchSearch, "navigated").send(
+          AppMessage.ChangedRoute({ route: route({ ...fleet, live: true }) }),
+        );
+        assert.deepStrictEqual(liveKeys(s), ["live:2000", "liveQuiet:0"]);
+
+        // One read at a time: the next waits for this one's answer.
+        s.subscription("live:2000", AppMessage.TickedLive()).expectExact(CheckStage);
+        assert.deepStrictEqual(s.pending[0]?.command.args, fleet);
+        assert.deepStrictEqual(liveKeys(s), ["liveQuiet:0"]);
+        // An unchanged answer keeps the quiet time; a changed one starts it again.
+        s.resolve(CheckStage, AppMessage.SucceededCheckStage({ stage: creating, changed: false }));
+        assert.deepStrictEqual(liveKeys(s), ["live:2000", "liveQuiet:0"]);
+        s.subscription("live:2000", AppMessage.TickedLive()).resolve(
+          CheckStage,
+          AppMessage.SucceededCheckStage({ stage: settled, changed: true }),
+        );
+        assert.deepStrictEqual(liveKeys(s), ["live:2000", "liveQuiet:1"]);
+
+        // A hidden page reads nothing, and its quiet time stops.
+        s.subscription(
+          "@effect/ui/html/visibility",
+          AppMessage.ChangedVisibility({ visible: false }),
+        );
+        assert.deepStrictEqual(liveKeys(s), []);
+        s.subscription(
+          "@effect/ui/html/visibility",
+          AppMessage.ChangedVisibility({ visible: true }),
+        );
+
+        // A failed read keeps live on and waits longer, up to 30 s; an answer ends the wait.
+        for (const wait of [2000, 4000, 8000, 16000, 30000]) {
+          s.subscription(`live:${wait}`, AppMessage.TickedLive()).resolve(
+            CheckStage,
+            AppMessage.FailedCheckStage({ stage: settled }),
+          );
+        }
+        assert.deepStrictEqual(liveKeys(s), ["live:30000", "liveQuiet:1"]);
+        s.subscription("live:30000", AppMessage.TickedLive()).resolve(
+          CheckStage,
+          AppMessage.SucceededCheckStage({ stage: settled, changed: false }),
+        );
+        assert.deepStrictEqual(liveKeys(s), ["live:2000", "liveQuiet:1"]);
+
+        // 3 minutes without a change turn live off, though the row is still in progress.
+        s.subscription("liveQuiet:1", AppMessage.TimedOutLive()).expectExact(Router.PatchSearch);
+        assert.deepStrictEqual(
+          s.pending[0]?.command.args,
+          liveSearch(route({ ...fleet, live: true }), undefined),
+        );
+        s.resolve(Router.PatchSearch, "navigated").send(
+          AppMessage.ChangedRoute({ route: route(fleet) }),
+        );
+        assert.deepStrictEqual(liveKeys(s), []);
+      }),
+  );
+
+  it.effect(
+    "live: the button turns it on and off, and the details of a box that goes away close",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* Story.make(AppNoDeps, { ...props(false), route: route(fleet) });
+        s.loaded("stacks", { stacks: ["acme/fleet"] }).loaded("stage", settled);
+        assert.deepStrictEqual(liveKeys(s), []);
+        s.send(AppMessage.RequestedLiveSummaryBar({ live: true })).expectExact(Router.PatchSearch);
+        assert.deepStrictEqual(s.pending[0]?.command.args, liveSearch(route(fleet), true));
+        s.resolve(Router.PatchSearch, "navigated")
+          .send(AppMessage.ChangedRoute({ route: route({ ...fleet, live: true }) }))
+          .send(AppMessage.RequestedSelectDiagram({ box: "Worker 01" }))
+          .subscription("live:2000", AppMessage.TickedLive())
+          .resolve(
+            CheckStage,
+            AppMessage.SucceededCheckStage({ stage: stageOf(fleetStage(1)), changed: true }),
+          )
+          // The runtime writes the answer into the query.
+          .loaded("stage", stageOf(fleetStage(1)));
+        assert.strictEqual(s.model.selectedBox, null);
+
+        s.send(AppMessage.RequestedLiveSummaryBar({ live: false })).expectExact(Router.PatchSearch);
+        assert.deepStrictEqual(
+          s.pending[0]?.command.args,
+          liveSearch(route({ ...fleet, live: true }), undefined),
+        );
+        s.resolve(Router.PatchSearch, "navigated");
       }),
   );
 });

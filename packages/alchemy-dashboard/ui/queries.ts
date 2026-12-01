@@ -1,5 +1,5 @@
 // The dashboard API as queries. None goes stale by age: like the store, the page changes only when
-// someone asks, by opening a stage or with Refresh.
+// someone asks, by opening a stage, with Refresh, or while the stage is live.
 import { Query } from "@effect/ui";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -55,7 +55,7 @@ export class GetStage extends Query.Service<GetStage>()("dashboard/GetStage", {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const api = yield* DashboardApi;
-      return ({ stack, stage }) => api.stage(stack, stage);
+      return ({ stack, stage }) => Effect.map(api.stage(stack, stage), ({ payload }) => payload);
     }),
   );
 }

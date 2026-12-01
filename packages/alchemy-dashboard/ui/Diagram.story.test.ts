@@ -5,23 +5,49 @@ import { fleetStage } from "../dev/fixtures.ts";
 import { assembleStagePayload, parseWithoutSecretValues, rowRecord } from "../src/sanitize.ts";
 import { DiagramEvents, DiagramMessage, DiagramNoDeps } from "./Diagram.ts";
 
-const payload = assembleStagePayload({
-  stack: "acme/fleet",
-  stage: "prod",
-  rows: fleetStage(2).map((row) =>
-    rowRecord({ fqn: row.fqn, state: parseWithoutSecretValues(JSON.stringify(row)) }),
-  ),
-  outputUrls: [],
-  samebaseMeta: null,
-});
+const stageOf = (rows: ReadonlyArray<{ fqn: string }>) =>
+  assembleStagePayload({
+    stack: "acme/fleet",
+    stage: "prod",
+    rows: rows.map((row) =>
+      rowRecord({ fqn: row.fqn, state: parseWithoutSecretValues(JSON.stringify(row)) }),
+    ),
+    outputUrls: [],
+    samebaseMeta: null,
+  });
+
+const payload = stageOf(fleetStage(2));
 
 describe("Diagram", () => {
+  it.effect("while live, an answer keeps the pan and zoom and flashes the boxes it changed", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(DiagramNoDeps, {
+        stack: "acme/fleet",
+        stage: "prod",
+        selected: null,
+        live: true,
+      });
+      s.loaded("stage", payload).send(DiagramMessage.ResizedCanvas({ width: 400, height: 600 }));
+      assert.deepStrictEqual(s.model.changed, []);
+      s.send(DiagramMessage.ClickedZoomIn());
+      const view = s.model.view;
+
+      const rows = fleetStage(3).map((row) =>
+        row.fqn === "Worker 01" ? { ...row, status: "updating" } : row,
+      );
+      s.loaded("stage", stageOf(rows));
+      assert.deepStrictEqual(s.model.view, view);
+      assert.deepStrictEqual(s.model.changed, ["Cache 02", "Worker 01", "Worker 02"]);
+    }),
+  );
+
   it.effect("pans and pinches with two fingers, and a tap on the canvas clears the selection", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(DiagramNoDeps, {
         stack: "acme/fleet",
         stage: "prod",
         selected: "Worker 00",
+        live: false,
       });
       s.loaded("stage", payload).send(DiagramMessage.ResizedCanvas({ width: 400, height: 600 }));
       const fitted = s.model.view;
