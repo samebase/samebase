@@ -3,8 +3,8 @@
 //
 // A stack sees only itself, so a comment that a stack declares cannot show the other stacks of the
 // repository. This command runs as a step after them and reads each stack of the repository that
-// has the stage `pr-<number>`: by the repository id of the stage's run record, or, for a stage
-// without a version 2 record, by the name `owner/name` or `owner/name/<folder>`. A stack without
+// has the stage `pr-<number>`: by the github.com repository id of the stage's run record, or, for a
+// stage without one, by the name `owner/name` or `owner/name/<folder>`. A stack without
 // that stage has no card. A run replaces the whole body, so the last run shows the newest state.
 //
 // The rows of a card are the boxes of `stageDiagram` from `@samebase/alchemy-kit/stack`, the model
@@ -25,9 +25,13 @@
 //   `align="absmiddle"` is the CSS value `middle`.
 import { State } from "alchemy/State";
 import * as Effect from "effect/Effect";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { RUN_RECORD_KEY, runRecord } from "../run-record/RunRecord.ts";
+import {
+  deploymentRunOf,
+  gitHubRepositoryIdOf,
+  type DeploymentRun,
+} from "../run-record/DeploymentRun.ts";
+import { runRecord } from "../run-record/RunRecord.ts";
 import {
   boxSubtitle,
   stageDiagram,
@@ -47,31 +51,13 @@ const ICONS =
 
 const GITHUB_API = "https://api.github.com";
 
-/** The fields of the run record that a card shows. */
-const StageOutput = Schema.Struct({
-  [RUN_RECORD_KEY]: Schema.Struct({
-    headCommit: Schema.String,
-    runUrl: Schema.NullOr(Schema.String),
-    recordedAt: Schema.String,
-  }),
-});
-
-/** The part of a stage output that says which repository deployed it. */
-const RepositoryOfOutput = Schema.Struct({
-  [RUN_RECORD_KEY]: Schema.Struct({
-    version: Schema.Literal(2),
-    repositoryId: Schema.String,
-    stackFile: Schema.String,
-  }),
-});
-
 export interface StackCard {
   readonly name: string;
   /** The folder of the stack file in the repository, "" at the root. */
   readonly folder: string;
   readonly stage: string;
   readonly diagram: StageDiagram;
-  readonly run: typeof StageOutput.Type | null;
+  readonly run: DeploymentRun | null;
 }
 
 export class StackCommentError extends Schema.TaggedError<StackCommentError>()(
@@ -84,9 +70,9 @@ export class StackCommentError extends Schema.TaggedError<StackCommentError>()(
 }
 
 /**
- * The cards of the stacks of the repository that have `stage`, in name order. A stage with a version
- * 2 record belongs to the repository of its `repositoryId`, under any stack name; any other stage
- * belongs to the stacks named `repository` or `repository/<folder>`.
+ * The cards of the stacks of the repository that have `stage`, in name order. A stage whose record
+ * has a github.com repository id belongs to the repository of that id, under any stack name; any
+ * other stage belongs to the stacks named `repository` or `repository/<folder>`.
  */
 export const readStackCards = ({
   repository,
@@ -107,11 +93,9 @@ export const readStackCards = ({
       const request = { stack: name, stage };
       const output = yield* state.getOutput(request);
       const underName = name === repository || name.startsWith(`${repository}/`);
-      const record = Option.map(
-        Schema.decodeUnknownOption(RepositoryOfOutput)(output),
-        (decoded) => decoded[RUN_RECORD_KEY],
-      );
-      if (Option.isSome(record) ? record.value.repositoryId !== repositoryId : !underName) {
+      const record = deploymentRunOf(output);
+      const recordRepositoryId = record && gitHubRepositoryIdOf(record);
+      if (recordRepositoryId === undefined ? !underName : recordRepositoryId !== repositoryId) {
         continue;
       }
       const rows = yield* Effect.forEach(yield* state.list(request), (fqn) =>
@@ -119,13 +103,12 @@ export const readStackCards = ({
       );
       cards.push({
         name,
-        folder:
-          underName || Option.isNone(record)
-            ? name.slice(repository.length + 1)
-            : record.value.stackFile.split("/").slice(0, -1).join("/"),
+        folder: underName
+          ? name.slice(repository.length + 1)
+          : (record?.stackFile ?? "").split("/").slice(0, -1).join("/"),
         stage,
         diagram: stageDiagram(rows),
-        run: Schema.is(StageOutput)(output) ? output : null,
+        run: record ?? null,
       });
     }
     return cards;
@@ -208,10 +191,14 @@ const runLine = ({ run }: StackCard) => {
   if (run === null) {
     return "";
   }
-  const { headCommit, recordedAt, runUrl } = run[RUN_RECORD_KEY];
+  const headCommit = run.change?.headCommit ?? run.commit;
+  const runUrl = run.ci?.url;
+  const time = escapeHtml(`${run.recordedAt.slice(0, 16).replace("T", " ")} UTC`);
+  if (headCommit === undefined) {
+    return `<br><sub>${time}</sub>`;
+  }
   const commit = escapeHtml(headCommit.slice(0, 7));
-  const time = `${recordedAt.slice(0, 16).replace("T", " ")} UTC`;
-  return `<br><sub>${runUrl === null ? commit : link(runUrl, commit)} ${escapeHtml(time)}</sub>`;
+  return `<br><sub>${runUrl === undefined ? commit : link(runUrl, commit)} ${time}</sub>`;
 };
 
 const SPACER = `<div><img src="${ICONS}/spacer.svg" width="460" align="left" alt=""></div>`;

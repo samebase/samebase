@@ -102,7 +102,20 @@ describe("readGitHubStateStore", () => {
           stages: [
             {
               name: "demo",
-              run: demoOutput["samebase.run"],
+              // The version 1 record of the fixture, in the new shape.
+              run: {
+                version: 1,
+                recordedAt: "2026-11-17T19:31:18.144Z",
+                stackFile: "github-state/alchemy.run.ts",
+                repository: {
+                  provider: "github",
+                  serverUrl: "https://github.com",
+                  name: "my-org/my-app",
+                },
+                commit: "1e0931b180249bcf65459b95df837d09910a39d0",
+                ref: "refs/heads/github-state",
+                ci: null,
+              },
               resources: [
                 { fqn: "Label", value: JSON.stringify(demoLabel) },
                 {

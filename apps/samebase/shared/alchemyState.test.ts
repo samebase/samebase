@@ -96,7 +96,7 @@ describe("readDeployedStacks", () => {
         name: stack.name,
         stages: stack.stages.map(({ name, run, output }) => ({
           name,
-          headCommit: run.headCommit,
+          headCommit: run.commit,
           output,
         })),
       })),
@@ -164,7 +164,7 @@ describe("readDeployedStacks", () => {
     }
   });
 
-  it("matches a version 2 run record by GitHub id and a version 1 run record by name", () => {
+  it("matches a record by GitHub id, and only a samebase.run version 1 record by name", () => {
     const [stack] = observedBaseAlchemyRepositoryReply.stacks;
     const [, , baseProd] = stack.stages;
     const output: unknown = JSON.parse(baseProd.output);
@@ -179,7 +179,15 @@ describe("readDeployedStacks", () => {
       repositoryOwnerId: "3003",
       repositoryName,
     });
-    const kept = (
+    const current = (repository: Record<string, unknown>) => ({
+      version: 1,
+      recordedAt: "2026-12-01T10:15:42.120Z",
+      stackFile: "alchemy.run.ts",
+      repository: { provider: "github", serverUrl: "https://github.com", ...repository },
+      ci: null,
+    });
+    const keptAt = (
+      key: string,
       record: Record<string, unknown>,
       repository: Parameters<typeof readDeployedStacks>[1],
     ) =>
@@ -188,13 +196,21 @@ describe("readDeployedStacks", () => {
           {
             name: "octo-org/shop",
             stages: [
-              { ...baseProd, output: JSON.stringify({ ...output, "samebase.run": record }) },
+              {
+                ...baseProd,
+                output: JSON.stringify({ ...output, "samebase.run": undefined, [key]: record }),
+              },
             ],
           },
         ],
         repository,
         "convex",
       ).length > 0;
+    type Repository = Parameters<typeof readDeployedStacks>[1];
+    const kept = (record: Record<string, unknown>, repository: Repository) =>
+      keptAt("samebase.run", record, repository);
+    const keptCurrent = (record: Record<string, unknown>, repository: Repository) =>
+      keptAt("__deployment_run__", record, repository);
     const store: AlchemyRepository = {
       githubRepositoryDatabaseId: "1001",
       githubRepositoryFullName: "octo-org/store",
@@ -206,6 +222,52 @@ describe("readDeployedStacks", () => {
     expect(kept({ ...run, repository: "octo-org/store" }, store)).toBe(true);
     expect(kept({ ...run, repository: "octo-org/shop" }, store)).toBe(false);
     expect(kept({ ...run, repository: "octo-org/store", repositoryId: "1001" }, store)).toBe(false);
+
+    expect(keptCurrent(current({ id: "1001", name: "octo-org/shop" }), store)).toBe(true);
+    expect(keptCurrent(current({ id: "2002", name: "octo-org/store" }), store)).toBe(false);
+    expect(
+      keptCurrent(current({ id: "1001", name: "octo-org/store" }), byName("octo-org/store")),
+    ).toBe(false);
+    // A record without ids never matches by name.
+    expect(keptCurrent(current({ name: "octo-org/store" }), store)).toBe(false);
+    expect(
+      keptCurrent(current({ id: "1001", name: "octo-org/store", provider: "gitlab" }), store),
+    ).toBe(false);
+  });
+
+  it("gives the run in the new shape and the output without either record key", () => {
+    const [stack] = observedBaseAlchemyRepositoryReply.stacks;
+    const [, , baseProd] = stack.stages;
+    const record = {
+      version: 1,
+      recordedAt: "2026-12-01T10:15:42.120Z",
+      stackFile: "alchemy.run.ts",
+      repository: {
+        provider: "github",
+        serverUrl: "https://github.com",
+        id: "1001",
+        name: "octo-org/store",
+      },
+      commit: "a4d98f2ad150dee07e19fa9c348e70240aca1dac",
+      ref: "refs/heads/main",
+      ci: { system: "github-actions", url: "https://github.com/octo-org/store/actions/runs/1" },
+    };
+    const output = JSON.stringify({
+      url: "https://ideal-dolphin-15.convex.site",
+      samebase: { run: "the stack's own" },
+      __deployment_run__: { ...record, trigger: "push" },
+    });
+
+    const stages = readDeployedStacks(
+      [{ name: stack.name, stages: [{ ...baseProd, output }] }],
+      { githubRepositoryDatabaseId: "1001", githubRepositoryFullName: "octo-org/store" },
+      "convex",
+    ).flatMap((deployed) => deployed.stages);
+
+    expect(stages.map(({ run }) => run)).toEqual([record]);
+    expect(stages.map((deployed) => deployed.output)).toEqual([
+      '{"url":"https://ideal-dolphin-15.convex.site","samebase":{"run":"the stack\'s own"}}',
+    ]);
   });
 });
 

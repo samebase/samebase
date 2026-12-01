@@ -175,7 +175,7 @@ export class DashboardApi extends Context.Service<
                   stage,
                   rows,
                   outputUrls: first.value.outputUrls,
-                  samebaseMeta: first.value.samebaseMeta,
+                  run: first.value.run,
                 });
             if (joined !== null) {
               stages.set(key, { etags: joined, payload });

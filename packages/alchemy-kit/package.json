@@ -34,6 +34,7 @@
   "sideEffects": false,
   "exports": {
     "./github-state": "./src/github-state/GitHubState.ts",
+    "./deployment-run": "./src/run-record/DeploymentRun.ts",
     "./run-record": "./src/run-record/RunRecord.ts",
     "./ui": "./src/ui/ResourceTypeUI.ts",
     "./stack": "./src/stack/StackDiagram.ts",
@@ -47,6 +48,10 @@
       "./github-state": {
         "types": "./lib/github-state.d.ts",
         "import": "./lib/github-state.js"
+      },
+      "./deployment-run": {
+        "types": "./lib/deployment-run.d.ts",
+        "import": "./lib/deployment-run.js"
       },
       "./run-record": {
         "types": "./lib/run-record.d.ts",

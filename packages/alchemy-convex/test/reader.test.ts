@@ -97,8 +97,12 @@ describe("repository reader", () => {
       stacks: [{ name: repository, stages: [beforeOutput] }],
     });
 
-    // The output stays as the stack wrote it, a run record included: the reader of the reply reads it.
-    const output = JSON.stringify({ "samebase.run": { headCommit: "c" }, url: "https://u" });
+    // The output stays as the stack wrote it, run records included: the reader of the reply reads them.
+    const output = JSON.stringify({
+      __deployment_run__: { version: 1, recordedAt: "2026-12-01T10:15:42.120Z", ci: null },
+      "samebase.run": { headCommit: "c" },
+      url: "https://u",
+    });
     await t.action(internal.state.setOutput, { ...stage, value: output });
     expect((await reader.query(api.reader.repository, {})).stacks[0]?.stages[0]?.output).toBe(
       output,

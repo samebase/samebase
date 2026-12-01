@@ -1,4 +1,4 @@
-import { readAlchemySetupStatus, stackCards } from "../../shared/alchemyState";
+import { deployedHeadCommit, readAlchemySetupStatus, stackCards } from "../../shared/alchemyState";
 import type { AlchemyStateObservation } from "../../shared/alchemyStateModel";
 import {
   getRepositoryStatusContract,
@@ -71,8 +71,8 @@ export function buildRepositoryStacksStatus(args: {
       return {
         state: "available",
         stacks: read.stacks.map((stack) => {
-          const deployedCommit =
-            stack.stages.find((stage) => stage.name === "prod")?.run.headCommit ?? null;
+          const prod = stack.stages.find((stage) => stage.name === "prod");
+          const deployedCommit = prod ? deployedHeadCommit(prod.run) : null;
           return {
             name: stack.name,
             productionUrl: readStageUrl(read, stack, "prod"),
@@ -92,7 +92,7 @@ export function buildRepositoryStacksStatus(args: {
                       {
                         pullRequestNumber: Number(pullRequest),
                         url: readStageUrl(read, stack, stage.name),
-                        deployedCommit: stage.run.headCommit,
+                        deployedCommit: deployedHeadCommit(stage.run),
                       },
                     ];
               })

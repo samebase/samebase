@@ -9,14 +9,12 @@ import {
 
 const run = {
   version: 1,
-  repository: "acme/app",
-  stackFile: "alchemy.run.ts",
-  branch: "main",
-  pullRequest: null,
-  headCommit: "0123456789abcdef0123456789abcdef01234567",
-  runUrl: "https://github.com/acme/app/actions/runs/1",
-  source: "github-actions",
   recordedAt: "2026-11-12T10:00:00.000Z",
+  stackFile: "alchemy.run.ts",
+  repository: { provider: "github", serverUrl: "https://github.com", id: "1001", name: "acme/app" },
+  commit: "0123456789abcdef0123456789abcdef01234567",
+  ref: "refs/heads/main",
+  ci: { system: "github-actions", url: "https://github.com/acme/app/actions/runs/1" },
 };
 
 /** A row with the fields of Alchemy's `ResourceState` and one marked secret. */
@@ -39,10 +37,13 @@ const storeReplies: Record<string, unknown> = {
   "/state/stacks/web/stages": ["prod", "dev"],
   "/state/stacks/other/stages": ["prod"],
   "/state/stacks/empty/stages": [],
-  "/state/stacks/web/stages/prod/output": { url: "https://app.example.com", "samebase.run": run },
+  "/state/stacks/web/stages/prod/output": {
+    url: "https://app.example.com",
+    __deployment_run__: run,
+  },
   "/state/stacks/web/stages/dev/output": { url: "https://dev.example.com" },
   "/state/stacks/other/stages/prod/output": {
-    "samebase.run": { ...run, repository: "acme/other" },
+    __deployment_run__: { ...run, repository: { ...run.repository, id: "2002" } },
   },
   "/state/stacks/web/stages/prod/resources": ["web/Worker", "web/Gone"],
   "/state/stacks/web/stages/prod/resources/web%2FWorker": workerRow,

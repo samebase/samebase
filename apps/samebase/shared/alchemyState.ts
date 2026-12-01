@@ -1,25 +1,25 @@
+import {
+  decodeDeploymentRun,
+  decodeSamebaseRun,
+  DEPLOYMENT_RUN_KEY,
+  gitHubRepositoryIdOf,
+  RUN_RECORD_KEYS,
+  SAMEBASE_RUN_KEY,
+} from "@samebase/alchemy-kit/deployment-run";
 import { namespaceOf, type StateRow } from "@samebase/alchemy-kit/stack";
 import { isRecord } from "@samebase/dependent/main";
 import { validate } from "convex-helpers/validators";
 import { v } from "convex/values";
-import {
-  vAlchemyRunRecord,
-  type AlchemyRunRecord,
-  type AlchemySetupStatus,
-  type AlchemyStack,
-  type AlchemyStateObservation,
-  type AlchemyStoredStage,
+import type {
+  AlchemyDeploymentRun,
+  AlchemySetupStatus,
+  AlchemyStack,
+  AlchemyStateObservation,
+  AlchemyStoredStage,
 } from "./alchemyStateModel";
 import { REPOSITORY_ROOT_DIRECTORY } from "./repositoryRootDirectory";
 
 const { array, literal, number, object, optional, string, union } = v;
-
-/**
-The key of the run record in a stage output.
-
-@see https://github.com/samebase/samebase/blob/e992b030f0b5cb4da9959a6fa4b17be3d7a23bbf/packages/alchemy-convex/src/RunRecord.ts#L18-L19
-*/
-const RUN_RECORD_KEY = "samebase.run";
 
 /**
 Alchemy's `encodeState` writes a `Redacted` value in clear text as `{ "__redacted__": <value> }`, and
@@ -155,13 +155,14 @@ export function stackPath(stackFile: string, ...paths: readonly string[]): strin
 /**
 The deployed resources of one stage of a stack, by type. `stackFile` is the stack file of the
 stage's run record. The code location of a Convex deployment is its `source` below `props.rootDir`
-below the directory of the stack file, and null without `source`. A row that no validator accepts,
-such as one without `attr` from an interrupted deploy, and a deployment whose `rootDir` leaves the
-repository are left out. One deployment can have two rows, because a stack creates it in one
-resource to learn its URL and pushes to it in another: it has one entry here, the row with the code.
+below the directory of the stack file, and null without `source` or without a known stack file. A
+row that no validator accepts, such as one without `attr` from an interrupted deploy, and a
+deployment whose `rootDir` leaves the repository are left out. One deployment can have two rows,
+because a stack creates it in one resource to learn its URL and pushes to it in another: it has one
+entry here, the row with the code.
 */
 export function stageResources(stage: {
-  stackFile: string;
+  stackFile: string | undefined;
   resources: readonly { fqn: string; value: string }[];
 }) {
   const { stackFile } = stage;
@@ -173,6 +174,9 @@ export function stageResources(stage: {
     }
     const { rootDir, source } = state.props;
     const sourcePath = typeof source === "string" ? source : source?.path;
+    if (stackFile === undefined) {
+      return [{ fqn, state, codeLocation: null }];
+    }
     return stackPath(stackFile, rootDir) === null
       ? []
       : [
@@ -214,33 +218,61 @@ export type AlchemyRepository = {
   githubRepositoryFullName: string;
 };
 
-/** Whether `run` is a run of `repository`. A repository without a known id has no version 2 run. */
-function isRunOf(
-  run: AlchemyRunRecord,
+/**
+The run record of a stage output, if it is a run of `repository`: a record with a github.com
+repository id matches by that id, in any format. A repository without a known id has no such run.
+*/
+function runOf(
+  output: Record<string, unknown>,
   repository: { githubRepositoryDatabaseId: string | undefined; githubRepositoryFullName: string },
-) {
-  switch (run.version) {
-    case 2:
-      return run.repositoryId === repository.githubRepositoryDatabaseId;
-    // Version 1 records from earlier releases: delete once no store holds one.
-    case 1:
-      return run.repository === repository.githubRepositoryFullName;
+): AlchemyDeploymentRun | undefined {
+  const current = decodeDeploymentRun(output[DEPLOYMENT_RUN_KEY]);
+  if (current !== undefined) {
+    const id = gitHubRepositoryIdOf(current);
+    return id !== undefined && id === repository.githubRepositoryDatabaseId ? current : undefined;
   }
+  const old = decodeSamebaseRun(output[SAMEBASE_RUN_KEY]);
+  if (old === undefined) {
+    return undefined;
+  }
+  const id = gitHubRepositoryIdOf(old);
+  // Version 1 of `samebase.run` has no ids and names the repository by `owner/name`: delete once no store holds one.
+  const matches =
+    id === undefined
+      ? old.repository?.name === repository.githubRepositoryFullName
+      : id === repository.githubRepositoryDatabaseId;
+  return matches ? old : undefined;
+}
+
+/**
+The commit that a stage deployed, as a person sees it: the head of the pull request, else the
+deployed commit. Null when the record names neither.
+*/
+export function deployedHeadCommit(run: AlchemyDeploymentRun): string | null {
+  return run.change?.headCommit ?? run.commit ?? null;
+}
+
+/** The run line of a stack card (see `stackCards`), or null when it deployed `headCommit`. */
+function runLine(run: AlchemyDeploymentRun, headCommit: string | null) {
+  const deployed = deployedHeadCommit(run);
+  return !headCommit || deployed === null || deployed === headCommit
+    ? null
+    : { deployedHeadCommit: deployed, recordedAt: run.recordedAt, runUrl: run.ci?.url ?? null };
 }
 
 /**
 The stacks of `repository` that Samebase shows, from the stages that the store gives. Samebase shows
 a stage only after its first full successful deploy: its output is a JSON object whose run record,
-under `samebase.run`, is of `repository` (`isRunOf`). A stage while its first deploy runs, a stage
-whose deploys did not complete, and a stage that an older stack wrote without a run record have no
-such output. The `output` of a stage is the JSON of its output without the run record. A stack
-without a stage that Samebase shows is left out. Stacks and stages keep the order of the store. A
-store read on the server removes the secret values before it calls this. `store` is the store that
-gave the stages.
+under `__deployment_run__` or `samebase.run`, is of `repository` (`runOf`). A stage while its first
+deploy runs, a stage whose deploys did not complete, and a stage that an older stack wrote without a
+run record have no such output. The `output` of a stage is the JSON of its output without the run
+record keys. A stack without a stage that Samebase shows is left out. Stacks and stages keep the
+order of the store. A store read on the server removes the secret values before it calls this.
+`store` is the store that gave the stages.
 */
 export function readDeployedStacks(
   stacks: readonly { name: string; stages: readonly AlchemyStoredStage[] }[],
-  repository: Parameters<typeof isRunOf>[1],
+  repository: Parameters<typeof runOf>[1],
   store: AlchemyStack["store"],
 ): AlchemyStack[] {
   return stacks.flatMap((stack) => {
@@ -249,17 +281,20 @@ export function readDeployedStacks(
       if (!isRecord(output)) {
         return [];
       }
-      const { [RUN_RECORD_KEY]: run, ...stackOutput } = output;
-      return validate(vAlchemyRunRecord, run) && isRunOf(run, repository)
-        ? [
+      const run = runOf(output, repository);
+      const stackOutput = Object.fromEntries(
+        Object.entries(output).filter(([key]) => !RUN_RECORD_KEYS.includes(key)),
+      );
+      return run === undefined
+        ? []
+        : [
             {
               name: stage.name,
               run,
               resources: stage.resources,
               output: JSON.stringify(stackOutput),
             },
-          ]
-        : [];
+          ];
     });
     return stages.length === 0 ? [] : [{ name: stack.name, store, stages }];
   });
@@ -280,10 +315,12 @@ export function readAlchemySetupStatus(stacks: readonly AlchemyStack[]): Alchemy
 The stacks of a repository as the overview shows them at the stage `stage`, such as `prod` for the
 default branch or `pr-12` for pull request 12: one card for each stack with that stage, in stack
 file order. `folder` is the directory of the stack file, `/` for the root, and null when the repository has one stack
-and its stack file is at the root, on every stage. A stack file outside the repository has no card.
+and its stack file is at the root, on every stage. A stack file outside the repository, or one the
+run record does not name, has no card.
 
 `run` is the run line of the card: the last completed deploy of the stage, from the one run record of
-that deploy: its commit as `deployedHeadCommit`, with its `recordedAt` and `runUrl`. The overview
+that deploy: its commit as `deployedHeadCommit` (`deployedHeadCommit`), with its `recordedAt` and
+the CI run as `runUrl`. A record that names no commit gives none. The overview
 shows `headCommit` above the cards, the head of the default branch or of the pull request, so a
 stage that deployed that commit has no run line. A `headCommit` that is not known yet (null) also
 gives none. The run record and GitHub both give full commit hashes.
@@ -308,16 +345,14 @@ export function stackCards({
   const cards = stacks
     .flatMap((stack) => {
       const stage = stack.stages.find((candidate) => candidate.name === stageName);
-      const directory = stage ? stackPath(stage.run.stackFile) : null;
-      if (!stage || directory === null) {
+      const stackFile = stage?.run.stackFile;
+      const directory = stackFile === undefined ? null : stackPath(stackFile);
+      if (!stage || stackFile === undefined || directory === null) {
         return [];
       }
 
       const { run } = stage;
-      const resources = stageResources({
-        stackFile: run.stackFile,
-        resources: stage.resources,
-      });
+      const resources = stageResources({ stackFile, resources: stage.resources });
       // The store gives the rows of a stage in fqn order.
       const deployment = resources.convexDeployments.at(0);
       const siteDomain = deployment
@@ -334,16 +369,9 @@ export function stackCards({
         {
           stack: stack.name,
           store: stack.store,
-          stackFile: run.stackFile,
+          stackFile,
           folder: directory === "." ? REPOSITORY_ROOT_DIRECTORY : directory,
-          run:
-            !headCommit || run.headCommit === headCommit
-              ? null
-              : {
-                  deployedHeadCommit: run.headCommit,
-                  recordedAt: run.recordedAt,
-                  runUrl: run.runUrl,
-                },
+          run: runLine(run, headCommit),
           address: !deployment
             ? (addressWorker?.state.attr.url ?? null)
             : siteDomain

@@ -251,14 +251,16 @@ function pantryWorkspace(now: number): RepositoryWorkspaceSelected {
   const hoursAgo = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
   const run = {
     version: 1,
-    repository: PANTRY.githubRepositoryFullName,
-    stackFile: "alchemy.run.ts",
-    branch: "main",
-    pullRequest: null,
-    headCommit: HEAD_COMMIT,
-    runUrl: null,
-    source: "github-actions",
     recordedAt: hoursAgo(50),
+    stackFile: "alchemy.run.ts",
+    repository: {
+      provider: "github",
+      serverUrl: "https://github.com",
+      name: PANTRY.githubRepositoryFullName,
+    },
+    commit: HEAD_COMMIT,
+    ref: "refs/heads/main",
+    ci: { system: "github-actions" },
   } as const;
   const pullRequests = PULL_REQUESTS.map((pullRequest): RepositoryPullRequest => ({
     id: `pull-request:${pullRequest.number}`,
@@ -302,9 +304,13 @@ function pantryWorkspace(now: number): RepositoryWorkspaceSelected {
             name: `pr-${pullRequest.number}`,
             run: {
               ...run,
-              branch: pullRequest.branch,
-              pullRequest: pullRequest.number,
-              headCommit: pullRequest.headCommit,
+              ref: `refs/heads/${pullRequest.branch}`,
+              commit: pullRequest.headCommit,
+              change: {
+                id: String(pullRequest.number),
+                url: `https://github.com/acme/pantry/pull/${pullRequest.number}`,
+                headCommit: pullRequest.headCommit,
+              },
               recordedAt: hoursAgo(pullRequest.hoursAgo),
             },
             resources: previewResources(pullRequest.number, pullRequest.preview),

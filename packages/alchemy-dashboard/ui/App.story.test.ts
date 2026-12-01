@@ -20,7 +20,7 @@ const stageOf = (rows: ReadonlyArray<{ fqn: string }>) =>
       rowRecord({ fqn: row.fqn, state: parseWithoutSecretValues(JSON.stringify(row)) }),
     ),
     outputUrls: [],
-    samebaseMeta: null,
+    run: null,
   });
 
 const fleet = { stack: "acme/fleet", stage: "prod" } as const;

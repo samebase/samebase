@@ -4,6 +4,7 @@ export default defineConfig({
   pack: {
     entry: {
       "github-state": "src/github-state/GitHubState.ts",
+      "deployment-run": "src/run-record/DeploymentRun.ts",
       "run-record": "src/run-record/RunRecord.ts",
       ui: "src/ui/ResourceTypeUI.ts",
       stack: "src/stack/StackDiagram.ts",

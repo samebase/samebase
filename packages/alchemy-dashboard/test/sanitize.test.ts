@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 import { FIXTURE_SECRETS, FIXTURE_STACKS, type FixtureStage } from "../dev/fixtures.ts";
 import { MOCK_TOKEN, mockStateStore, serveDashboard, storeClient } from "../dev/mockStateStore.ts";
-import { parseWithoutSecretValues, safeUrl } from "../src/sanitize.ts";
+import { parseWithoutSecretValues, safeUrl, stageOutput } from "../src/sanitize.ts";
 import { StageAnswer, type StagePayload } from "../src/schema.ts";
 import * as Schema from "effect/Schema";
 
@@ -163,20 +163,41 @@ describe("GET /api/stage", () => {
     expect(worker?.facts).toContainEqual({ label: "Schedule", value: "Every 15 minutes" });
   });
 
-  it("gives the output origins and the validated run record", async () => {
+  it("gives the output origins and the run record of the old format", async () => {
     const payload = await payloadOf("acme/platform/api", "prod");
-    // The webhook URL of the output has a query, so it is left out.
+    // The webhook URL of the output has a query, and the run URL is in the record: both are left out.
     expect(payload.outputUrls).toEqual(["https://api.acme.dev"]);
-    expect(payload.samebaseMeta).toEqual({
-      repository: "acme/platform",
-      stackFile: "services/api/alchemy.run.ts",
-      branch: "main",
-      pullRequest: null,
-      headCommit: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
-      runUrl: "https://github.com/acme/platform/actions/runs/123/attempts/1",
+    expect(payload.run).toEqual({
+      ref: "refs/heads/main",
+      change: null,
+      commit: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
       recordedAt: "2026-11-20T10:00:00.000Z",
-      source: "github-actions",
+      ci: { url: "https://github.com/acme/platform/actions/runs/123/attempts/1" },
     });
-    expect((await payloadOf("tools/nightly", "dev")).samebaseMeta).toBeNull();
+    expect((await payloadOf("tools/nightly", "dev")).run).toBeNull();
+  });
+
+  it("gives the run record under __deployment_run__ and leaves its URLs out of the output", async () => {
+    const payload = await payloadOf("acme/platform/api", "pr-12");
+    expect(payload.outputUrls).toEqual(["https://acme-api-pr-12.acme.workers.dev"]);
+    expect(payload.run).toEqual({
+      ref: "refs/heads/feature/upload",
+      change: { id: "12", url: "https://github.com/acme/platform/pull/12" },
+      commit: "8af3c5b7932c528939cbc7aa0597b1fc36c8dc83",
+      recordedAt: "2026-11-21T09:30:00.000Z",
+      ci: { url: "https://github.com/acme/platform/actions/runs/124/attempts/1" },
+    });
+  });
+
+  it("keeps a URL with a query of the run record from the UI", () => {
+    const { run } = stageOutput({
+      __deployment_run__: {
+        version: 1,
+        recordedAt: "2026-11-21T09:30:00.000Z",
+        change: { id: "12", url: "https://github.com/acme/platform/pull/12?token=x" },
+        ci: { system: "unknown", url: "javascript:alert(1)" },
+      },
+    });
+    expect(run).toMatchObject({ change: { id: "12", url: null }, ci: { url: null } });
   });
 });

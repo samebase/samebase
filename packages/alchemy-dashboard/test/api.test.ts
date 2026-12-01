@@ -146,7 +146,7 @@ describe("boxResources", () => {
         email("Address", "Cloudflare.Email.Address"),
       ],
       outputUrls: [],
-      samebaseMeta: null,
+      run: null,
     });
     const [box] = payload.diagram.boxes;
     expect(payload.diagram.boxes).toHaveLength(1);

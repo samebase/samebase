@@ -146,7 +146,8 @@ const apiStage = (stage: string) => {
   ];
 };
 
-const runRecord = (stackFile: string, branch: string, pullRequest: number | null) => ({
+/** A record under `samebase.run`, the format of earlier releases. */
+const samebaseRun = (stackFile: string, branch: string) => ({
   version: 2,
   source: "github-actions",
   repositoryId: "100200300",
@@ -154,10 +155,35 @@ const runRecord = (stackFile: string, branch: string, pullRequest: number | null
   repositoryName: "acme/platform",
   stackFile,
   branch,
-  pullRequest,
+  pullRequest: null,
   headCommit: "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
   runUrl: "https://github.com/acme/platform/actions/runs/123/attempts/1",
   recordedAt: "2026-11-20T10:00:00.000Z",
+});
+
+/** A record under `__deployment_run__` of a deploy of pull request 12. */
+const deploymentRun = (stackFile: string) => ({
+  version: 1,
+  recordedAt: "2026-11-21T09:30:00.000Z",
+  stackFile,
+  repository: {
+    provider: "github",
+    serverUrl: "https://github.com",
+    id: "100200300",
+    ownerId: "400500",
+    name: "acme/platform",
+  },
+  commit: "8af3c5b7932c528939cbc7aa0597b1fc36c8dc83",
+  ref: "refs/heads/feature/upload",
+  change: {
+    id: "12",
+    url: "https://github.com/acme/platform/pull/12",
+    headCommit: "8af3c5b7932c528939cbc7aa0597b1fc36c8dc83",
+  },
+  ci: {
+    system: "github-actions",
+    url: "https://github.com/acme/platform/actions/runs/124/attempts/1",
+  },
 });
 
 /**
@@ -306,14 +332,14 @@ export const FIXTURE_STACKS: Readonly<Record<string, Readonly<Record<string, Fix
         url: "https://api.acme.dev",
         session: { __redacted__: outputSecret },
         webhook: `https://hooks.acme.dev/in?token=${queryToken}`,
-        "samebase.run": runRecord("services/api/alchemy.run.ts", "main", null),
+        "samebase.run": samebaseRun("services/api/alchemy.run.ts", "main"),
       },
     },
     "pr-12": {
       rows: apiStage("pr-12"),
       output: {
         url: "https://acme-api-pr-12.acme.workers.dev",
-        "samebase.run": runRecord("services/api/alchemy.run.ts", "feature/upload", 12),
+        __deployment_run__: deploymentRun("services/api/alchemy.run.ts"),
       },
     },
   },

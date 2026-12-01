@@ -1,7 +1,7 @@
 import { v, type Infer } from "convex/values";
 import { vConvexDeploymentRegion } from "../convex/convexDeploymentRegionModel";
 
-const { array, literal, number, object, string, union } = v;
+const { array, literal, number, object, optional, string, union } = v;
 
 /** Renewal may retry provider failures. Samebase access failures remain separate. */
 export const ALCHEMY_CONNECTION_UNAVAILABLE = "Alchemy state is temporarily unavailable.";
@@ -43,7 +43,7 @@ The value of `reader:repository` (store version 7): the stack whose name is the 
 reader token, and each stack whose name starts with that name and `/`, in name order. Each stack has
 every stage with a resource or an output, in name order. The reader replaces each secret with
 `{ "__redacted__": null }` and changes nothing else, so an output keeps its run record under
-`samebase.run`.
+`__deployment_run__` or `samebase.run`.
 
 @see https://github.com/samebase/samebase/blob/e992b030f0b5cb4da9959a6fa4b17be3d7a23bbf/packages/alchemy-convex/src/store/component/reader.ts#L11-L96
 */
@@ -53,49 +53,45 @@ export const vAlchemyRepositoryReply = object({
 });
 
 /**
-The record of the run that wrote the output of a stage. The run record layer of alchemy-convex adds
-it to the output under `samebase.run`, and Alchemy writes the output only after a full successful
-deploy. Version 1 names the repository by `owner/name`; version 2 identifies it by GitHub id.
+The record of the run that wrote the output of a stage, as `deploymentRunOf` of
+`@samebase/alchemy-kit/deployment-run` gives it: from `__deployment_run__`, or converted from an
+older `samebase.run` record. Alchemy writes the output only after a full successful deploy. A field
+the record does not know is left out.
 */
-export const vAlchemyRunRecord = union(
-  object({
-    version: literal(1),
-    /** GitHub `owner/name`. */
-    repository: string(),
-    /** Stack file relative to the repository root, with POSIX separators. */
-    stackFile: string(),
-    branch: string(),
-    pullRequest: union(number(), v.null()),
-    headCommit: string(),
-    runUrl: union(string(), v.null()),
-    source: union(literal("github-actions"), literal("checkout")),
-    /** ISO 8601, when the record was written. */
-    recordedAt: string(),
-  }),
-  object({
-    version: literal(2),
-    source: union(literal("github-actions"), literal("checkout")),
-    /** GitHub's numeric repository id, in digits. */
-    repositoryId: string(),
-    /** GitHub's numeric id of the repository owner, in digits. */
-    repositoryOwnerId: string(),
-    /** GitHub `owner/name` at deploy time, for display only. */
-    repositoryName: string(),
-    stackFile: string(),
-    branch: string(),
-    pullRequest: union(number(), v.null()),
-    headCommit: string(),
-    runUrl: union(string(), v.null()),
-    recordedAt: string(),
-  }),
-);
-export type AlchemyRunRecord = Infer<typeof vAlchemyRunRecord>;
+export const vAlchemyDeploymentRun = object({
+  version: literal(1),
+  /** ISO 8601 UTC, when the record was written. */
+  recordedAt: string(),
+  /** Stack file relative to the repository root, with POSIX separators. */
+  stackFile: optional(string()),
+  repository: optional(
+    object({
+      provider: string(),
+      serverUrl: string(),
+      id: optional(string()),
+      ownerId: optional(string()),
+      /** The full path at deploy time, such as `owner/name`. */
+      name: string(),
+    }),
+  ),
+  /** The full hash that was deployed. */
+  commit: optional(string()),
+  /** The full git ref, such as `refs/heads/main`. */
+  ref: optional(string()),
+  /** The pull request whose head was deployed. */
+  change: optional(
+    object({ id: string(), url: optional(string()), headCommit: optional(string()) }),
+  ),
+  /** The CI system of the deploy, or null for a deploy run by hand. */
+  ci: union(object({ system: string(), url: optional(string()) }), v.null()),
+});
+export type AlchemyDeploymentRun = Infer<typeof vAlchemyDeploymentRun>;
 
 /** A stage of the repository after its first full successful deploy. */
 const vAlchemyStage = object({
   name: string(),
   /** The run of the last full successful deploy of the stage. */
-  run: vAlchemyRunRecord,
+  run: vAlchemyDeploymentRun,
   /** JSON from Alchemy's `encodeState`, with marked secret values removed. */
   resources: array(object({ fqn: string(), value: string() })),
   /** JSON without the run record or marked secret values. */

@@ -11,6 +11,7 @@ import {
   type DiagramRow,
   type StateRow,
 } from "@samebase/alchemy-kit/stack";
+import { deploymentRunOf, RUN_RECORD_KEYS } from "@samebase/alchemy-kit/deployment-run";
 import { resourceTypeUI } from "@samebase/alchemy-kit/ui";
 import * as Schema from "effect/Schema";
 import type { RowRecord, RunMeta, StagePayload } from "./schema.ts";
@@ -75,39 +76,18 @@ const safeUrls = (values: readonly unknown[]) => [
   ...new Set(values.map(safeUrl).filter((url) => url !== null)),
 ];
 
-/** The key of the run record of `@samebase/alchemy-kit/run-record` in a stage output. */
-const RUN_RECORD_KEY = "samebase.run";
-
-const isRunRecord = Schema.is(
-  Schema.Struct({
-    version: Schema.Literals([1, 2]),
-    source: Schema.Literals(["github-actions", "checkout"]),
-    stackFile: Schema.String,
-    branch: Schema.String,
-    pullRequest: Schema.NullOr(Schema.Number),
-    headCommit: Schema.String,
-    runUrl: Schema.NullOr(Schema.String),
-    recordedAt: Schema.String,
-  }),
-);
-
-/**
-What the dashboard shows of a run record: the repository (`repositoryName` of version 2, or
-`repository` of version 1), the stack file, branch, pull request, commit, run and time.
-*/
-function runMeta(value: unknown): RunMeta | null {
-  if (!isRunRecord(value) || !isRecord(value)) {
+/** What the dashboard shows of the run record of a stage output: ref, change, commit, time and run. */
+function runMeta(output: unknown): RunMeta | null {
+  const run = deploymentRunOf(output);
+  if (run === undefined) {
     return null;
   }
   return {
-    repository: readString(value, "repositoryName") ?? readString(value, "repository"),
-    stackFile: value.stackFile,
-    branch: value.branch,
-    pullRequest: value.pullRequest,
-    headCommit: value.headCommit,
-    runUrl: safeUrl(value.runUrl),
-    recordedAt: value.recordedAt,
-    source: value.source,
+    ref: run.ref ?? null,
+    change: run.change ? { id: run.change.id, url: safeUrl(run.change.url) } : null,
+    commit: run.commit ?? null,
+    recordedAt: run.recordedAt,
+    ci: run.ci && { url: safeUrl(run.ci.url) },
   };
 }
 
@@ -132,7 +112,7 @@ export function stageOutput(output: unknown) {
       value.forEach((item) => walk(item, depth + 1));
     } else if (isRecord(value)) {
       for (const [key, item] of Object.entries(value)) {
-        if (!(depth === 0 && key === RUN_RECORD_KEY)) {
+        if (!(depth === 0 && RUN_RECORD_KEYS.includes(key))) {
           walk(item, depth + 1);
         }
       }
@@ -141,7 +121,7 @@ export function stageOutput(output: unknown) {
   walk(output, 0);
   return {
     outputUrls: [...origins].sort((a, b) => a.localeCompare(b)),
-    samebaseMeta: isRecord(output) ? runMeta(output[RUN_RECORD_KEY]) : null,
+    run: runMeta(output),
   };
 }
 
@@ -259,13 +239,13 @@ export function assembleStagePayload({
   stage,
   rows,
   outputUrls,
-  samebaseMeta,
+  run,
 }: {
   stack: string;
   stage: string;
   rows: readonly RowRecord[];
   outputUrls: readonly string[];
-  samebaseMeta: RunMeta | null;
+  run: RunMeta | null;
 }): StagePayload {
   const sorted = [...new Map(rows.map((row) => [row.fqn, row])).values()].sort((a, b) =>
     a.fqn.localeCompare(b.fqn),
@@ -338,6 +318,6 @@ export function assembleStagePayload({
     },
     resources,
     outputUrls,
-    samebaseMeta,
+    run,
   };
 }

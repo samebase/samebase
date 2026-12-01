@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { readDeployedStacks } from "../../shared/alchemyState";
+import { deployedHeadCommit, readDeployedStacks } from "../../shared/alchemyState";
 import type { AlchemyStack, AlchemyStateObservation } from "../../shared/alchemyStateModel";
 import type { Id } from "../_generated/dataModel";
 import type { RepositoryStatus } from "./contracts/getRepositoryStatus";
@@ -138,7 +138,10 @@ const stack: AlchemyStack = {
   store: "convex",
   stages: [{ ...capturedStage, resources: capturedResources }],
 };
-const deployedCommit = capturedStage.run.headCommit;
+const deployedCommit = deployedHeadCommit(capturedStage.run);
+if (deployedCommit === null) {
+  throw new Error("Expected the captured commit.");
+}
 const productionUrl = "https://ideal-dolphin-15.convex.site";
 const availableStack = {
   name: "samebase/base-alchemy",
@@ -166,12 +169,20 @@ describe("buildRepositoryStacksStatus", () => {
     const preview = {
       ...stack.stages[0],
       name: "pr-42",
-      run: { ...capturedStage.run, branch: "undo", pullRequest: 42, headCommit: headCommitOid },
+      run: {
+        ...capturedStage.run,
+        ref: "refs/heads/undo",
+        change: { id: "42", headCommit: headCommitOid },
+      },
     };
     const earlierPreview = {
       ...preview,
       name: "pr-7",
-      run: { ...preview.run, branch: "redo", pullRequest: 7, headCommit: deployedCommit },
+      run: {
+        ...preview.run,
+        ref: "refs/heads/redo",
+        change: { id: "7", headCommit: deployedCommit },
+      },
     };
     expect(
       buildRepositoryStacksStatus({

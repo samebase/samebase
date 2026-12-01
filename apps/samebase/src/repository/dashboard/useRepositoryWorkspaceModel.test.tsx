@@ -301,15 +301,19 @@ describe("useRepositoryWorkspaceModel", () => {
                 name: prod.name,
                 run: {
                   version: 1,
-                  repository: "samebase/base-alchemy",
-                  stackFile: "alchemy.run.ts",
-                  branch: "main",
-                  pullRequest: null,
-                  headCommit: "a4d98f2ad150dee07e19fa9c348e70240aca1dac",
-                  runUrl:
-                    "https://github.com/samebase/base-alchemy/actions/runs/39666079880/attempts/1",
-                  source: "github-actions",
                   recordedAt: "2026-10-21T19:58:06.882Z",
+                  stackFile: "alchemy.run.ts",
+                  repository: {
+                    provider: "github",
+                    serverUrl: "https://github.com",
+                    name: "samebase/base-alchemy",
+                  },
+                  commit: "a4d98f2ad150dee07e19fa9c348e70240aca1dac",
+                  ref: "refs/heads/main",
+                  ci: {
+                    system: "github-actions",
+                    url: "https://github.com/samebase/base-alchemy/actions/runs/39666079880/attempts/1",
+                  },
                 },
                 resources: prod.resources.map((resource) => ({
                   fqn: resource.fqn,

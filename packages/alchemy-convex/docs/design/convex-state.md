@@ -105,6 +105,10 @@ section follows). The engine writes the stage output once, after a full successf
   detached HEAD, a failed GitHub request) still reads, plans, and destroys: the log gives the
   reason, and the outputs of that run carry no record. A reader treats a missing `samebase.run` as
   an unknown run, which it does for every output written before 0.7.0 anyway.
+- Readers: the record is moving to the neutral key `__deployment_run__`. `deploymentRunOf` of
+  `@samebase/alchemy-kit/deployment-run` reads `__deployment_run__` first, else `samebase.run`
+  version 2 or 1, and gives the record in the new shape, so the readers (the dashboard, the stack
+  comment, Samebase) accept both until no store holds a `samebase.run` record.
 
 | Field               | GitHub Actions (`GITHUB_ACTIONS` is `true`)                                                                              | A checkout outside GitHub Actions                                                                                       |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
@@ -177,10 +181,10 @@ output. Each query reads one consistent database snapshot. Its wire reply is:
 Stacks, stages, and resources have deterministic name order. Resource values and output stay JSON
 strings, and `output` is `null` for a stage without one. Before returning them, the query replaces
 any object that has `__redacted__` with `{ __redacted__: null }`, including nested values, and
-changes nothing else: the output keeps `samebase.run` as the stack wrote it, and a reader takes the
-run record from there. The raw internal state functions still return the stored values. The reader
-does not hide Convex query size limits or return a partial repository. A repository above the
-backend's read or result limit fails the query.
+changes nothing else: the output keeps its run record (`__deployment_run__` or `samebase.run`) as
+the stack wrote it, and a reader takes the run record from there. The raw internal state functions
+still return the stored values. The reader does not hide Convex query size limits or return a
+partial repository. A repository above the backend's read or result limit fails the query.
 
 Store versions 3 to 6 also kept a current run record in `outputs.currentRun`, which each resource
 write updated. Alchemy writes the resources of a deploy at the same time, so the writes to the one
@@ -327,7 +331,7 @@ deploy conflict (0.25.1 made the conflict rare).
 - `state:readStack` and `reader:repository` give each stage as `{ name, resources, output }`, the
   JSON texts of Alchemy state, with `output: null` for a stage without one. The repository reader
   gives every stage of the stacks of the repository. It removes the secrets and nothing else: it
-  does not read `samebase.run`, and the output has the key as the stack wrote it. Samebase reads the
+  does not read the run record, and the output has it as the stack wrote it. Samebase reads the
   record from the output and shows a stage only when the output has a record of its repository.
 - What Samebase no longer sees: a stage before its first complete deploy, and the commit and run of
   a deploy that is in progress or that failed. A stage shows its last full successful deploy.

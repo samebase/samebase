@@ -150,13 +150,13 @@ export const apiResponse = (
         );
         const page = fqns.slice(0, MAX_ROWS_PER_REQUEST);
         const records = (yield* rows(stack, stage, page)).map(rowRecord);
-        const { outputUrls, samebaseMeta } = stageOutput(output);
+        const { outputUrls, run } = stageOutput(output);
         const lastFqn = page.at(-1);
         return yield* stageJson(
           fqns.length <= MAX_ROWS_PER_REQUEST || lastFqn === undefined
             ? {
                 complete: true,
-                ...assembleStagePayload({ stack, stage, rows: records, outputUrls, samebaseMeta }),
+                ...assembleStagePayload({ stack, stage, rows: records, outputUrls, run }),
               }
             : {
                 complete: false,
@@ -165,7 +165,7 @@ export const apiResponse = (
                 totalResources: fqns.length,
                 nextAfter: lastFqn,
                 outputUrls,
-                samebaseMeta,
+                run,
                 rows: records,
               },
           ifNoneMatch,
