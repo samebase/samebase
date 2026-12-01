@@ -18,11 +18,11 @@ const USAGE = `Usage:
   alchemy-kit stack-comment`;
 
 const stackComment = Effect.gen(function* () {
-  const { pullRequest } = yield* runRecord({ cwd: process.cwd(), env: process.env });
-  if (pullRequest === null) {
+  const { change } = yield* runRecord({ cwd: process.cwd(), env: process.env });
+  if (change === undefined) {
     return yield* new StackCommentError({ reason: "this run has no pull request" });
   }
-  const store = Alchemist.State.layer({ type: "configured", stage: `pr-${pullRequest}` });
+  const store = Alchemist.State.layer({ type: "configured", stage: `pr-${change.id}` });
   return yield* updateStackComment.pipe(Effect.provide(store));
 }).pipe(
   Effect.tap((url) => Effect.sync(() => console.log(url))),

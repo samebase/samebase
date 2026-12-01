@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.50.0
+
+- Needs `@samebase/alchemy-kit` 0.9.0. `Convex.withRunRecord(state)` writes the run record under
+  `__deployment_run__` in its new shape, and writes it even when the run finds only part of it: see
+  the changelog of `@samebase/alchemy-kit` 0.9.0.
+- New exports `Convex.DEPLOYMENT_RUN_KEY`, the type `Convex.DeploymentRun`, and
+  `Convex.deploymentRunOf(output)`, which reads the new record and the `samebase.run` records of
+  earlier deploys.
+- Breaking: `Convex.RUN_RECORD_KEY`, `Convex.RunRecordError` and the type `Convex.RunRecord` are
+  gone. Use `Convex.DEPLOYMENT_RUN_KEY` and the type `Convex.DeploymentRun`. The store and its
+  `STORE_VERSION` do not change.
+
 ## 0.49.0
 
 - The provider calls the Convex Management API and the Deployment API with `@distilled.cloud/convex`

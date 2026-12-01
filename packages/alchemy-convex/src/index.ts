@@ -42,13 +42,7 @@ export {
   type DeploymentRun,
   deploymentRunOf,
 } from "@samebase/alchemy-kit/deployment-run";
-export {
-  RUN_RECORD_KEY,
-  type RunRecord,
-  RunRecordError,
-  runRecord,
-  withRunRecord,
-} from "@samebase/alchemy-kit/run-record";
+export { runRecord, withRunRecord } from "@samebase/alchemy-kit/run-record";
 export { state, STORE_PROJECT_NAME } from "./State.ts";
 export {
   CodePushFailed,

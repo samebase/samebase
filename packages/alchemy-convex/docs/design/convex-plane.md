@@ -88,7 +88,7 @@ Workers and Convex deployments, and in a monorepo the stack file moves to the re
 - The relative path resolves against the working directory of the deploy, as Alchemy resolves the
   relative paths of a Cloudflare Worker (`vite.rootDir`). Alchemy gives a provider no path of the
   stack file, so run `alchemy deploy` in the directory of the stack file. The run record
-  (`samebase.run.stackFile`) names that directory for a reader.
+  (`stackFile` of `__deployment_run__`) names that directory for a reader.
 - Upgrade from 0.7: `diff` compares `rootDir` with the stored props, so the first run plans one
   `update` for each deployment, and that update writes `rootDir` to the row. When the app directory
   is the same as before, the hash is the same, and the update changes nothing in Convex: no push, no
