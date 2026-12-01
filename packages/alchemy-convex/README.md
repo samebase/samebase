@@ -237,39 +237,49 @@ To rotate the key, from a directory that selects the project `alchemy-state-stor
 
 Alchemy state holds no time, commit, branch, or run. `Convex.withRunRecord(state)` adds them to the
 stage output of any state layer, `Convex.state()` or `Cloudflare.state()`: the document that
-`setOutput` stores is the stack's output plus the key `samebase.run`. Samebase shows a stage only
-when its output has this record. On GitHub Actions the record comes from the run's variables and the
-event payload; on a development machine from git, which needs a branch and a github.com `origin`
-remote, and from one GitHub API request for the repository ids. It holds no secret. The function
-comes from `@samebase/alchemy-kit/run-record` and works over any state layer.
+`setOutput` stores is the stack's output plus the key `__deployment_run__`. Samebase shows a stage
+only when its output has a record of its repository. On GitHub Actions the record comes from the
+run's variables, the event payload and git; on a development machine from git and, for a github.com
+`origin` remote, from one GitHub API request for the repository ids. It holds no secret. The
+function comes from `@samebase/alchemy-kit/run-record` and works over any state layer.
 
 ```json
 {
   "convexUrl": "https://modest-guanaco-252.convex.cloud",
-  "samebase.run": {
-    "version": 2,
-    "source": "github-actions",
-    "repositoryId": "123456789",
-    "repositoryOwnerId": "987654321",
-    "repositoryName": "samebase/base-alchemy",
+  "__deployment_run__": {
+    "version": 1,
+    "recordedAt": "2026-12-01T10:15:42.120Z",
     "stackFile": "alchemy.run.ts",
-    "branch": "feature",
-    "pullRequest": 42,
-    "headCommit": "8af3c5b7932c528939cbc7aa0597b1fc36c8dc83",
-    "runUrl": "https://github.com/samebase/base-alchemy/actions/runs/12345678901/attempts/1",
-    "recordedAt": "2026-10-21T10:00:00.000Z"
+    "repository": {
+      "provider": "github",
+      "serverUrl": "https://github.com",
+      "id": "1021726325",
+      "ownerId": "285392744",
+      "name": "samebase/base-alchemy"
+    },
+    "commit": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
+    "ref": "refs/heads/feature",
+    "change": {
+      "id": "42",
+      "url": "https://github.com/samebase/base-alchemy/pull/42",
+      "headCommit": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c"
+    },
+    "ci": {
+      "system": "github-actions",
+      "url": "https://github.com/samebase/base-alchemy/actions/runs/19876543210/attempts/1"
+    }
   }
 }
 ```
 
 `stackFile` is the working directory of the run below the repository root plus `alchemy.run.ts`.
-`pullRequest` and `runUrl` are `null` for a push and for a checkout outside GitHub Actions, where
-`source` is `checkout`. A value that the stack itself returns under `samebase.run` stays. A checkout
-that gives no record, such as a tarball without git or a detached HEAD, writes its outputs without
-one, and the log says why. Alchemy writes the output once after a full successful deploy, so a
-failed deploy leaves the previous record, a deploy of selected resources writes none, and a stage
-has no record until its first deploy is complete. A reader gets every stage of a stack, with its
-resources and output, from the store function `state:readStack({ stack })` in one call.
+`change` is left out for a push and for a checkout outside GitHub Actions, and `ci` is `null` for a
+deploy run by hand. Any field that the run cannot find, such as `ref` on a detached HEAD, is left
+out, the record is still written, and the log says what and why. A value that the stack itself
+returns under `__deployment_run__` stays. Alchemy writes the output once after a full successful
+deploy, so a failed deploy leaves the previous record, a deploy of selected resources writes none,
+and a stage has no record until its first deploy is complete. A reader gets every stage of a stack,
+with its resources and output, from the store function `state:readStack({ stack })` in one call.
 
 ## Resources
 

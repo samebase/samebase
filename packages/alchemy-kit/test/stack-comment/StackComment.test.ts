@@ -6,8 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEPLOYMENT_RUN_KEY } from "../../src/run-record/DeploymentRun.ts";
-import { RUN_RECORD_KEY } from "../../src/run-record/RunRecord.ts";
+import { DEPLOYMENT_RUN_KEY, SAMEBASE_RUN_KEY } from "../../src/run-record/DeploymentRun.ts";
 import {
   readStackCards,
   renderStackComment,
@@ -110,7 +109,7 @@ describe("readStackCards", () => {
           {
             ...app,
             stack: "samebase/old-name/apps/samebase",
-            output: { [RUN_RECORD_KEY]: oldRecordOf("1021726325") },
+            output: { [SAMEBASE_RUN_KEY]: oldRecordOf("1021726325") },
           },
           {
             ...app,
@@ -120,7 +119,7 @@ describe("readStackCards", () => {
           {
             ...app,
             stack: `${repository}/apps/other`,
-            output: { [RUN_RECORD_KEY]: oldRecordOf("5151") },
+            output: { [SAMEBASE_RUN_KEY]: oldRecordOf("5151") },
           },
           {
             ...app,

@@ -87,51 +87,72 @@ section follows). The engine writes the stage output once, after a full successf
 
 - Placement: `Convex.withRunRecord(state)` wraps `setOutput` of any state layer (since 0.35.0;
   before, `Convex.state()` did it). The stored document is the stack's output plus the reserved key
-  `samebase.run`; the stack's own keys stay as they are, and a value that the stack itself put under
-  `samebase.run` wins. `getOutput` returns the document as stored: the reader strips nothing, and a
-  stack that spreads the whole output of another stack into its props sees the key and a new
-  `recordedAt` after every deploy; such a stack reads the named outputs. An output that is not a
-  plain object (a string, an array, a Date, a Redacted value) has no place for the key and is stored
-  as it is, with a warning in the log. The record needs no store function, so this part keeps the
-  wire names of version 1.
-- The record, version 2:
-  `{ version: 2, source, repositoryId, repositoryOwnerId, repositoryName, stackFile, branch, pullRequest, headCommit, runUrl, recordedAt }`,
-  no secret. The ids are GitHub ids as strings of digits; `repositoryId` says which repository the
-  stage belongs to, and `repositoryName` is for display only. Outputs of earlier releases hold
-  version 1, with `repository` (`owner/name`) and no ids. `@samebase/alchemy-kit/run-record` derives
-  it with no Convex dependency, so any state layer can add it. The derivation runs once, when the
-  first output write or the first check of a new stack needs it; `recordedAt` is the time of the
-  write. A run that gives no record (a tarball without git, no github.com `origin` remote, a
-  detached HEAD, a failed GitHub request) still reads, plans, and destroys: the log gives the
-  reason, and the outputs of that run carry no record. A reader treats a missing `samebase.run` as
-  an unknown run, which it does for every output written before 0.7.0 anyway.
-- Readers: the record is moving to the neutral key `__deployment_run__`. `deploymentRunOf` of
-  `@samebase/alchemy-kit/deployment-run` reads `__deployment_run__` first, else `samebase.run`
-  version 2 or 1, and gives the record in the new shape, so the readers (the dashboard, the stack
-  comment, Samebase) accept both until no store holds a `samebase.run` record.
+  `__deployment_run__` (`samebase.run` before 0.50.0); the stack's own keys stay as they are, and a
+  value that the stack itself put under `__deployment_run__` wins. `getOutput` returns the document
+  as stored: the reader strips nothing, and a stack that spreads the whole output of another stack
+  into its props sees the key and a new `recordedAt` after every deploy; such a stack reads the
+  named outputs. An output that is not a plain object (a string, an array, a Date, a Redacted value)
+  has no place for the key and is stored as it is, with a warning in the log. The record needs no
+  store function, so this part keeps the wire names of version 1.
+- The record, version 1 of `DeploymentRun` in `@samebase/alchemy-kit/deployment-run`, no secret:
 
-| Field               | GitHub Actions (`GITHUB_ACTIONS` is `true`)                                                                              | A checkout outside GitHub Actions                                                                                       |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `repositoryId`      | `GITHUB_REPOSITORY_ID`                                                                                                   | `id` of `GET https://api.github.com/repos/{owner}/{name}`, for the github.com `origin` remote (https, ssh, or scp form) |
-| `repositoryOwnerId` | `GITHUB_REPOSITORY_OWNER_ID`                                                                                             | `owner.id` of the same answer                                                                                           |
-| `repositoryName`    | `GITHUB_REPOSITORY`                                                                                                      | `full_name` of the same answer, the current name after a rename                                                         |
-| `stackFile`         | the working directory below `git rev-parse --show-toplevel`, plus `alchemy.run.ts`                                       | the same                                                                                                                |
-| `branch`            | `GITHUB_HEAD_REF` when set (pull request events), else `GITHUB_REF_NAME`                                                 | `git rev-parse --abbrev-ref HEAD`; a detached HEAD fails                                                                |
-| `pullRequest`       | `pull_request.number` of the payload at `GITHUB_EVENT_PATH`, else `<n>` of `GITHUB_REF` `refs/pull/<n>/merge`, else null | null                                                                                                                    |
-| `headCommit`        | `pull_request.head.sha` of the payload, else `GITHUB_SHA`                                                                | `git rev-parse HEAD`                                                                                                    |
-| `runUrl`            | `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}`                 | null                                                                                                                    |
-| `source`            | `github-actions`                                                                                                         | `checkout`                                                                                                              |
+  ```json
+  {
+    "version": 1,
+    "recordedAt": "2026-12-01T10:15:42.120Z",
+    "stackFile": "apps/web/alchemy.run.ts",
+    "repository": {
+      "provider": "github",
+      "serverUrl": "https://github.com",
+      "id": "1021726325",
+      "ownerId": "285392744",
+      "name": "acme/web"
+    },
+    "commit": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
+    "ref": "refs/heads/feature/upload",
+    "change": {
+      "id": "42",
+      "url": "https://github.com/acme/web/pull/42",
+      "headCommit": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c"
+    },
+    "ci": {
+      "system": "github-actions",
+      "url": "https://github.com/acme/web/actions/runs/19876543210/attempts/1"
+    }
+  }
+  ```
 
-- Only github.com is supported: a `GITHUB_SERVER_URL` other than `https://github.com`, or another
-  host in the `origin` remote, gives no record. A missing or empty `GITHUB_REPOSITORY_ID` or
-  `GITHUB_REPOSITORY_OWNER_ID` gives no record. The GitHub request of a checkout uses
-  `GITHUB_TOKEN`, else `GH_TOKEN`, else `gh auth token`, else no token.
+  `version`, `recordedAt` and `ci` are always there; `ci` is `null` for a deploy run by hand. Any
+  other field that the run cannot find is left out, never `null`, and the record is still written:
+  with nothing else found it is `{ version, recordedAt, ci }`, which still dates the deploy. One
+  warning in the log names each value left out and why. `repository.id` says which repository the
+  stage belongs to and survives a rename; `name` is for display; `ownerId` is the owner at deploy
+  time, which tells a later transfer to another owner. `@samebase/alchemy-kit/run-record` derives
+  the record with no Convex dependency, so any state layer can add it. The derivation runs once,
+  when the first output write or the first check of a new stack needs it; `recordedAt` is the time
+  of the write.
 
-- `headCommit` on a pull request event is the head of the pull request, not `GITHUB_SHA`, which is
-  the merge commit that no branch holds: the head is what GitHub's run reports as `head_sha` and
-  what a person sees on the pull request. The tree that `actions/checkout` deploys by default is
-  that merge commit, so the base of the pull request at that moment is not in the record; `runUrl`
-  names the run that has it.
+- Readers: `deploymentRunOf` of `@samebase/alchemy-kit/deployment-run` reads `__deployment_run__`
+  first, else a `samebase.run` record of version 2 or 1 that an earlier release wrote, and gives it
+  in the new shape, so the readers (the dashboard, the stack comment, Samebase) accept both until
+  each stage has deployed again. A reader treats an output without either as an unknown run.
+
+| Field        | GitHub Actions (`GITHUB_ACTIONS` is `true`)                                                                                                                                               | A checkout outside GitHub Actions                                                                                                                                                                                           |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `repository` | `provider: "github"`, `serverUrl` from `GITHUB_SERVER_URL` (any server), `name` from `GITHUB_REPOSITORY`, `id` and `ownerId` from `GITHUB_REPOSITORY_ID` and `GITHUB_REPOSITORY_OWNER_ID` | for a github.com `origin` remote (https, ssh, or scp form): `id`, `owner.id` and `full_name` of `GET https://api.github.com/repos/{owner}/{name}`; the name of the remote and no ids when it fails; none for another remote |
+| `stackFile`  | the working directory below `git rev-parse --show-toplevel`, plus `alchemy.run.ts`                                                                                                        | the same                                                                                                                                                                                                                    |
+| `commit`     | `git rev-parse HEAD`, else `GITHUB_SHA`                                                                                                                                                   | `git rev-parse HEAD`                                                                                                                                                                                                        |
+| `ref`        | `refs/heads/${GITHUB_HEAD_REF}` on a pull request, else `GITHUB_REF`                                                                                                                      | `git symbolic-ref -q HEAD`; none on a detached HEAD                                                                                                                                                                         |
+| `change`     | `pull_request.number` of the payload at `GITHUB_EVENT_PATH`, else `<n>` of `GITHUB_REF` `refs/pull/<n>/merge`; `headCommit` is `pull_request.head.sha` of the payload                     | none                                                                                                                                                                                                                        |
+| `ci`         | `github-actions`, with `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}`                                                           | `unknown` when `CI` is set to something other than empty, `false` or `0`, else `null`                                                                                                                                       |
+
+- An id that is missing or not digits is left out. The GitHub request of a checkout uses
+  `GITHUB_TOKEN`, else `GH_TOKEN`, else `gh auth token`, else no token. The rename check and the
+  stack comment match repositories by `id` on `https://github.com` only.
+- `commit` is the tree that was checked out and deployed. On a pull request event `actions/checkout`
+  deploys the merge commit by default, which no branch holds, so `change` keeps `headCommit`, the
+  head of the pull request: what GitHub's run reports as `head_sha` and what a person sees. The base
+  of the pull request at that moment is not in the record; `ci.url` names the run that has it.
 - `stackFile` assumes the default name. The alchemy CLI resolves `--config` against the working
   directory (`alchemy/src/Alchemist/Entrypoint.ts`) and keeps it in the session, not in the
   `StackServices` or `AlchemyContext` that a state layer sees, so the record takes the working
@@ -325,8 +346,8 @@ deploy conflict (0.25.1 made the conflict rare).
   of that resource.
 - `Convex.withRunRecord(state)` is a layer over any state layer. It derives the record once, when
   the first output write or the first check of a new stack needs it, and adds it to each output that
-  `setOutput` writes, under `samebase.run`. It passes every other call to the state as it is. The
-  record and the layer use no Convex function, so `withRunRecord(Cloudflare.state())` writes the
+  `setOutput` writes, under `__deployment_run__`. It passes every other call to the state as it is.
+  The record and the layer use no Convex function, so `withRunRecord(Cloudflare.state())` writes the
   same output document.
 - `state:readStack` and `reader:repository` give each stage as `{ name, resources, output }`, the
   JSON texts of Alchemy state, with `output: null` for a stage without one. The repository reader

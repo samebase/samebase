@@ -294,14 +294,16 @@ export const saveStackComment = (args: {
 
 /** The step of a workflow: the run record names the repository and the pull request of the run. */
 export const updateStackComment = Effect.gen(function* () {
-  const {
-    pullRequest,
-    repositoryId,
-    repositoryName: repository,
-  } = yield* runRecord({ cwd: process.cwd(), env: process.env });
-  if (pullRequest === null) {
+  const run = yield* runRecord({ cwd: process.cwd(), env: process.env });
+  if (run.change === undefined) {
     return yield* new StackCommentError({ reason: "this run has no pull request" });
   }
+  const pullRequest = Number(run.change.id);
+  const repositoryId = gitHubRepositoryIdOf(run);
+  if (repositoryId === undefined || run.repository === undefined) {
+    return yield* new StackCommentError({ reason: "this run has no github.com repository id" });
+  }
+  const repository = run.repository.name;
   const token = process.env["GITHUB_TOKEN"];
   if (token === undefined || token === "") {
     return yield* new StackCommentError({ reason: "GITHUB_TOKEN is not set" });

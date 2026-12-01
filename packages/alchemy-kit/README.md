@@ -6,13 +6,14 @@
 Parts for [Alchemy v2](https://alchemy.run). Each part is its own entry, so your stack loads only
 the part that it imports.
 
-| Part                                          | Entry                                 | What it is                                                                 |
-| --------------------------------------------- | ------------------------------------- | -------------------------------------------------------------------------- |
-| [GitHub state store](#github-state-store)     | `@samebase/alchemy-kit/github-state`  | The state of a stack on a branch of its GitHub repository, secrets sealed. |
-| [Run record](#run-record)                     | `@samebase/alchemy-kit/run-record`    | A record of the run in each stage output, over any state layer.            |
-| [Resource type UI](#resource-type-ui)         | `@samebase/alchemy-kit/ui`            | A name, a Lucide icon, a colour and a category for each resource type.     |
-| [Stack diagram](#stack-diagram)               | `@samebase/alchemy-kit/stack`         | The main resources of a stage as boxes, with the lines between them.       |
-| [Pull request comment](#pull-request-comment) | `@samebase/alchemy-kit/stack-comment` | One comment on a pull request with the stacks of the repository.           |
+| Part                                          | Entry                                  | What it is                                                                 |
+| --------------------------------------------- | -------------------------------------- | -------------------------------------------------------------------------- |
+| [GitHub state store](#github-state-store)     | `@samebase/alchemy-kit/github-state`   | The state of a stack on a branch of its GitHub repository, secrets sealed. |
+| [Run record](#run-record)                     | `@samebase/alchemy-kit/run-record`     | A record of the run in each stage output, over any state layer.            |
+| [Run record](#run-record)                     | `@samebase/alchemy-kit/deployment-run` | The reader of that record, with no Node import.                            |
+| [Resource type UI](#resource-type-ui)         | `@samebase/alchemy-kit/ui`             | A name, a Lucide icon, a colour and a category for each resource type.     |
+| [Stack diagram](#stack-diagram)               | `@samebase/alchemy-kit/stack`          | The main resources of a stage as boxes, with the lines between them.       |
+| [Pull request comment](#pull-request-comment) | `@samebase/alchemy-kit/stack-comment`  | One comment on a pull request with the stacks of the repository.           |
 
 > The source is in
 > [`packages/alchemy-kit`](https://github.com/samebase/samebase/tree/main/packages/alchemy-kit) of
@@ -177,23 +178,33 @@ open.
 ## Run record
 
 Alchemy state holds no time, commit, branch, or run. `withRunRecord` adds them to each stage output
-that the state writes, under the key `samebase.run`:
+that the state writes, under the key `__deployment_run__`:
 
 ```json
 {
   "url": "https://my-app.example.workers.dev",
-  "samebase.run": {
-    "version": 2,
-    "source": "github-actions",
-    "repositoryId": "123456789",
-    "repositoryOwnerId": "987654321",
-    "repositoryName": "my-org/my-app",
-    "stackFile": "alchemy.run.ts",
-    "branch": "feature",
-    "pullRequest": 42,
-    "headCommit": "8af3c5b7932c528939cbc7aa0597b1fc36c8dc83",
-    "runUrl": "https://github.com/my-org/my-app/actions/runs/12345678901/attempts/1",
-    "recordedAt": "2026-10-21T10:00:00.000Z"
+  "__deployment_run__": {
+    "version": 1,
+    "recordedAt": "2026-12-01T10:15:42.120Z",
+    "stackFile": "apps/web/alchemy.run.ts",
+    "repository": {
+      "provider": "github",
+      "serverUrl": "https://github.com",
+      "id": "1021726325",
+      "ownerId": "285392744",
+      "name": "my-org/my-app"
+    },
+    "commit": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c",
+    "ref": "refs/heads/feature/upload",
+    "change": {
+      "id": "42",
+      "url": "https://github.com/my-org/my-app/pull/42",
+      "headCommit": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c"
+    },
+    "ci": {
+      "system": "github-actions",
+      "url": "https://github.com/my-org/my-app/actions/runs/19876543210/attempts/1"
+    }
   }
 }
 ```
@@ -215,27 +226,35 @@ export default Alchemy.Stack(
 It works over any state layer, such as the Cloudflare state store of Alchemy. Every other call goes
 to that layer as it is.
 
-- **Where the values come from.** On GitHub Actions, from the variables of the run and the event
-  payload: on a pull request, the head branch and the head commit. Else from git in the checkout,
-  which needs a branch and a github.com `origin` remote. `source` says which. Only github.com is
-  supported.
-- **The repository** is its GitHub id, which a rename keeps, the id of its owner, and its name
-  `owner/name` for display. On GitHub Actions they are `GITHUB_REPOSITORY_ID`,
-  `GITHUB_REPOSITORY_OWNER_ID`, and `GITHUB_REPOSITORY`. A checkout gets them with one request
-  `GET https://api.github.com/repos/{owner}/{name}` for the `origin` remote, which gives the current
-  name after a rename. The request uses `GITHUB_TOKEN`, else `GH_TOKEN`, else the token of
-  `gh auth login`, else no token, which is sufficient for a public repository.
+- **The record writes what the run knows.** `version`, `recordedAt` and `ci` are always there. Every
+  other field that the run cannot find is left out, never `null`, and one warning in the log names
+  each and why. A tarball without git, a checkout without a github.com `origin`, a detached HEAD, or
+  a failed GitHub request still deploys, and its outputs still carry the time of the deploy.
+- **Where the values come from.** On GitHub Actions, from the variables of the run, the event
+  payload, and git: `commit` is the checked-out commit (else `GITHUB_SHA`), `ref` is the head branch
+  of a pull request (else `GITHUB_REF`), and `change` is the pull request with its head commit.
+  Elsewhere from git in the checkout: `commit` is `HEAD`, `ref` its branch, and there is no
+  `change`.
+- **`ci`** is `github-actions` with the URL of the run and attempt, `unknown` when another CI sets
+  `CI`, and `null` for a deploy run by hand.
+- **The repository** has the id of the repository, which a rename keeps, the id of its owner at
+  deploy time, and its name `owner/name` for display. On GitHub Actions they are
+  `GITHUB_REPOSITORY_ID`, `GITHUB_REPOSITORY_OWNER_ID`, and `GITHUB_REPOSITORY` on the server of
+  `GITHUB_SERVER_URL`, GitHub Enterprise included. A checkout with a github.com `origin` remote gets
+  them with one request `GET https://api.github.com/repos/{owner}/{name}`, which gives the current
+  name after a rename; when the request fails, the record has the name of the remote and no ids. The
+  request uses `GITHUB_TOKEN`, else `GH_TOKEN`, else the token of `gh auth login`, else no token,
+  which is sufficient for a public repository. Another remote gives no `repository`.
 - **The stack file** is the working directory of the run, from the repository root, plus
   `alchemy.run.ts`.
 - **A new stack of a repository that has a stack stops.** At the first deploy of a stack that has no
-  stage, the run stops when the `prod` output of another stack has a version 2 record with the same
-  `repositoryId` and `stackFile`, such as after a rename of the repository. The error names the
-  other stack: write that name as the stack name in the stack file.
-- **A run that gives no record still deploys.** A tarball without git, a checkout without a
-  github.com `origin`, a detached HEAD, or a failed GitHub request still reads, plans, and destroys.
-  Its outputs are written without the record, and the log says why.
-- **Version 1 records** come from earlier releases. They have `repository` (`owner/name`) and no
-  ids.
+  stage, the run stops when the `prod` output of another stack has a record with the same github.com
+  repository id and `stackFile`, such as after a rename of the repository. The error names the other
+  stack: write that name as the stack name in the stack file. A run without a github.com repository
+  id or a stack file skips the check.
+- **Reading a record.** `deploymentRunOf(output)` of `@samebase/alchemy-kit/deployment-run` gives
+  the record of a stage output, from `__deployment_run__` or from a `samebase.run` record that
+  releases before 0.9.0 wrote, in the same shape. A reader ignores fields it does not know.
 - **An output with no place for the key**, such as a string, an array, or a Date, is stored as it
   is, with a warning in the log. A value that the stack itself put under the key stays.
 - Alchemy writes the output only after a full successful apply, so the record names the last full

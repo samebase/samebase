@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.9.0
+
+- Breaking: `withRunRecord` writes the run record under the key `__deployment_run__`, in a shape
+  that names no product and no single host, in place of `samebase.run` version 2:
+  `{ version: 1, recordedAt, stackFile, repository, commit, ref, change, ci }`. `repositoryId`,
+  `repositoryOwnerId` and `repositoryName` are `repository.id`, `repository.ownerId` and
+  `repository.name`, with `provider` and `serverUrl`. `branch` is `ref`, the full ref such as
+  `refs/heads/feature`. `pullRequest` is `change.id`, a string, with the pull request's `url` and
+  `headCommit`. `headCommit` is `commit`, the commit that was checked out. `runUrl` and `source` are
+  `ci`: `{ system: "github-actions", url }`, `{ system: "unknown" }` for another CI that sets `CI`,
+  or `null` for a deploy run by hand.
+- New entry `@samebase/alchemy-kit/deployment-run`, which imports nothing from Node:
+  `DEPLOYMENT_RUN_KEY`, the type `DeploymentRun`, and `deploymentRunOf(output)`, which reads
+  `__deployment_run__`, else a `samebase.run` record of version 1 or 2, and gives both in the new
+  shape. The Alchemy dashboard, the pull request comment and the rename check read both, so a stage
+  shows its run until it deploys again with this release.
+- A run writes what it knows. A field that the run cannot find is left out, never `null`, and the
+  record is still written; one warning in the log names each such field and why. Before, a missing
+  value wrote no record at all. A checkout without a github.com `origin`, a detached HEAD, or a
+  failed GitHub API request now writes `{ version, recordedAt, ci }` and whatever else git gives. A
+  GitHub Enterprise server is recorded with its own `serverUrl`.
+- The rename check needs a github.com repository id and a stack file in the record of the run, and
+  is skipped without them.
+- Breaking: `RUN_RECORD_KEY`, `RunRecordError` and the type `RunRecord` are gone. Use
+  `DEPLOYMENT_RUN_KEY` and `DeploymentRun` of `@samebase/alchemy-kit/deployment-run`. `runRecord`
+  cannot fail and gives a `DeploymentRun`; `renamedStack` and `outputWithRunRecord` take one.
+
 ## 0.8.0
 
 - The pull request comment moved here from `@samebase/alchemy-convex`: the entry
