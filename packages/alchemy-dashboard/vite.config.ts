@@ -2,7 +2,6 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
-import react from "@vitejs/plugin-react";
 import * as Schema from "effect/Schema";
 import type { Plugin } from "vite";
 import { defineConfig } from "vite-plus";
@@ -101,7 +100,7 @@ function thirdPartyNotices(): Plugin {
 
 export default defineConfig({
   root: "ui",
-  plugins: [react(), tailwindcss(), mockApi(), thirdPartyNotices()],
+  plugins: [tailwindcss(), mockApi(), thirdPartyNotices()],
   build: {
     outDir: "../dist/ui",
     emptyOutDir: true,

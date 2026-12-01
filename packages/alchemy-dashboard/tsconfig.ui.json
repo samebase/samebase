@@ -1,14 +1,14 @@
 {
-  // The browser app, which Vite builds into dist/ui.
+  // The browser app, which Vite builds into dist/ui, with its tests.
   "compilerOptions": {
     "target": "ES2023",
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["vite/client"],
-    "jsx": "react-jsx",
     "strict": true,
     "erasableSyntaxOnly": true,
+    "exactOptionalPropertyTypes": true,
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
     "noUnusedLocals": true,
