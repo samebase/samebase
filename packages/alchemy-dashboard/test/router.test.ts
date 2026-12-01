@@ -166,6 +166,37 @@ describe("the dashboard API", () => {
     expect(Schema.is(StageAnswer)(body)).toBe(true);
   });
 
+  it("answers a stage with an ETag, and 304 with no body to an If-None-Match that names it", async () => {
+    const path = "/api/stage?stack=acme%2Fweb&stage=prod";
+    const get = (ifNoneMatch?: string, store = mockStateStore()) =>
+      serveDashboard(
+        new Request(`https://dashboard.example${path}`, {
+          headers: ifNoneMatch === undefined ? {} : { "if-none-match": ifNoneMatch },
+        }),
+        storeClient(store),
+      );
+    const first = await get();
+    const etag = first.headers.get("etag") ?? "";
+    expect(first.status).toBe(200);
+    expect(etag).toMatch(/^"[\w-]{43}"$/);
+    expect(first.headers.get("cache-control")).toBe("private, no-cache");
+    // RFC 9110: If-None-Match compares weakly, and may list tags or be *.
+    for (const ifNoneMatch of [etag, `W/${etag}`, `"other", ${etag}`, "*"]) {
+      const again = await get(ifNoneMatch);
+      expect(again.status).toBe(304);
+      expect(await again.text()).toBe("");
+      expect(again.headers.get("etag")).toBe(etag);
+      expect(again.headers.get("cache-control")).toBe("private, no-cache");
+    }
+    expect((await get('"other"')).status).toBe(200);
+    const updated = await get(
+      etag,
+      mockStateStore({ "acme/web": { prod: { rows: fleetStage(1) } } }),
+    );
+    expect(updated.status).toBe(200);
+    expect(updated.headers.get("etag")).not.toBe(etag);
+  });
+
   it("answers 400 for a missing query parameter or a name of . or ..", async () => {
     expect(await call("/api/stages")).toMatchObject({ status: 400 });
     expect(await call("/api/stage?stack=a")).toMatchObject({

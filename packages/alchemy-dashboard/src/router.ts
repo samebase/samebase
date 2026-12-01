@@ -1,6 +1,7 @@
 // The dashboard API. A stack name can hold `/`, so stacks and stages are query parameters.
 import type { StateRow } from "@samebase/alchemy-kit/stack";
 import * as Effect from "effect/Effect";
+import { Base64Url } from "effect/encoding";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import type { AlchemyState } from "./services.ts";
 import { assembleStagePayload, rowRecord, stageOutput } from "./sanitize.ts";
@@ -21,6 +22,35 @@ export const json = (body: unknown, status = 200, headers: Record<string, string
     status,
     contentType: "application/json; charset=utf-8",
     headers: { "cache-control": "no-store", "x-content-type-options": "nosniff", ...headers },
+  });
+
+/** Whether an `If-None-Match` value names `etag`, by the weak comparison of RFC 9110, 13.1.2. */
+const noneMatchHolds = (ifNoneMatch: string, etag: string) =>
+  ifNoneMatch.trim() === "*" ||
+  [...ifNoneMatch.matchAll(/(?:W\/)?("[^"]*")/g)].some(([, tag]) => tag === etag);
+
+/**
+A JSON answer of the stage, with an `ETag` that is a hash of its body. The browser keeps it and asks
+again each time (`private, no-cache`): a request whose `If-None-Match` names it gets 304 without
+the body.
+*/
+const stageJson = (body: unknown, ifNoneMatch: string | undefined) =>
+  Effect.gen(function* () {
+    const text = JSON.stringify(body);
+    const digest = yield* Effect.promise(() =>
+      crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
+    );
+    const headers = {
+      etag: `"${Base64Url.encode(new Uint8Array(digest))}"`,
+      "cache-control": "private, no-cache",
+      "x-content-type-options": "nosniff",
+    };
+    return ifNoneMatch !== undefined && noneMatchHolds(ifNoneMatch, headers.etag)
+      ? HttpServerResponse.empty({ status: 304, headers })
+      : HttpServerResponse.text(text, {
+          contentType: "application/json; charset=utf-8",
+          headers,
+        });
   });
 
 const badRequest = (error: string) => json({ error }, 400);
@@ -59,13 +89,15 @@ function count(url: URL, name: string, fallback?: number) {
 /**
 The answer to a `/api/*` request from the state that `state` reads. A failed read answers 502 with
 its operation and status, and any other failure 500: no answer carries a token, a store body or an
-error message from elsewhere.
+error message from elsewhere. `ifNoneMatch` is the request's `If-None-Match`, which the stage
+answers read.
 */
 export const apiResponse = (
   url: URL,
   method: string,
   state: AlchemyState["Service"],
   signOut: string | null,
+  ifNoneMatch: string | undefined,
 ) => {
   /** The fqns of a stage, in code-unit order for stable cursor pagination. */
   const resources = (stack: string, stage: string) =>
@@ -120,7 +152,7 @@ export const apiResponse = (
         const records = (yield* rows(stack, stage, page)).map(rowRecord);
         const { outputUrls, samebaseMeta } = stageOutput(output);
         const lastFqn = page.at(-1);
-        return json(
+        return yield* stageJson(
           fqns.length <= MAX_ROWS_PER_REQUEST || lastFqn === undefined
             ? {
                 complete: true,
@@ -136,6 +168,7 @@ export const apiResponse = (
                 samebaseMeta,
                 rows: records,
               },
+          ifNoneMatch,
         );
       }
       case "/api/stage/rows": {
@@ -158,14 +191,17 @@ export const apiResponse = (
         const page = remaining.slice(0, batchLimit);
         const records = (yield* rows(stack, stage, page)).map(rowRecord);
         const lastFqn = page.at(-1);
-        return json({
-          stack,
-          stage,
-          after,
-          totalResources: fqns.length,
-          nextAfter: remaining.length > page.length && lastFqn !== undefined ? lastFqn : null,
-          rows: records,
-        });
+        return yield* stageJson(
+          {
+            stack,
+            stage,
+            after,
+            totalResources: fqns.length,
+            nextAfter: remaining.length > page.length && lastFqn !== undefined ? lastFqn : null,
+            rows: records,
+          },
+          ifNoneMatch,
+        );
       }
       default:
         return json({ error: "Not found" }, 404);
