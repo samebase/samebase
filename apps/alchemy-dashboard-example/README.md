@@ -34,14 +34,14 @@ it in the `access` of your own class.
 
 These variables are optional:
 
-| Variable                     | Effect                                                            |
-| ---------------------------- | ----------------------------------------------------------------- |
-| `DASHBOARD_ALLOW_PUBLIC`     | `true` deploys without Cloudflare Access, for anyone with the URL |
-| `DASHBOARD_NAME`             | The Worker's script name, `alchemy-dashboard` by default          |
-| `DASHBOARD_DOMAIN`           | A custom domain in a zone of the account, instead of workers.dev  |
-| `ALCHEMY_STATE_STORE_WORKER` | The state store's Worker name, `alchemy-state-store` by default   |
-| `ALCHEMY_SECRETS_STORE_NAME` | The name of the Secrets Store of the store's token                |
-| `ALCHEMY_SECRETS_STORE_ID`   | The id of that Secrets Store, instead of its name                 |
+| Variable                     | Effect                                                                               |
+| ---------------------------- | ------------------------------------------------------------------------------------ |
+| `DASHBOARD_ALLOW_PUBLIC`     | `true` deploys without Cloudflare Access, for anyone with the URL                    |
+| `DASHBOARD_NAME`             | The name of the Worker and of its Access application, `alchemy-dashboard` by default |
+| `DASHBOARD_DOMAIN`           | A custom domain in a zone of the account, instead of workers.dev                     |
+| `ALCHEMY_STATE_STORE_WORKER` | The state store's Worker name, `alchemy-state-store` by default                      |
+| `ALCHEMY_SECRETS_STORE_NAME` | The name of the Secrets Store of the store's token                                   |
+| `ALCHEMY_SECRETS_STORE_ID`   | The id of that Secrets Store, instead of its name                                    |
 
 Alchemy keeps the state store's token in the account's Secrets Store: it adopts the store that the
 account already has, or makes `default_secrets_store`. Set `ALCHEMY_SECRETS_STORE_NAME` or

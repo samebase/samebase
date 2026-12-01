@@ -24,16 +24,19 @@ export default class Dashboard extends Cloudflare.Worker<Dashboard>()(
   "Dashboard",
   Effect.gen(function* () {
     const domain = yield* optional("DASHBOARD_DOMAIN");
+    const name = (yield* optional("DASHBOARD_NAME")) ?? "alchemy-dashboard";
     const { accountId } = yield* Cloudflare.CloudflareEnvironment.current;
     return {
       ...dashboardWorkerProps,
       main: import.meta.url,
-      name: (yield* optional("DASHBOARD_NAME")) ?? "alchemy-dashboard",
+      name,
       ...(domain === undefined ? { workersDev: true } : { domain, workersDev: false }),
       ...((yield* allowPublic)
         ? {}
         : {
             access: {
+              // The sign-in page shows this name: "Log in to alchemy-dashboard".
+              name,
               policies: [
                 { decision: "allow" as const, include: [{ cloudflareAccountMember: accountId }] },
               ],

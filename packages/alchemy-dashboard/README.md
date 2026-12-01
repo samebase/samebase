@@ -36,6 +36,7 @@ export default class Dashboard extends Cloudflare.Worker<Dashboard>()(
       main: import.meta.url,
       name: "alchemy-dashboard",
       access: {
+        name: "alchemy-dashboard",
         policies: [
           { decision: "allow" as const, include: [{ cloudflareAccountMember: accountId }] },
         ],
