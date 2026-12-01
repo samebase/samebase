@@ -164,7 +164,7 @@ What the library does not model on the canvas, reported as plain facts for `upda
   two fingers move the diagram;
 - the touch points. The mouse's `pointerdown` handler captures the pointer, and a handler captures
   every pointer it sends a message for, so touches are heard here instead, never captured: one
-  finger stays free for the browser's swipe between the panes.
+  finger stays free for the browser's swipe between the panes and its pull-to-refresh.
 */
 export const TrackCanvas = Mount.makeStream("TrackCanvas", {}, (node: HTMLDivElement) =>
   Stream.callback<DiagramMessage>((queue) =>
@@ -714,7 +714,9 @@ export const DiagramNoDeps = DiagramDef.make({
     return h.div.class("relative min-w-0 flex-1 overflow-hidden").children(
       // The mouse drags the canvas, with the pointer captured. Touches go to `TrackCanvas`.
       h.div
-        .class("absolute inset-0 cursor-grab touch-pan-x select-none active:cursor-grabbing")
+        .class(
+          "absolute inset-0 cursor-grab touch-pan-x touch-pan-y select-none active:cursor-grabbing",
+        )
         .onMount(TrackCanvas())
         .on(
           "pointerdown",
