@@ -1,4 +1,4 @@
-// The sizes of the three panes, as `@samebase/sidebars` gives them: the stack list on the left, the
+// The sizes of the three panes: the stack list on the left, the
 // stage in the middle, and the selected box's details on the right.
 import * as Schema from "effect/Schema";
 

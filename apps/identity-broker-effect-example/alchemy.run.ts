@@ -28,7 +28,6 @@
 // The stage `prod` also needs the hub's secrets: EXAMPLE_HUB_GOOGLE_CLIENT_ID,
 // EXAMPLE_HUB_GOOGLE_CLIENT_SECRET and IDENTITY_BROKER_KEYS.
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import * as Convex from "@samebase/alchemy-convex";
 import { withRunRecord } from "@samebase/alchemy-kit/run-record";
 import * as IdentityBroker from "@samebase/identity-broker/alchemy";
 import * as Alchemy from "alchemy";
@@ -41,11 +40,7 @@ import Site from "./src/worker.ts";
 export default Alchemy.Stack(
   "samebase/samebase/apps/identity-broker-effect-example",
   {
-    providers: Layer.mergeAll(
-      Cloudflare.providers(),
-      Convex.providers(),
-      IdentityBroker.providers(),
-    ),
+    providers: Layer.mergeAll(Cloudflare.providers(), IdentityBroker.providers()),
     state: withRunRecord(Cloudflare.state()),
   },
   Effect.gen(function* () {

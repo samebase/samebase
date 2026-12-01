@@ -1,6 +1,6 @@
 {
   // The code that runs on Cloudflare: Workers types and no DOM. Node types too, because
-  // src/hub-client.ts declares the hub client with @samebase/alchemy-convex, which this app takes
+  // src/hub-client.ts declares the hub client with @samebase/identity-broker, which this app takes
   // from the workspace as TypeScript source, and that source's types reach Node modules. None of
   // its Node code runs in the Worker: the stack runs the client's provider.
   "compilerOptions": {

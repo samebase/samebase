@@ -2,7 +2,7 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* The colours of apps/samebase (src/index.css), as HSL channels. */
+/* The colours, as HSL channels. */
 :root {
   --background: 0 0% 100%;
   --foreground: 20 14.3% 4.1%;

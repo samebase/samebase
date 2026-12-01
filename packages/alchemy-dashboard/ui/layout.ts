@@ -1,5 +1,4 @@
-// The places of a stage diagram's boxes, frames and lines, from dagre, left to right. It follows the
-// layout of the stage diagram of apps/samebase (src/components/AlchemyStageDiagram.tsx).
+// The places of a stage diagram's boxes, frames and lines, from dagre, left to right.
 import { Graph, layout, type EdgeLabel, type GraphLabel, type NodeLabel } from "@dagrejs/dagre";
 import type { DiagramBoxPayload, StagePayload } from "../src/schema.ts";
 

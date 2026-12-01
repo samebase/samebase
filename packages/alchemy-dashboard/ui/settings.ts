@@ -14,7 +14,7 @@ export const FOLDED_GROUPS_KEY = "alchemy-dashboard-folded-groups";
 export const Theme = Schema.Literals(["dark", "light"]);
 export type Theme = typeof Theme.Type;
 
-/** The desktop panes. The names are those of `@samebase/sidebars`, which kept them before. */
+/** The desktop panes. */
 export const Panes = Schema.Struct({
   leftDesktopOpen: Schema.Boolean,
   leftDesktopWidthPx: Schema.Number,

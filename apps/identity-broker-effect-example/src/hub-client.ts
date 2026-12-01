@@ -181,8 +181,8 @@ export class HubClient extends Context.Service<
    * stage, with its preview key (`HUB_KEYS`). Yielding the client's Outputs here binds them to the
    * Worker as IDENTITY_HUB_* at deploy, and reads them from the Worker's env per request. A stage
    * that runs before `prod` made the keys has no key, and its client gives the off values.
-   * `Convex.providers()` in the stack holds the client's provider, so none of its code runs in the
-   * Worker.
+   * `IdentityBroker.providers()` in the stack holds the client's provider, so none of its code runs
+   * in the Worker.
    */
   static readonly layer = (redirectUri: (stage: string) => string) =>
     Layer.unwrap(

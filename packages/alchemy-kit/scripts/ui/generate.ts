@@ -1,6 +1,6 @@
 // Writes src/ui/resourceTypes.generated.ts and src/ui/icons.generated.ts from the entries of
 // alchemy-run/alchemy pull request #1441, the entries in resourceTypes.input.ts and
-// resourceTypes.haiku.input.ts, and the Lucide icons that apps/samebase installs. Both outputs
+// resourceTypes.haiku.input.ts, and the Lucide icons of this package's lucide-react. Both outputs
 // hold one type or icon per line; the formatter ignores them (vite.config.ts).
 // Run: node scripts/ui/generate.ts
 import { readFileSync, writeFileSync } from "node:fs";
@@ -80,10 +80,7 @@ async function pullRequestEntries() {
   return entries;
 }
 
-const appRequire = createRequire(
-  new URL("../../../../apps/samebase/package.json", import.meta.url),
-);
-const lucideRoot = dirname(appRequire.resolve("lucide-react/package.json"));
+const lucideRoot = dirname(createRequire(import.meta.url).resolve("lucide-react/package.json"));
 const lucideVersion: unknown = JSON.parse(
   readFileSync(join(lucideRoot, "package.json"), "utf8"),
 ).version;
