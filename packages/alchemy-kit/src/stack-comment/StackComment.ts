@@ -47,7 +47,7 @@ const MARKER = "<!-- samebase-stacks -->";
 
 /** GitHub does not proxy this host, so a new icon needs no purge of its image cache. */
 const ICONS =
-  "https://raw.githubusercontent.com/samebase/samebase/main/packages/alchemy-convex/assets/stack-comment";
+  "https://raw.githubusercontent.com/samebase/samebase/main/packages/alchemy-kit/assets/stack-comment";
 
 const GITHUB_API = "https://api.github.com";
 

@@ -3,8 +3,7 @@
 // `withRunRecord` adds the record to each stage output under `__deployment_run__`. The record
 // depends on no store: it comes from the GitHub Actions variables, else from git in the checkout
 // that runs the stack and the GitHub API. It holds no secret, and the layer goes over any state
-// layer. A value that the run cannot find is left out, and the record is still written. See
-// https://github.com/samebase/samebase/blob/main/packages/alchemy-convex/docs/design/convex-state.md.
+// layer. A value that the run cannot find is left out, and the record is still written.
 import { execFile } from "node:child_process";
 import { readFile, realpath } from "node:fs/promises";
 import { relative, sep } from "node:path";
@@ -395,8 +394,8 @@ export const renamedStack = (
 
 /**
  * The state of `inner`, with the record of this run in each stage output that it writes, under
- * {@link DEPLOYMENT_RUN_KEY}: `state: withRunRecord(Convex.state())`, or the same over another state
- * layer, such as the Cloudflare state store of Alchemy. Every other call goes to `inner` as it is.
+ * {@link DEPLOYMENT_RUN_KEY}: `state: withRunRecord(Cloudflare.state())`, or the same over any other
+ * state layer. Every other call goes to `inner` as it is.
  *
  * The record is derived once, when the first output write or the first check of a new stack needs
  * it, and `recordedAt` is the time of the output write. Every output is written with a record: a
@@ -408,8 +407,7 @@ export const renamedStack = (
  * A run whose record has a github.com repository id and a stack file stops at the first `list` of a
  * new stack when {@link renamedStack} finds another stack of the same repository and stack file.
  * The stop needs a store whose `listStacks` and `listStages` give full stack names and only real
- * stages, as the Convex store does; over another store it can miss the other stack, and the run
- * goes on.
+ * stages; over a store that does not, it can miss the other stack, and the run goes on.
  */
 export const withRunRecord = <E, R>(inner: Layer.Layer<State, E, R>): Layer.Layer<State, E, R> =>
   Layer.effect(

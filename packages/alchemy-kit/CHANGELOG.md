@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1
+
+- The icons of the pull request comment are in `assets/stack-comment` of this package, and the
+  comment loads them from there. They were in the folder of `@samebase/alchemy-convex`. A comment
+  that an earlier version wrote shows no icons until its next update.
+
 ## 0.9.0
 
 - Breaking: `withRunRecord` writes the run record under the key `__deployment_run__`, in a shape
