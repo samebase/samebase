@@ -5,7 +5,18 @@ import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { fleetStage } from "../dev/fixtures.ts";
 import { assembleStagePayload, parseWithoutSecretValues, rowRecord } from "../src/sanitize.ts";
-import { AppMessage, AppNoDeps, CheckStage, ReloadStage, SavePanes } from "./App.ts";
+import {
+  AppMessage,
+  AppNoDeps,
+  CheckStage,
+  LoadUiState,
+  PutBoxChanges,
+  PutFoldedGroups,
+  ReloadStage,
+  SaveBoxChanges,
+  SaveFoldedGroups,
+  SavePanes,
+} from "./App.ts";
 import { DashboardRoute } from "./routes.ts";
 import { DEFAULT_PANES } from "./settings.ts";
 
@@ -45,7 +56,8 @@ describe("App", () => {
       Effect.gen(function* () {
         const s = yield* Story.make(AppNoDeps, props(true));
         // A page opens on the stage.
-        s.expectExact(HtmlCommand.ScrollIntoView)
+        s.resolve(LoadUiState, AppMessage.FailedLoadUiState())
+          .expectExact(HtmlCommand.ScrollIntoView)
           .resolve(HtmlCommand.ScrollIntoView, { found: true })
           .loaded("stacks", { stacks: ["acme/fleet"] })
           .send(AppMessage.ResizedLayout({ width: 390 }))
@@ -101,7 +113,8 @@ describe("App", () => {
     () =>
       Effect.gen(function* () {
         const s = yield* Story.make(AppNoDeps, props(false));
-        s.loaded("stacks", { stacks: [] })
+        s.resolve(LoadUiState, AppMessage.FailedLoadUiState())
+          .loaded("stacks", { stacks: [] })
           .send(AppMessage.ResizedLayout({ width: 1280 }))
           .send(AppMessage.RequestedCloseStackList())
           .resolve(SavePanes, Component.noop);
@@ -127,6 +140,54 @@ describe("App", () => {
       }),
   );
 
+  it.effect("the server's UI state replaces this device's, and each change goes to both", () =>
+    Effect.gen(function* () {
+      const local = { dx: 1, dy: 1, width: null, height: null };
+      const shared = { dx: 40, dy: 0, width: 300, height: null };
+      const s = yield* Story.make(AppNoDeps, {
+        ...props(false),
+        initialFoldedGroups: ["tools"],
+        initialBoxChanges: { "acme/web": { "Worker 00": local } },
+      });
+      s.loaded("stacks", { stacks: [] })
+        .resolve(
+          LoadUiState,
+          AppMessage.SucceededLoadUiState({
+            state: {
+              boxes: { "acme/fleet": { "Worker 00": shared } },
+              foldedGroups: ["acme"],
+              personal: true,
+            },
+          }),
+        )
+        .expectExact(SaveBoxChanges, SaveFoldedGroups);
+      assert.deepStrictEqual(
+        s.pending.map(({ command }) => command.args),
+        [{ changes: { "acme/fleet": { "Worker 00": shared } } }, { groups: ["acme"] }],
+      );
+      assert.deepStrictEqual(s.model.boxChanges, { "acme/fleet": { "Worker 00": shared } });
+      assert.deepStrictEqual(s.model.foldedGroups, ["acme"]);
+      s.resolve(SaveBoxChanges, Component.noop).resolve(SaveFoldedGroups, Component.noop);
+
+      // Reset layout removes the stack's entry here and on the server.
+      s.send(AppMessage.ChangedBoxesDiagram({ stack: "acme/fleet", changes: {} })).expectExact(
+        SaveBoxChanges,
+        PutBoxChanges,
+      );
+      assert.deepStrictEqual(
+        s.pending.map(({ command }) => command.args),
+        [{ changes: {} }, { stack: "acme/fleet", changes: {} }],
+      );
+      s.resolve(SaveBoxChanges, Component.noop)
+        .resolve(PutBoxChanges, Component.noop)
+        .send(AppMessage.RequestedFoldsStackList({ groups: [] }))
+        .expectExact(SaveFoldedGroups, PutFoldedGroups)
+        .resolve(SaveFoldedGroups, Component.noop)
+        .resolve(PutFoldedGroups, Component.noop);
+      assert.deepStrictEqual(s.model.foldedGroups, []);
+    }),
+  );
+
   /** The args of the Command that writes `live` into the address of `from`. */
   const liveSearch = (from: DashboardRoute, live: true | undefined) => ({
     route: from,
@@ -144,7 +205,8 @@ describe("App", () => {
     () =>
       Effect.gen(function* () {
         const s = yield* Story.make(AppNoDeps, { ...props(false), route: route(fleet) });
-        s.loaded("stacks", { stacks: ["acme/fleet"] })
+        s.resolve(LoadUiState, AppMessage.FailedLoadUiState())
+          .loaded("stacks", { stacks: ["acme/fleet"] })
           .loaded("stage", creating)
           .expectExact(Router.PatchSearch);
         assert.deepStrictEqual(s.pending[0]?.command.args, liveSearch(route(fleet), true));
@@ -209,7 +271,9 @@ describe("App", () => {
     () =>
       Effect.gen(function* () {
         const s = yield* Story.make(AppNoDeps, { ...props(false), route: route(fleet) });
-        s.loaded("stacks", { stacks: ["acme/fleet"] }).loaded("stage", settled);
+        s.resolve(LoadUiState, AppMessage.FailedLoadUiState())
+          .loaded("stacks", { stacks: ["acme/fleet"] })
+          .loaded("stage", settled);
         assert.deepStrictEqual(liveKeys(s), []);
         s.send(AppMessage.RequestedLiveSummaryBar({ live: true })).expectExact(Router.PatchSearch);
         assert.deepStrictEqual(s.pending[0]?.command.args, liveSearch(route(fleet), true));

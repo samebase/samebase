@@ -7,7 +7,7 @@
 import * as Base64Url from "effect/encoding/Base64Url";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { Gate } from "./services.ts";
+import { type Caller, Gate } from "./services.ts";
 
 /** The issuer of a team: `https://<team>.cloudflareaccess.com`, whose keys are at `/cdn-cgi/access/certs`. */
 const TEAM_ISSUER = /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com$/;
@@ -23,6 +23,7 @@ const Claims = Schema.Struct({
   aud: Schema.Union([Schema.String, Schema.Array(Schema.String)]),
   exp: Schema.Number,
   nbf: Schema.optionalKey(Schema.Number),
+  sub: Schema.optionalKey(Schema.String),
 });
 const decodeKeys = Schema.decodeUnknownEffect(
   Schema.Struct({
@@ -40,15 +41,17 @@ const decodeKeys = Schema.decodeUnknownEffect(
 const RS256 = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
 
 /**
-True when `token` is an Access token for the application `audience` that is valid at `now`, in
-milliseconds. `keysOf` gives the JSON of a team's key set from its URL. Any failure is false.
+The caller of `token` when it is an Access token for the application `audience` that is valid at
+`now`, in milliseconds, else `undefined`. The person is the token's `sub`, the id of the user, which
+a service token leaves empty. `keysOf` gives the JSON of a team's key set from its URL. Any failure
+is `undefined`.
 */
 export const verifyAccessToken = (
   token: string | undefined,
   audience: string,
   now: number,
   keysOf: (url: string) => Promise<unknown>,
-) =>
+): Effect.Effect<Caller | undefined> =>
   Effect.gen(function* () {
     const [headerPart, claimsPart, signaturePart, ...rest] = token?.split(".") ?? [];
     if (
@@ -57,10 +60,10 @@ export const verifyAccessToken = (
       signaturePart === undefined ||
       rest.length > 0
     ) {
-      return false;
+      return undefined;
     }
     const header = yield* decodePart(Header, headerPart);
-    const { iss, aud, exp, nbf } = yield* decodePart(Claims, claimsPart);
+    const { iss, aud, exp, nbf, sub } = yield* decodePart(Claims, claimsPart);
     const signature = yield* Effect.fromResult(Base64Url.decode(signaturePart));
     if (
       !TEAM_ISSUER.test(iss) ||
@@ -68,16 +71,16 @@ export const verifyAccessToken = (
       exp * 1000 <= now ||
       (nbf ?? 0) * 1000 > now
     ) {
-      return false;
+      return undefined;
     }
     const { keys } = yield* decodeKeys(
       yield* Effect.tryPromise(() => keysOf(`${iss}/cdn-cgi/access/certs`)),
     );
     const jwk = keys.find((key) => key.kid === header.kid);
     if (jwk === undefined) {
-      return false;
+      return undefined;
     }
-    return yield* Effect.tryPromise(async () => {
+    const valid = yield* Effect.tryPromise(async () => {
       const key = await crypto.subtle.importKey(
         "jwk",
         { kty: "RSA", n: jwk.n, e: jwk.e },
@@ -92,7 +95,8 @@ export const verifyAccessToken = (
         new TextEncoder().encode(`${headerPart}.${claimsPart}`),
       );
     });
-  }).pipe(Effect.orElseSucceed(() => false));
+    return valid ? { person: sub || null } : undefined;
+  }).pipe(Effect.orElseSucceed(() => undefined));
 
 /**
 The Access logout on the application's own host. It ends the Access session and clears the
@@ -104,7 +108,7 @@ const ACCESS_SIGN_OUT = "/cdn-cgi/access/logout";
 
 /**
 The gate of the Access application `audience`: it lets in a request with a valid
-`Cf-Access-Jwt-Assertion`, and signs out with the Access logout.
+`Cf-Access-Jwt-Assertion`, as the person of its `sub`, and signs out with the Access logout.
 */
 export const accessTokenGate = (
   audience: Effect.Effect<string>,
@@ -112,7 +116,7 @@ export const accessTokenGate = (
     fetch(url).then((response) => response.json()),
 ) =>
   Gate.of({
-    allows: (request) =>
+    admits: (request) =>
       Effect.gen(function* () {
         return yield* verifyAccessToken(
           request.headers["cf-access-jwt-assertion"],

@@ -2,7 +2,7 @@
 // the boxes that the user moved or resized.
 import { Graph, layout, type EdgeLabel, type GraphLabel, type NodeLabel } from "@dagrejs/dagre";
 import type { DiagramBoxPayload, StagePayload } from "../src/schema.ts";
-import type { BoxChange } from "./settings.ts";
+import type { BoxChange } from "../src/uiStateSchema.ts";
 
 type Diagram = StagePayload["diagram"];
 

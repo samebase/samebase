@@ -1,9 +1,10 @@
 // The two services that the dashboard needs: `AlchemyState` reads the stacks, and `Gate` says who
-// may read them.
+// may read them. `UiState` is optional.
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import type * as Effect from "effect/Effect";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
+import type { BoxChanges, FoldedGroups, StackBoxChanges } from "./uiStateSchema.ts";
 
 /**
 A failed read of the state. It holds the operation and the HTTP status only: never a token, and
@@ -43,15 +44,52 @@ export class AlchemyState extends Context.Service<
   }
 >()("@samebase/alchemy-dashboard/AlchemyState") {}
 
+/** A caller that the gate admits. `person` is a stable id of the signed-in person, or null. */
+export type Caller = { readonly person: string | null };
+
 /**
-Who may read: `allows` is true only for a caller that the gate has identified and admits. Every
-`/api/*` request goes through it first, and a failure or defect of `allows` refuses the request.
-`signOut` is the address that ends the caller's session, for a gate that has one.
+Who may read: `admits` gives the caller that the gate has identified and admits, and `undefined`
+for any other. Every `/api/*` request goes through it first, and a failure or defect of `admits`
+refuses the request. `signOut` is the address that ends the caller's session, for a gate that has
+one.
 */
 export class Gate extends Context.Service<
   Gate,
   {
-    readonly allows: (request: HttpServerRequest.HttpServerRequest) => Effect.Effect<boolean>;
+    readonly admits: (
+      request: HttpServerRequest.HttpServerRequest,
+    ) => Effect.Effect<Caller | undefined>;
     readonly signOut?: string | undefined;
   }
 >()("@samebase/alchemy-dashboard/Gate") {}
+
+/** A failed read or write of the UI state. It holds no text of its cause. */
+export class UiStateError extends Data.TaggedError("UiStateError") {}
+
+/**
+The UI state that the dashboard keeps on the server, an optional service: without it the UI keeps
+its state in the browser only. The box changes of the diagrams are one state for every caller, and
+the folded groups of the stack list one state for each person.
+*/
+export class UiState extends Context.Service<
+  UiState,
+  {
+    /** `foldedGroups` is null without a person, or when the person saved none. */
+    readonly read: (person: string | null) => Effect.Effect<
+      {
+        readonly boxes: BoxChanges;
+        readonly foldedGroups: FoldedGroups | null;
+      },
+      UiStateError
+    >;
+    /** Replaces the box changes of `stack`; an empty record removes them. */
+    readonly setBoxes: (
+      stack: string,
+      changes: StackBoxChanges,
+    ) => Effect.Effect<void, UiStateError>;
+    readonly setFoldedGroups: (
+      person: string,
+      groups: FoldedGroups,
+    ) => Effect.Effect<void, UiStateError>;
+  }
+>()("@samebase/alchemy-dashboard/UiState") {}

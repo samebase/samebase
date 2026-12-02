@@ -13,8 +13,9 @@ URLs of a stage output, and the run record of `@samebase/alchemy-kit/run-record`
 ## Use it in a stack
 
 The package gives an Effect, `alchemyDashboard()`, which needs two services: `AlchemyState`, which
-reads the stacks, and `Gate`, which says who may read them. Your own Worker class completes it with
-layers from `@samebase/alchemy-dashboard/cloudflare`:
+reads the stacks, and `Gate`, which says who may read them. A third, `UiState`, is optional: it
+keeps the UI state on the server (see [UI state](#ui-state)). Your own Worker class completes it
+with layers from `@samebase/alchemy-dashboard/cloudflare`:
 
 ```ts
 // src/dashboard.ts
@@ -24,6 +25,7 @@ import {
   AccessGate,
   CloudflareStateStore,
   dashboardWorkerProps,
+  DurableObjectUiState,
 } from "@samebase/alchemy-dashboard/cloudflare";
 import { Effect, Layer } from "effect";
 
@@ -47,7 +49,9 @@ export default class Dashboard extends Cloudflare.Worker<Dashboard>()(
       },
     };
   }),
-  alchemyDashboard().pipe(Effect.provide(Layer.mergeAll(CloudflareStateStore(), AccessGate))),
+  alchemyDashboard().pipe(
+    Effect.provide(Layer.mergeAll(CloudflareStateStore(), AccessGate, DurableObjectUiState)),
+  ),
 ) {}
 ```
 
@@ -81,13 +85,19 @@ access: { policies: [{ decision: "allow", include: [{ emailDomain: "example.com"
   `access` application. The Worker checks the token itself (signature by the team's keys, the
   application's audience, the expiry), so in the seconds after a first deploy, before the Access
   application is in front of the Worker, `/api/*` answers 403 and no data. Cloudflare does not give
-  `ctx.access` to a Worker with static assets, so the gate does not use it. Its sign-out is the
-  Access logout on the dashboard's host, `/cdn-cgi/access/logout`, which ends the Access session.
-- `PublicGate`: lets everyone in. Anyone with the URL sees every stack, stage and resource name of
-  the store. Use it only without `access`.
+  `ctx.access` to a Worker with static assets, so the gate does not use it. The person of a caller
+  is the token's `sub`; a service token has none. Its sign-out is the Access logout on the
+  dashboard's host, `/cdn-cgi/access/logout`, which ends the Access session.
+- `PublicGate`: lets everyone in, as no person. Anyone with the URL sees every stack, stage and
+  resource name of the store, and can change the shared layout of the diagrams. Use it only without
+  `access`.
+- `DurableObjectUiState`: `UiState` in a SQLite Durable Object, `DashboardUiStateObject`, that the
+  Worker hosts. The Worker's name, the class name `DashboardUiState` and the instance name
+  `ui-state` are the address of the data: a new name of one of them starts from an empty state, and
+  removing the Worker removes it.
 - `dashboardWorkerProps`: the compatibility date, the UI as static assets with the single-page
-  fallback, `/api/*` to the Worker first, and observability without invocation logs (a request URL
-  names stacks and stages).
+  fallback, `/api/*` to the Worker first, observability without invocation logs (a request URL names
+  stacks and stages), and Durable Object code updated at once on a deploy.
 
 ## What the Cloudflare account needs
 
@@ -108,10 +118,24 @@ access: { policies: [{ decision: "allow", include: [{ emailDomain: "example.com"
 
 Access on a Worker refuses WebSocket connections; the dashboard uses none.
 
+## UI state
+
+The browser keeps the theme and the panes in its local storage, for that device. It keeps the folded
+groups of the stack list and the moved and resized boxes of the diagrams there too, and draws from
+them at once. With a `UiState`, the server keeps those two as well, and its answer replaces the
+browser's copy on each load:
+
+- The box changes are one state for everyone. The last write of a stack wins; other people's changes
+  show on the next load.
+- The folded groups are one state for each person that the gate names. Without a person they stay in
+  the browser.
+
+Without a `UiState`, the dashboard keeps all of it in the browser only.
+
 ## API
 
-Every route is a `GET` under `/api`, and passes the gate first. Stack names can hold `/`, so they
-are query parameters. The schemas of the answers are in `src/schema.ts`.
+Every route is under `/api`, and passes the gate first. Stack names can hold `/`, so they are query
+parameters. The schemas of the answers are in `src/schema.ts` and `src/uiStateSchema.ts`.
 
 - `/api/health`: `{ ok, stateStoreVersion }`, or `503` when the store cannot be read or has a
   version that the dashboard does not read.
@@ -124,6 +148,13 @@ are query parameters. The schemas of the answers are in `src/schema.ts`.
   and the run record. For a larger stage, `complete: false` with its first 20 rows and `nextAfter`.
 - `/api/stage/rows?stack=<stack>&stage=<stage>&after=<fqn>&limit=<limit>`: the rows strictly after
   `after`, at most 20, and `nextAfter`, null after the last row.
+- `/api/ui-state`: `{ boxes, foldedGroups, personal }`, or `404` when the app gives no `UiState`.
+- `PUT /api/ui-state/boxes?stack=<stack>`: replaces the box changes of the stack; `{}` removes them.
+- `PUT /api/ui-state/folded-groups`: replaces the folded groups of the caller's person, or `409`
+  when the gate names none.
+
+The other routes are `GET`. A `PUT` needs a JSON body of at most 256 KiB and
+`content-type: application/json`, and a request with an `Origin` of another site answers `403`.
 
 Cloudflare allows a Worker request 32 calls to service bindings, so a request reads at most 20 rows
 of the store. The UI reads the other rows of a larger stage and draws the diagram from all of them.
@@ -138,8 +169,9 @@ pnpm --filter @samebase/alchemy-dashboard dev
 ```
 
 The dev server serves the UI and the API over a mock store with sample stacks, through the same
-dashboard Effect, client and sanitizer as the Worker. It needs no Cloudflare account. Set
-`DASHBOARD_SIGN_OUT` to an address to show the sign-out button.
+dashboard Effect, client and sanitizer as the Worker. It needs no Cloudflare account. It keeps the
+UI state in memory, for one person, until it stops. Set `DASHBOARD_SIGN_OUT` to an address to show
+the sign-out button.
 
 The UI in `ui/` is built with [Effect UI](https://github.com/Effect-TS/ui), which is not on npm yet.
 It is pinned to one snapshot build of

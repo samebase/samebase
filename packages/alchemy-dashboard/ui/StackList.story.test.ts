@@ -1,13 +1,12 @@
-import { Component } from "@effect/ui";
 import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing";
 import { Locator, Story } from "@effect/ui/testing";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { ApiError } from "./DashboardApi.ts";
-import { SaveFoldedGroups, StackList, StackListEvents, StackListMessage } from "./StackList.ts";
+import { StackList, StackListEvents, StackListMessage } from "./StackList.ts";
 
 const stacks = ["acme/fleet", "acme/web", "empty", "tools/nightly"];
-const props = { selection: null, initialFoldedGroups: [], diagramButton: false };
+const props = { selection: null, folded: [], diagramButton: false };
 
 describe("StackList", () => {
   it.effect("opens the first stack on start and picks its first stage", () =>
@@ -39,9 +38,9 @@ describe("StackList", () => {
     }),
   );
 
-  it.effect("keeps a fold on the device, and a failed stack picks nothing", () =>
+  it.effect("asks to fold a group, and a failed stack picks nothing", () =>
     Effect.gen(function* () {
-      const s = yield* Story.make(StackList, props);
+      const s = yield* Story.make(StackList, { ...props, folded: ["tools"] });
       s.loaded("stacks", { stacks })
         .loadFailed(
           "stages",
@@ -49,10 +48,7 @@ describe("StackList", () => {
           new ApiError({ message: "The state store request failed" }),
         )
         .send(StackListMessage.ClickedGroup({ group: "acme" }))
-        .expectExact(SaveFoldedGroups);
-      assert.deepStrictEqual(s.pending[0]?.command.args, { groups: ["acme"] });
-      s.resolve(SaveFoldedGroups, Component.noop);
-      assert.deepStrictEqual(s.model.folded, ["acme"]);
+        .emitted(StackListEvents.RequestedFolds({ groups: ["tools", "acme"] }));
       assert.deepStrictEqual(s.current.emitted, []);
     }),
   );
@@ -65,7 +61,7 @@ describe("StackList", () => {
         const s = yield* HtmlScene.make(StackList, {
           ...props,
           selection: { stack: "empty", stage: "x" },
-          initialFoldedGroups: ["acme"],
+          folded: ["acme"],
         });
         s.loaded("stacks", { stacks })
           .loaded("stages", { stack: "empty" }, { stack: "empty", stages: ["x"] })
@@ -89,16 +85,26 @@ describe("StackList", () => {
 
   it.effect("shows a group of the second level with the rest of each name, and folds it", () =>
     Effect.gen(function* () {
+      const tree = { stacks: ["acme/platform/api", "acme/platform/apps/docs", "acme/web"] };
       const s = yield* HtmlScene.make(StackList, {
         ...props,
         selection: { stack: "acme/web", stage: "x" },
       });
-      s.loaded("stacks", { stacks: ["acme/platform/api", "acme/platform/apps/docs", "acme/web"] })
+      s.loaded("stacks", tree)
         .loaded("stages", { stack: "acme/web" }, { stack: "acme/web", stages: ["x"] })
         .expect(HtmlLocator.role("button", { name: "apps/docs" }))
         .toExist()
         .click(HtmlLocator.role("button", { name: "platform" }))
-        .resolve(SaveFoldedGroups, Component.noop)
+        .emitted(StackListEvents.RequestedFolds({ groups: ["acme/platform"] }));
+
+      const folded = yield* HtmlScene.make(StackList, {
+        ...props,
+        selection: { stack: "acme/web", stage: "x" },
+        folded: ["acme/platform"],
+      });
+      folded
+        .loaded("stacks", tree)
+        .loaded("stages", { stack: "acme/web" }, { stack: "acme/web", stages: ["x"] })
         .expect(Locator.text("apps/docs"))
         .toBeAbsent()
         .expect(HtmlLocator.role("button", { name: "web" }))

@@ -39,7 +39,10 @@ describe("alchemyDashboard", () => {
       reads.push(sent.url);
       return mockStateStore()(sent);
     });
-    for (const allows of [() => Effect.succeed(false), () => Effect.die(new Error("gate down"))]) {
+    for (const admits of [
+      () => Effect.succeed(undefined),
+      () => Effect.die(new Error("gate down")),
+    ]) {
       const response = await Effect.runPromise(
         alchemyDashboard().pipe(
           Effect.flatMap(({ fetch }) => fetch),
@@ -48,7 +51,7 @@ describe("alchemyDashboard", () => {
             HttpServerRequest.fromWeb(request("/api/stacks")),
           ),
           Effect.provideService(AlchemyState, state),
-          Effect.provideService(Gate, Gate.of({ allows })),
+          Effect.provideService(Gate, Gate.of({ admits })),
         ),
       ).then((answer) => HttpServerResponse.toWeb(answer));
       expect(response.status).toBe(403);

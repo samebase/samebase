@@ -3,16 +3,15 @@
 // panes. A click on a box selects it, a click on the canvas clears the selection. Hovering or
 // selecting a box dims the boxes and lines that do not touch it. A box in progress pulses, and a box
 // that an answer adds or changes flashes once. The bar on top of a box moves it and the dots at its
-// bottom right resize it, with a mouse or one finger; this device keeps that for every stage of the
+// bottom right resize it, with a mouse or one finger; the app keeps that for every stage of the
 // stack until Reset layout.
-import { Command, Component, Mount, UiSchema } from "@effect/ui";
+import { Component, Mount, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Clock, Maximize, Minus, Plus, RotateCcw } from "lucide";
 import type { DiagramBoxPayload, StagePayload } from "../src/schema.ts";
@@ -30,7 +29,7 @@ import {
   type DiagramLayout,
 } from "./layout.ts";
 import { GetStage } from "./queries.ts";
-import { BOX_CHANGES_KEY, BoxChange, BoxChanges } from "./settings.ts";
+import { BoxChange, StackBoxChanges } from "../src/uiStateSchema.ts";
 
 /** The Alchemy statuses of a row after its last apply finished. */
 const SETTLED = new Set(["created", "updated"]);
@@ -141,14 +140,12 @@ const layoutOf = (diagram: StagePayload["diagram"]) => {
   return layout;
 };
 
-type StackChanges = BoxChanges[string];
-
 /**
 A layout with the stack's changes applied, the last one for each layout, so that the view gets the
 same object while neither changed.
 */
-const arranged = new WeakMap<DiagramLayout, { changes: StackChanges; layout: DiagramLayout }>();
-const arrangedOf = (layout: DiagramLayout, changes: StackChanges | undefined) => {
+const arranged = new WeakMap<DiagramLayout, { changes: StackBoxChanges; layout: DiagramLayout }>();
+const arrangedOf = (layout: DiagramLayout, changes: StackBoxChanges | undefined) => {
   if (changes === undefined) {
     return layout;
   }
@@ -205,21 +202,9 @@ type DiagramMessage = typeof DiagramMessage.Type;
 
 export const DiagramEvents = UiSchema.TaggedEnum({
   RequestedSelect: { box: Schema.NullOr(Schema.String) },
-  /** The boxes of a stack were moved, resized or reset: every change, to start the next diagram. */
-  ChangedBoxes: { changes: BoxChanges },
+  /** The boxes of the stack were moved, resized or reset: every change of the stack. */
+  ChangedBoxes: { stack: Schema.String, changes: StackBoxChanges },
 });
-
-/** Keeps the changes of the boxes on this device. Storage can be off: they then last for this page. */
-export class SaveBoxChanges extends Command.Service<SaveBoxChanges>()("dashboard/SaveBoxChanges", {
-  args: { changes: BoxChanges },
-}) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const store = KeyValueStore.toSchemaStore(yield* KeyValueStore.KeyValueStore, BoxChanges);
-      return ({ changes }) => Effect.ignore(store.set(BOX_CHANGES_KEY, changes));
-    }),
-  );
-}
 
 /**
 What the library does not model on the canvas, reported as plain facts for `update`:
@@ -311,6 +296,27 @@ export const TrackCanvas = Mount.makeStream("TrackCanvas", {}, (node: HTMLDivEle
   ),
 );
 
+/**
+A drag on a box's handle: where it started, the box's change and size then, and the change that it
+makes, which is saved when it ends. `change` is null until the box moves.
+*/
+const BoxDrag = Schema.Struct({
+  box: Schema.String,
+  handle: Handle,
+  pointerId: Schema.Number,
+  ...Point.fields,
+  start: BoxChange,
+  size: Size,
+  change: Schema.NullOr(BoxChange),
+});
+type BoxDrag = typeof BoxDrag.Type;
+
+/** The stack's changes as the diagram shows them, with the change of a drag under way. */
+const shownChanges = (saved: StackBoxChanges | null, drag: BoxDrag | null) =>
+  drag === null || drag.change === null
+    ? (saved ?? undefined)
+    : { ...saved, [drag.box]: drag.change };
+
 const DiagramDef = Html.component({
   name: "Diagram",
   props: Schema.Struct({
@@ -319,24 +325,12 @@ const DiagramDef = Html.component({
     selected: Schema.NullOr(Schema.String),
     /** The stage is live: an answer keeps the pan and zoom. */
     live: Schema.Boolean,
-    initialBoxChanges: BoxChanges,
+    /** The saved changes of the stack's boxes, or null when it has none. */
+    boxChanges: Schema.NullOr(StackBoxChanges),
   }),
   model: Schema.Struct({
     view: View,
-    /** The changes of every stack, saved whole. A stack's object is replaced only when it changes. */
-    boxChanges: BoxChanges,
-    /** A drag on a box's handle: where it started, and the box's change and size then. */
-    boxDrag: Schema.NullOr(
-      Schema.Struct({
-        box: Schema.String,
-        handle: Handle,
-        pointerId: Schema.Number,
-        ...Point.fields,
-        start: BoxChange,
-        size: Size,
-        moved: Schema.Boolean,
-      }),
-    ),
+    boxDrag: Schema.NullOr(BoxDrag),
     /**
     The hash of each box as the last answer showed it, by box id: the memory of the page before,
     which the next answer is compared with. The library keeps no earlier query result.
@@ -364,24 +358,22 @@ const DiagramDef = Html.component({
   },
 });
 
-/** The view that fits the stage's diagram in the canvas, or the current one before both are known. */
-const fitted = DiagramDef.update(($) => {
-  const size = $.model.size;
-  const stage = $.queries.stage;
-  return size === null || !AsyncResult.isSuccess(stage)
-    ? $.model
-    : $.evolve({
-        view: fitView(
-          arrangedOf(layoutOf(stage.value.diagram), $.model.boxChanges[$.props.stack]),
-          size,
-        ),
-      });
-});
+/**
+The view that fits the stage's diagram with `changes` in the canvas, or the current one before both
+are known.
+*/
+const fittedTo = (changes: StackBoxChanges | undefined) =>
+  DiagramDef.update(($) => {
+    const size = $.model.size;
+    const stage = $.queries.stage;
+    return size === null || !AsyncResult.isSuccess(stage)
+      ? $.model
+      : $.evolve({ view: fitView(arrangedOf(layoutOf(stage.value.diagram), changes), size) });
+  });
 
-const savedBoxChanges = DiagramDef.update(($) => {
-  const changes = $.model.boxChanges;
-  return $.run(SaveBoxChanges.make({ changes })).emit(DiagramEvents.ChangedBoxes({ changes }));
-});
+const fitted = DiagramDef.update(($) =>
+  $.combine(fittedTo(shownChanges($.props.boxChanges, $.model.boxDrag))),
+);
 
 const zoomedAtCentre = (factor: number) =>
   DiagramDef.update(($) => {
@@ -761,9 +753,8 @@ const ResourceList = DiagramDef.fragment((h, payload: StagePayload) =>
 );
 
 export const DiagramNoDeps = DiagramDef.make({
-  init: ($) => ({
+  init: () => ({
     view: { x: 0, y: 0, scale: 1 },
-    boxChanges: $.props.initialBoxChanges,
     boxDrag: null,
     shown: {},
     changed: [],
@@ -848,19 +839,20 @@ export const DiagramNoDeps = DiagramDef.make({
     ClickedZoomIn: ($) => $.combine(zoomedAtCentre(1.25)),
     ClickedZoomOut: ($) => $.combine(zoomedAtCentre(0.8)),
     ClickedFit: ($) => $.combine(fitted),
-    ClickedResetLayout: ($) => {
-      const { [$.props.stack]: reset, ...rest } = $.model.boxChanges;
-      return reset === undefined
+    ClickedResetLayout: ($) =>
+      $.props.boxChanges === null
         ? $.model
-        : $.combine(($) => $.evolve({ boxChanges: rest }), savedBoxChanges, fitted);
-    },
+        : $.combine(
+            ($) => $.emit(DiagramEvents.ChangedBoxes({ stack: $.props.stack, changes: {} })),
+            fittedTo(undefined),
+          ),
     // `TrackCanvas` may have heard the same finger come down: it is no touch of the canvas.
     PressedBoxHandle: ($, { box, handle, pointerId, x, y }) => {
       const stage = $.queries.stage;
       if ($.model.boxDrag !== null || !AsyncResult.isSuccess(stage)) {
         return $.model;
       }
-      const changes = $.model.boxChanges[$.props.stack];
+      const changes = $.props.boxChanges ?? undefined;
       const node = arrangedOf(layoutOf(stage.value.diagram), changes).placed.find(
         (placed) => placed.box.id === box,
       );
@@ -876,7 +868,7 @@ export const DiagramNoDeps = DiagramDef.make({
           y,
           start: changes?.[box] ?? { dx: 0, dy: 0, width: null, height: null },
           size: { width: node.width, height: node.height },
-          moved: false,
+          change: null,
         },
         touches: (touches) => touches.filter(({ id }) => id !== pointerId),
         tap: (tap) => (tap?.id === pointerId ? null : tap),
@@ -899,8 +891,7 @@ export const DiagramNoDeps = DiagramDef.make({
               width: within(BOX_WIDTHS, size.width + dx),
               height: within(BOX_HEIGHTS, size.height + dy),
             };
-      const changes = $.model.boxChanges[$.props.stack] ?? {};
-      const known = changes[drag.box];
+      const known = drag.change ?? $.props.boxChanges?.[drag.box];
       if (
         known !== undefined &&
         known.dx === change.dx &&
@@ -910,10 +901,7 @@ export const DiagramNoDeps = DiagramDef.make({
       ) {
         return $.model;
       }
-      return $.evolve({
-        boxChanges: (all) => ({ ...all, [$.props.stack]: { ...changes, [drag.box]: change } }),
-        boxDrag: { ...drag, moved: true },
-      });
+      return $.evolve({ boxDrag: { ...drag, change } });
     },
     // A press on a handle that does not move is a click on the box: zoomed out, the handles cover
     // much of a box.
@@ -922,14 +910,16 @@ export const DiagramNoDeps = DiagramDef.make({
       if (drag === null) {
         return $.model;
       }
-      const { box } = drag;
-      return $.combine(
-        ($) => $.evolve({ boxDrag: null }),
-        drag.moved
-          ? savedBoxChanges
-          : ($) =>
-              $.emit(DiagramEvents.RequestedSelect({ box: box === $.props.selected ? null : box })),
-      );
+      const { box, change } = drag;
+      const step = $.evolve({ boxDrag: null });
+      return change === null
+        ? step.emit(DiagramEvents.RequestedSelect({ box: box === $.props.selected ? null : box }))
+        : step.emit(
+            DiagramEvents.ChangedBoxes({
+              stack: $.props.stack,
+              changes: { ...$.props.boxChanges, [box]: change },
+            }),
+          );
     },
     // The first answer for the stage fits its diagram, and so does each later one, such as a
     // refresh's, while the stage is not live. The boxes that an answer adds or changes flash.
@@ -965,8 +955,10 @@ export const DiagramNoDeps = DiagramDef.make({
     if (payload.diagram.boxes.length === 0) {
       return ResourceList(h, payload);
     }
-    const changes = model.boxChanges[h.props.stack];
-    const layout = arrangedOf(layoutOf(payload.diagram), changes);
+    const layout = arrangedOf(
+      layoutOf(payload.diagram),
+      shownChanges(h.props.boxChanges, model.boxDrag),
+    );
     const { view } = model;
     const mouse = (pointerType: Html.PointerType) => pointerType !== "touch";
     return h.div.class("relative min-w-0 flex-1 overflow-hidden").children(
@@ -1028,7 +1020,7 @@ export const DiagramNoDeps = DiagramDef.make({
           ZoomButton(h, "Fit", DiagramMessage.ClickedFit(), false).children(
             Icon(h, Maximize, "size-4"),
           ),
-          changes !== undefined &&
+          h.props.boxChanges !== null &&
             ZoomButton(h, "Reset layout", DiagramMessage.ClickedResetLayout(), false).children(
               Icon(h, RotateCcw, "size-4"),
             ),
@@ -1038,9 +1030,5 @@ export const DiagramNoDeps = DiagramDef.make({
 });
 
 export const Diagram = DiagramNoDeps.pipe(
-  Component.provide(
-    Layer.mergeAll(GetStage.layer, SaveBoxChanges.layer).pipe(
-      Layer.provide(DashboardApi.layerHttp),
-    ),
-  ),
+  Component.provide(GetStage.layer.pipe(Layer.provide(DashboardApi.layerHttp))),
 );

@@ -7,6 +7,7 @@ import {
   AccessGate,
   CloudflareStateStore,
   dashboardWorkerProps,
+  DurableObjectUiState,
   PublicGate,
 } from "@samebase/alchemy-dashboard/cloudflare";
 import * as Alchemy from "alchemy";
@@ -68,6 +69,8 @@ export default class Dashboard extends Cloudflare.Worker<Dashboard>()(
           : { storeId: secretsStoreId },
     });
     const gate = (yield* allowPublic) ? PublicGate : AccessGate;
-    return yield* alchemyDashboard().pipe(Effect.provide(Layer.mergeAll(store, gate)));
+    return yield* alchemyDashboard().pipe(
+      Effect.provide(Layer.mergeAll(store, gate, DurableObjectUiState)),
+    );
   }),
 ) {}

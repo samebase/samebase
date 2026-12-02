@@ -1,17 +1,25 @@
 import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
+import { buffer } from "node:stream/consumers";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import * as Schema from "effect/Schema";
 import type { Plugin } from "vite";
 import { defineConfig } from "vite-plus";
 import { FIXTURE_STACKS, replayStage } from "./dev/fixtures.ts";
-import { mockStateStore, openGate, serveDashboard, storeClient } from "./dev/mockStateStore.ts";
+import {
+  memoryUiState,
+  mockStateStore,
+  openGate,
+  serveDashboard,
+  storeClient,
+} from "./dev/mockStateStore.ts";
 
 /**
 `/api/*` of the dev server, through the real dashboard, client and sanitizer, over the mock store of
-dev/mockStateStore.ts and a stage that replays a deploy: `vp dev` needs no Cloudflare account.
-`DASHBOARD_SIGN_OUT` gives the gate a sign-out address.
+dev/mockStateStore.ts and a stage that replays a deploy: `vp dev` needs no Cloudflare account. The
+UI state is in memory, for one fixed person, until the server stops. `DASHBOARD_SIGN_OUT` gives the
+gate a sign-out address.
 */
 function mockApi(): Plugin {
   const state = storeClient(
@@ -22,7 +30,8 @@ function mockApi(): Plugin {
       "acme/platform/docs": FIXTURE_STACKS["acme/web"] ?? {},
     }),
   );
-  const gate = openGate(process.env["DASHBOARD_SIGN_OUT"] || undefined);
+  const gate = openGate(process.env["DASHBOARD_SIGN_OUT"] || undefined, "dev");
+  const uiState = memoryUiState();
   return {
     name: "alchemy-dashboard-mock-api",
     configureServer(server) {
@@ -31,16 +40,25 @@ function mockApi(): Plugin {
           next();
           return;
         }
-        const ifNoneMatch = req.headers["if-none-match"];
-        const request = new Request(new URL(req.url, "http://localhost"), {
-          method: req.method ?? "GET",
-          headers: ifNoneMatch === undefined ? {} : { "if-none-match": ifNoneMatch },
-        });
-        void serveDashboard(request, state, gate).then(async (response) => {
-          res.statusCode = response.status;
-          response.headers.forEach((value, key) => res.setHeader(key, value));
-          res.end(await response.text());
-        });
+        const url = new URL(req.url, `http://${req.headers.host ?? "localhost"}`);
+        const method = req.method ?? "GET";
+        const headers = new Headers();
+        for (const name of ["if-none-match", "content-type", "origin"]) {
+          const value = req.headers[name];
+          if (typeof value === "string") {
+            headers.set(name, value);
+          }
+        }
+        void (method === "GET" || method === "HEAD" ? Promise.resolve(null) : buffer(req))
+          .then((body) =>
+            serveDashboard(new Request(url, { method, headers, body }), state, gate, uiState),
+          )
+          .then(async (response) => {
+            res.statusCode = response.status;
+            response.headers.forEach((value, key) => res.setHeader(key, value));
+            res.end(await response.text());
+          })
+          .catch(next);
       });
     },
   };
