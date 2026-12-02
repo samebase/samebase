@@ -1,5 +1,5 @@
-// The stacks of the store, grouped by the text before the first `/`, filtered by name, each with its
-// stages under it when it is open.
+// The stacks of the store as a tree of groups by the parts of their names (see stackGroups.ts),
+// filtered by name, each with its stages under it when it is open.
 import { Command, Component, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import * as Effect from "effect/Effect";
@@ -8,12 +8,20 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { ChevronDown, ChevronRight, PanelLeftClose, Search } from "lucide";
+import {
+  ChevronDown,
+  ChevronRight,
+  GitPullRequest,
+  Layers,
+  PanelLeftClose,
+  Rocket,
+  Search,
+} from "lucide";
 import { DashboardApi } from "./DashboardApi.ts";
 import { Icon } from "./Icon.ts";
 import { GetStacks, GetStages } from "./queries.ts";
 import { FOLDED_GROUPS_KEY, FoldedGroups } from "./settings.ts";
-import { groupStacks } from "./stackGroups.ts";
+import { type StackNode, stackTree } from "./stackGroups.ts";
 import { failureText } from "./failureText.ts";
 
 export const Selection = Schema.Struct({ stack: Schema.String, stage: Schema.String });
@@ -93,11 +101,26 @@ const StackListDef = Html.component({
   },
 });
 
-const Chevron = <M>(h: Html.H<M>, open: boolean) =>
-  Icon(h, open ? ChevronDown : ChevronRight, "mt-0.5 size-4 shrink-0");
+const ICON = "mt-0.5 size-4 shrink-0 text-muted-foreground";
 
-const StageList = StackListDef.fragment((h, stack: string, nested: boolean) => {
-  const inset = nested ? "pl-13" : "pl-8";
+const Chevron = <M>(h: Html.H<M>, open: boolean) =>
+  Icon(h, open ? ChevronDown : ChevronRight, ICON);
+
+/** One step of indent for each level of depth: the width of a chevron and its gap. */
+const STEP_PX = 20;
+const insetPx = (depth: number) => 8 + depth * STEP_PX;
+const indent = (depth: number) => ({ paddingLeft: `${insetPx(depth)}px` });
+
+/** The children of the row at `depth`, with a guide line under that row's chevron. */
+const GUIDE =
+  "relative before:pointer-events-none before:absolute before:inset-y-0 before:left-(--guide) before:border-l";
+const guide = (depth: number) => ({ "--guide": `${insetPx(depth) + 7}px` });
+
+/** The name that Alchemy's CI guide gives the stage of a pull request. */
+const PULL_REQUEST_STAGE = /^pr-\d+$/;
+
+/** The stages of a stack at `depth`, one level under it. */
+const StageList = StackListDef.fragment((h, stack: string, depth: number) => {
   const entry = h.queries.stages.get({ stack });
   if (Option.isNone(entry)) {
     return null;
@@ -106,43 +129,101 @@ const StageList = StackListDef.fragment((h, stack: string, nested: boolean) => {
   return AsyncResult.match(entry.value.result, {
     onInitial: () => null,
     onFailure: (failure) =>
-      h.p.class("py-1 pr-8 text-xs text-destructive", inset).children(failureText(failure)),
+      h.p
+        .class("py-1 pr-8 text-xs text-destructive")
+        .style(indent(depth + 1))
+        .children(failureText(failure)),
     onSuccess: ({ value }) =>
-      h.ul.class("pb-1").children(
-        value.stages.length === 0 &&
-          h.li.class("py-1 pr-8 text-xs text-muted-foreground", inset).children("No stages"),
-        value.stages.map((stage) => {
-          const current = selection?.stack === stack && selection.stage === stage;
-          return h.li.key(stage).children(
-            h.button
-              .attrs({ type: "button", "aria-current": current ? "page" : undefined })
-              .class(
-                "w-full py-1 pr-2 text-left font-mono text-sm hover:bg-muted",
-                inset,
-                current ? "bg-muted font-medium" : "text-muted-foreground",
-              )
-              .on("click", StackListMessage.ClickedStage({ stack, stage }))
-              .children(h.span.class("max-lines-3").children(stage)),
-          );
-        }),
-      ),
+      h.ul
+        .class("pb-1", GUIDE)
+        .style(guide(depth))
+        .children(
+          value.stages.length === 0 &&
+            h.li
+              .class("py-1 pr-8 text-xs text-muted-foreground")
+              .style(indent(depth + 1))
+              .children("No stages"),
+          value.stages.map((stage) => {
+            const current = selection?.stack === stack && selection.stage === stage;
+            return h.li.key(stage).children(
+              h.button
+                .attrs({ type: "button", "aria-current": current ? "page" : undefined })
+                .class(
+                  "flex w-full items-start gap-1 py-1 pr-2 text-left font-mono text-sm hover:bg-muted",
+                  current ? "bg-muted font-medium" : "text-muted-foreground",
+                )
+                .style(indent(depth + 1))
+                .on("click", StackListMessage.ClickedStage({ stack, stage }))
+                .children(
+                  Icon(h, PULL_REQUEST_STAGE.test(stage) ? GitPullRequest : Rocket, ICON),
+                  h.span.class("max-lines-3").children(stage),
+                ),
+            );
+          }),
+        ),
   });
 });
 
-/** A stack with its stages under it when it is open. In a group, `name` is the name without the group. */
+/** A stack with its stages under it when it is open. */
 const StackItem = StackListDef.fragment(
-  (h, expanded: ReadonlyArray<string>, stack: string, name: string, nested: boolean) => {
+  (h, expanded: ReadonlyArray<string>, stack: string, label: string, depth: number) => {
     const open = expanded.includes(stack);
     return h.li.key(`stack:${stack}`).children(
       h.button
-        .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
+        .attrs({ type: "button", "aria-expanded": open ? "true" : "false", title: stack })
         .class(
           "flex w-full items-start gap-1 py-1.5 pr-2 text-left font-mono text-sm hover:bg-muted",
-          nested ? "pl-7" : "pl-2",
         )
+        .style(indent(depth))
         .on("click", StackListMessage.ClickedStack({ stack }))
-        .children(Chevron(h, open), h.span.class("max-lines-3").children(name)),
-      open && StageList(h, stack, nested),
+        .children(
+          Chevron(h, open),
+          Icon(h, Layers, ICON),
+          h.span.class("max-lines-3").children(label),
+        ),
+      open && StageList(h, stack, depth),
+    );
+  },
+);
+
+/** What the rows of the tree need from the view. */
+type TreeState = {
+  readonly expanded: ReadonlyArray<string>;
+  readonly folded: ReadonlyArray<string>;
+  readonly matches: (stack: string) => boolean;
+  /** While a filter is set every group is open. */
+  readonly filtering: boolean;
+};
+
+const stacksIn = (node: StackNode): ReadonlyArray<string> =>
+  node.kind === "stack" ? [node.stack] : node.children.flatMap(stacksIn);
+
+/** A row of the tree with the rows under it, or nothing when no stack in it matches the filter. */
+const TreeItem = StackListDef.fragment(
+  (h, state: TreeState, node: StackNode, depth: number): ReturnType<typeof StackItem> | null => {
+    if (node.kind === "stack") {
+      return state.matches(node.stack)
+        ? StackItem(h, state.expanded, node.stack, node.label, depth)
+        : null;
+    }
+    if (!stacksIn(node).some(state.matches)) {
+      return null;
+    }
+    const open = state.filtering || !state.folded.includes(node.key);
+    return h.li.key(`group:${node.key}`).children(
+      h.button
+        .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
+        .class(
+          "flex w-full items-start gap-1 py-1.5 pr-2 text-left text-sm text-muted-foreground hover:bg-muted",
+        )
+        .style(indent(depth))
+        .on("click", StackListMessage.ClickedGroup({ group: node.key }))
+        .children(Chevron(h, open), h.span.class("max-lines-3").children(node.label)),
+      open &&
+        h.ul
+          .class(GUIDE)
+          .style(guide(depth))
+          .children(node.children.map((child) => TreeItem(h, state, child, depth + 1))),
     );
   },
 );
@@ -231,33 +312,19 @@ export const StackListNoDeps = StackListDef.make({
             .class("px-3 py-2 text-sm text-muted-foreground")
             .children(stacks.length === 0 ? "No stacks" : "No stack matches"),
         h.ul.children(
-          groupStacks(stacks ?? []).map((entry) => {
-            if (entry.kind === "stack") {
-              return matches(entry.stack)
-                ? StackItem(h, model.expanded, entry.stack, entry.stack, false)
-                : null;
-            }
-            const members = entry.stacks.filter(matches);
-            if (members.length === 0) {
-              return null;
-            }
-            const open = needle !== "" || !model.folded.includes(entry.group);
-            return h.li.key(`group:${entry.group}`).children(
-              h.button
-                .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
-                .class(
-                  "flex w-full items-start gap-1 px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-muted",
-                )
-                .on("click", StackListMessage.ClickedGroup({ group: entry.group }))
-                .children(Chevron(h, open), h.span.class("max-lines-3").children(entry.group)),
-              open &&
-                h.ul.children(
-                  members.map((stack) =>
-                    StackItem(h, model.expanded, stack, stack.slice(entry.group.length + 1), true),
-                  ),
-                ),
-            );
-          }),
+          stackTree(stacks ?? []).map((node) =>
+            TreeItem(
+              h,
+              {
+                expanded: model.expanded,
+                folded: model.folded,
+                matches,
+                filtering: needle !== "",
+              },
+              node,
+              0,
+            ),
+          ),
         ),
       );
   },

@@ -15,7 +15,12 @@ dev/mockStateStore.ts and a stage that replays a deploy: `vp dev` needs no Cloud
 */
 function mockApi(): Plugin {
   const state = storeClient(
-    mockStateStore({ ...FIXTURE_STACKS, "acme/replay": { deploy: replayStage() } }),
+    mockStateStore({
+      ...FIXTURE_STACKS,
+      "acme/replay": { deploy: replayStage() },
+      // With acme/platform/api, a group of the second level.
+      "acme/platform/docs": FIXTURE_STACKS["acme/web"] ?? {},
+    }),
   );
   const gate = openGate(process.env["DASHBOARD_SIGN_OUT"] || undefined);
   return {
