@@ -38,29 +38,32 @@ const caller = (person: string | null, uiState: UiState["Service"] | undefined) 
 });
 
 const moved = { "Worker 00": { dx: 10, dy: -4, width: null, height: 120 } };
+const STACK_LIST = "/api/ui-state/stack-list";
+const emptyList = JSON.stringify({ foldedGroups: [], openStacks: [] });
 
 describe("/api/ui-state", () => {
-  it("keeps the box changes for everyone and the folded groups for each person", async () => {
+  it("keeps the box changes for everyone and the stack list for each person", async () => {
     const uiState = memoryUiState();
     const ada = caller("ada", uiState);
     const grace = caller("grace", uiState);
     expect(await ada.get()).toEqual({
       status: 200,
-      body: { boxes: {}, foldedGroups: null, personal: true },
+      body: { boxes: {}, stackList: null, personal: true },
     });
 
     expect(await ada.put("/api/ui-state/boxes?stack=acme%2Ffleet", JSON.stringify(moved))).toBe(
       204,
     );
-    expect(await ada.put("/api/ui-state/folded-groups", JSON.stringify(["acme"]))).toBe(204);
+    const adaList = { foldedGroups: ["acme"], openStacks: ["tools/nightly"] };
+    expect(await ada.put(STACK_LIST, JSON.stringify(adaList))).toBe(204);
     expect((await ada.get()).body).toEqual({
       boxes: { "acme/fleet": moved },
-      foldedGroups: ["acme"],
+      stackList: adaList,
       personal: true,
     });
     expect((await grace.get()).body).toEqual({
       boxes: { "acme/fleet": moved },
-      foldedGroups: null,
+      stackList: null,
       personal: true,
     });
 
@@ -69,14 +72,14 @@ describe("/api/ui-state", () => {
     expect((await ada.get()).body).toMatchObject({ boxes: {} });
   });
 
-  it("keeps no folded groups for a caller that the gate names no person", async () => {
+  it("keeps no stack list for a caller that the gate names no person", async () => {
     const uiState = memoryUiState();
     const anyone = caller(null, uiState);
-    expect(await anyone.put("/api/ui-state/folded-groups", "[]")).toBe(409);
+    expect(await anyone.put(STACK_LIST, emptyList)).toBe(409);
     expect(await anyone.put("/api/ui-state/boxes?stack=web", JSON.stringify(moved))).toBe(204);
     expect(await anyone.get()).toEqual({
       status: 200,
-      body: { boxes: { web: moved }, foldedGroups: null, personal: false },
+      body: { boxes: { web: moved }, stackList: null, personal: false },
     });
   });
 
@@ -87,31 +90,34 @@ describe("/api/ui-state", () => {
     expect(await boxes(JSON.stringify({ "Worker 00": { dx: "1" } }))).toBe(400);
     expect(await boxes(`{"Worker 00":{"dx":1e999,"dy":0,"width":null,"height":null}}`)).toBe(400);
     expect(await boxes(`{"Worker 00":{"dx":0,"dy":0,"width":-5,"height":null}}`)).toBe(400);
-    expect(await ada.put("/api/ui-state/folded-groups", JSON.stringify(["x".repeat(70_000)]))).toBe(
-      413,
-    );
+    expect(await ada.put(STACK_LIST, JSON.stringify(["acme"]))).toBe(400);
+    expect(
+      await ada.put(
+        STACK_LIST,
+        JSON.stringify({ foldedGroups: ["x".repeat(70_000)], openStacks: [] }),
+      ),
+    ).toBe(413);
     expect(await ada.put("/api/ui-state/boxes", "{}")).toBe(400);
-    expect((await ada.get()).body).toMatchObject({ boxes: {}, foldedGroups: null });
+    expect((await ada.get()).body).toMatchObject({ boxes: {}, stackList: null });
   });
 
   it("refuses a write from another site, of another type, or by another method", async () => {
     const ada = caller("ada", memoryUiState());
-    const path = "/api/ui-state/folded-groups";
-    expect(await ada.put(path, "[]", { origin: "https://evil.example" })).toBe(403);
-    expect(await ada.put(path, "[]", { "content-type": "text/plain" })).toBe(415);
+    expect(await ada.put(STACK_LIST, emptyList, { origin: "https://evil.example" })).toBe(403);
+    expect(await ada.put(STACK_LIST, emptyList, { "content-type": "text/plain" })).toBe(415);
     const post = await serveDashboard(
-      new Request(`${ORIGIN}${path}`, { method: "POST", body: "[]" }),
+      new Request(`${ORIGIN}${STACK_LIST}`, { method: "POST", body: emptyList }),
       state,
       openGate(undefined, "ada"),
       memoryUiState(),
     );
     expect(post.status).toBe(405);
-    expect((await ada.get()).body).toMatchObject({ foldedGroups: null });
+    expect((await ada.get()).body).toMatchObject({ stackList: null });
   });
 
   it("answers 404 when the app gives no UiState", async () => {
     const ada = caller("ada", undefined);
     expect((await ada.get()).status).toBe(404);
-    expect(await ada.put("/api/ui-state/folded-groups", "[]")).toBe(404);
+    expect(await ada.put(STACK_LIST, emptyList)).toBe(404);
   });
 });

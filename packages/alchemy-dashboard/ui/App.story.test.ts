@@ -11,10 +11,10 @@ import {
   CheckStage,
   LoadUiState,
   PutBoxChanges,
-  PutFoldedGroups,
+  PutStackList,
   ReloadStage,
   SaveBoxChanges,
-  SaveFoldedGroups,
+  SaveStackList,
   SavePanes,
 } from "./App.ts";
 import { DashboardRoute } from "./routes.ts";
@@ -44,7 +44,7 @@ const props = (phone: boolean) => ({
   route: route({}),
   initialTheme: null,
   initialPanes: DEFAULT_PANES,
-  initialFoldedGroups: [],
+  initialStackList: { foldedGroups: [], openStacks: [] },
   initialBoxChanges: {},
   initialPhone: phone,
 });
@@ -144,30 +144,36 @@ describe("App", () => {
     Effect.gen(function* () {
       const local = { dx: 1, dy: 1, width: null, height: null };
       const shared = { dx: 40, dy: 0, width: 300, height: null };
+      const saved = { foldedGroups: ["acme"], openStacks: ["acme/web"] };
       const s = yield* Story.make(AppNoDeps, {
         ...props(false),
-        initialFoldedGroups: ["tools"],
+        initialStackList: { foldedGroups: ["tools"], openStacks: [] },
         initialBoxChanges: { "acme/web": { "Worker 00": local } },
       });
+      // The stack that opens by default is kept on this device only, and the answer replaces it.
       s.loaded("stacks", { stacks: [] })
+        .keepPending(LoadUiState)
+        .send(AppMessage.RevealedStackList({ stack: "acme/fleet" }))
+        .expectExact(LoadUiState, SaveStackList)
+        .resolve(SaveStackList, Component.noop)
         .resolve(
           LoadUiState,
           AppMessage.SucceededLoadUiState({
             state: {
               boxes: { "acme/fleet": { "Worker 00": shared } },
-              foldedGroups: ["acme"],
+              stackList: saved,
               personal: true,
             },
           }),
         )
-        .expectExact(SaveBoxChanges, SaveFoldedGroups);
+        .expectExact(SaveBoxChanges, SaveStackList);
       assert.deepStrictEqual(
         s.pending.map(({ command }) => command.args),
-        [{ changes: { "acme/fleet": { "Worker 00": shared } } }, { groups: ["acme"] }],
+        [{ changes: { "acme/fleet": { "Worker 00": shared } } }, { state: saved }],
       );
       assert.deepStrictEqual(s.model.boxChanges, { "acme/fleet": { "Worker 00": shared } });
-      assert.deepStrictEqual(s.model.foldedGroups, ["acme"]);
-      s.resolve(SaveBoxChanges, Component.noop).resolve(SaveFoldedGroups, Component.noop);
+      assert.deepStrictEqual(s.model.stackList, saved);
+      s.resolve(SaveBoxChanges, Component.noop).resolve(SaveStackList, Component.noop);
 
       // Reset layout removes the stack's entry here and on the server.
       s.send(AppMessage.ChangedBoxesDiagram({ stack: "acme/fleet", changes: {} })).expectExact(
@@ -180,11 +186,11 @@ describe("App", () => {
       );
       s.resolve(SaveBoxChanges, Component.noop)
         .resolve(PutBoxChanges, Component.noop)
-        .send(AppMessage.RequestedFoldsStackList({ groups: [] }))
-        .expectExact(SaveFoldedGroups, PutFoldedGroups)
-        .resolve(SaveFoldedGroups, Component.noop)
-        .resolve(PutFoldedGroups, Component.noop);
-      assert.deepStrictEqual(s.model.foldedGroups, []);
+        .send(AppMessage.RequestedStateStackList({ state: { foldedGroups: [], openStacks: [] } }))
+        .expectExact(SaveStackList, PutStackList)
+        .resolve(SaveStackList, Component.noop)
+        .resolve(PutStackList, Component.noop);
+      assert.deepStrictEqual(s.model.stackList, { foldedGroups: [], openStacks: [] });
     }),
   );
 
@@ -204,7 +210,7 @@ describe("App", () => {
           AppMessage.SucceededLoadUiState({
             state: {
               boxes: { "acme/fleet": { "Worker 00": theirs }, "acme/web": { "Worker 00": theirs } },
-              foldedGroups: null,
+              stackList: null,
               personal: true,
             },
           }),

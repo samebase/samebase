@@ -10,7 +10,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { accessTokenGate } from "./accessJwt.ts";
 import { AlchemyState, Gate, MAX_BOX_STACKS, UiState, UiStateError } from "./services.ts";
-import { FoldedGroups, StackBoxChanges } from "./uiStateSchema.ts";
+import { StackBoxChanges, StackListState } from "./uiStateSchema.ts";
 import {
   DEFAULT_STATE_STORE_WORKER,
   stateStoreClient,
@@ -92,14 +92,14 @@ const UI_STATE_CLASS = "DashboardUiState";
 const UI_STATE_INSTANCE = "ui-state";
 
 const BOXES_PREFIX = "boxes:";
-const FOLDED_PREFIX = "folded:";
+const STACK_LIST_PREFIX = "stackList:";
 
 const readStackBoxChanges = Schema.decodeUnknownOption(StackBoxChanges);
-const readFoldedGroups = Schema.decodeUnknownOption(FoldedGroups);
+const readStackList = Schema.decodeUnknownOption(StackListState);
 
 /**
 The one object that keeps the UI state, in the synchronous key-value storage of its SQLite store:
-`boxes:<stack>` holds the box changes of a stack, and `folded:<person>` the folded groups of a
+`boxes:<stack>` holds the box changes of a stack, and `stackList:<person>` the stack list of a
 person.
 */
 export class DashboardUiStateObject extends Cloudflare.DurableObject<DashboardUiStateObject>()(
@@ -120,11 +120,11 @@ export class DashboardUiStateObject extends Cloudflare.DurableObject<DashboardUi
                   : [];
               }),
             );
-            const folded =
+            const stackList =
               person === null
                 ? Option.none()
-                : readFoldedGroups(kv.get(`${FOLDED_PREFIX}${person}`));
-            return { boxes, foldedGroups: Option.getOrNull(folded) };
+                : readStackList(kv.get(`${STACK_LIST_PREFIX}${person}`));
+            return { boxes, stackList: Option.getOrNull(stackList) };
           }),
         /** False when it would add a stack past `MAX_BOX_STACKS`, and stores nothing then. */
         setBoxes: (stack: string, changes: StackBoxChanges) =>
@@ -143,8 +143,8 @@ export class DashboardUiStateObject extends Cloudflare.DurableObject<DashboardUi
             kv.put(key, changes);
             return true;
           }),
-        setFoldedGroups: (person: string, groups: FoldedGroups) =>
-          Effect.sync(() => kv.put(`${FOLDED_PREFIX}${person}`, groups)),
+        setStackList: (person: string, stackList: StackListState) =>
+          Effect.sync(() => kv.put(`${STACK_LIST_PREFIX}${person}`, stackList)),
       };
     });
   }),
@@ -172,7 +172,7 @@ export const DurableObjectUiState = Layer.effect(
         call((object) => object.setBoxes(stack, changes)).pipe(
           Effect.flatMap((stored) => (stored ? Effect.void : Effect.fail(new UiStateError()))),
         ),
-      setFoldedGroups: (person, groups) => call((object) => object.setFoldedGroups(person, groups)),
+      setStackList: (person, stackList) => call((object) => object.setStackList(person, stackList)),
     });
   }),
 );

@@ -1,5 +1,6 @@
 // The stacks of the store as a tree of groups by the parts of their names (see stackGroups.ts),
-// filtered by name, each with its stages under it when it is open.
+// filtered by name, each with its stages under it when it is open. The folded groups and the open
+// stacks are the parent's state, which a click asks to change.
 import { Component, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import * as Layer from "effect/Layer";
@@ -18,7 +19,7 @@ import {
 import { DashboardApi } from "./DashboardApi.ts";
 import { Icon } from "./Icon.ts";
 import { GetStacks, GetStages } from "./queries.ts";
-import { FoldedGroups } from "../src/uiStateSchema.ts";
+import { StackListState } from "../src/uiStateSchema.ts";
 import { type StackNode, stackTree } from "./stackGroups.ts";
 import { failureText } from "./failureText.ts";
 
@@ -38,8 +39,10 @@ export const StackListMessage = UiSchema.TaggedEnum({
 export const StackListEvents = UiSchema.TaggedEnum({
   Picked: Selection.fields,
   RequestedClose: {},
-  /** A group was folded or unfolded: every folded group. */
-  RequestedFolds: { groups: FoldedGroups },
+  /** The person folded a group or opened a stack: the whole next state. */
+  RequestedState: { state: StackListState },
+  /** The stack opened on start when the address names none of the store: a default, not an edit. */
+  Revealed: { stack: Schema.String },
 });
 
 const toggle = (list: ReadonlyArray<string>, item: string) =>
@@ -49,13 +52,12 @@ const StackListDef = Html.component({
   name: "StackList",
   props: Schema.Struct({
     selection: Schema.NullOr(Selection),
-    folded: FoldedGroups,
+    state: StackListState,
     /** On a phone, the way from the stack list back to the diagram. */
     diagramButton: Schema.Boolean,
   }),
   model: Schema.Struct({
     filter: Schema.String,
-    expanded: Schema.Array(Schema.String),
     /** The stack opened on start whose first stage is picked when its stages arrive. */
     opening: Schema.NullOr(Schema.String),
     started: Schema.Boolean,
@@ -73,7 +75,15 @@ const StackListDef = Html.component({
     },
     stages: {
       queryMany: GetStages,
-      args: ({ model }) => model.expanded.map((stack) => ({ stack })),
+      // Only the open stacks that the store has: a saved name can be of a stack that is gone. And
+      // the stack opened on start, which the server's state can close before its stages arrive.
+      args: ({ model, props, queries }) => {
+        const known = AsyncResult.isSuccess(queries.stacks) ? queries.stacks.value.stacks : [];
+        const open = props.state.openStacks.filter((stack) => known.includes(stack));
+        const wanted =
+          model.opening === null || open.includes(model.opening) ? open : [...open, model.opening];
+        return wanted.map((stack) => ({ stack }));
+      },
       onChange: (_results, changes) => {
         const change = changes.find(({ result }) => AsyncResult.isSuccess(result));
         return change === undefined || !AsyncResult.isSuccess(change.result)
@@ -150,15 +160,17 @@ const StageList = StackListDef.fragment((h, stack: string, depth: number) => {
   });
 });
 
-/** A stack with its stages under it when it is open. */
+/** A stack with its stages under it when it is open. Closed, it shows the selection in it. */
 const StackItem = StackListDef.fragment(
-  (h, expanded: ReadonlyArray<string>, stack: string, label: string, depth: number) => {
-    const open = expanded.includes(stack);
+  (h, openStacks: ReadonlyArray<string>, stack: string, label: string, depth: number) => {
+    const open = openStacks.includes(stack);
+    const current = !open && h.props.selection?.stack === stack;
     return h.li.key(`stack:${stack}`).children(
       h.button
         .attrs({ type: "button", "aria-expanded": open ? "true" : "false", title: stack })
         .class(
           "flex w-full items-start gap-1 py-1.5 pr-2 text-left font-mono text-sm hover:bg-muted",
+          current && "bg-muted font-medium",
         )
         .style(indent(depth))
         .on("click", StackListMessage.ClickedStack({ stack }))
@@ -174,8 +186,8 @@ const StackItem = StackListDef.fragment(
 
 /** What the rows of the tree need from the view. */
 type TreeState = {
-  readonly expanded: ReadonlyArray<string>;
-  readonly folded: ReadonlyArray<string>;
+  readonly openStacks: ReadonlyArray<string>;
+  readonly foldedGroups: ReadonlyArray<string>;
   readonly matches: (stack: string) => boolean;
   /** While a filter is set every group is open. */
   readonly filtering: boolean;
@@ -189,13 +201,13 @@ const TreeItem = StackListDef.fragment(
   (h, state: TreeState, node: StackNode, depth: number): ReturnType<typeof StackItem> | null => {
     if (node.kind === "stack") {
       return state.matches(node.stack)
-        ? StackItem(h, state.expanded, node.stack, node.label, depth)
+        ? StackItem(h, state.openStacks, node.stack, node.label, depth)
         : null;
     }
     if (!stacksIn(node).some(state.matches)) {
       return null;
     }
-    const open = state.filtering || !state.folded.includes(node.key);
+    const open = state.filtering || !state.foldedGroups.includes(node.key);
     return h.li.key(`group:${node.key}`).children(
       h.button
         .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
@@ -217,35 +229,47 @@ const TreeItem = StackListDef.fragment(
 export const StackListNoDeps = StackListDef.make({
   init: () => ({
     filter: "",
-    expanded: [],
     opening: null,
     started: false,
   }),
   update: {
     UpdatedFilter: ($, { value }) => $.evolve({ filter: value }),
-    ClickedGroup: ($, { group }) =>
-      $.emit(StackListEvents.RequestedFolds({ groups: toggle($.props.folded, group) })),
+    ClickedGroup: ($, { group }) => {
+      const { state } = $.props;
+      return $.emit(
+        StackListEvents.RequestedState({
+          state: { ...state, foldedGroups: toggle(state.foldedGroups, group) },
+        }),
+      );
+    },
     // A closed stack's failed stages leave the cache with their last watcher, so opening the stack
     // again fetches them again.
-    ClickedStack: ($, { stack }) => $.evolve({ expanded: (expanded) => toggle(expanded, stack) }),
+    ClickedStack: ($, { stack }) => {
+      const { state } = $.props;
+      return $.emit(
+        StackListEvents.RequestedState({
+          state: { ...state, openStacks: toggle(state.openStacks, stack) },
+        }),
+      );
+    },
     ClickedStage: ($, { stack, stage }) =>
       $.evolve({ opening: null }).emit(StackListEvents.Picked({ stack, stage })),
     ClickedDiagram: ($) => $.emit(StackListEvents.RequestedClose()),
-    // On start the stack of the address opens. Without one, or when the store has no such stack,
-    // the first stack opens and its first stage is picked when its stages arrive.
+    // On start, a stack of the address that the store has leaves the open stacks as they are saved.
+    // Otherwise the first stack opens and its first stage is picked when its stages arrive.
     LoadedStacks: ($, { stacks }) => {
       if ($.model.started) {
         return $.model;
       }
       const wanted = $.props.selection?.stack;
-      const stack = wanted !== undefined && stacks.includes(wanted) ? wanted : stacks[0];
-      return stack === undefined
-        ? $.evolve({ started: true })
-        : $.evolve({
-            started: true,
-            expanded: [stack],
-            opening: stack === wanted ? null : stack,
-          });
+      const stack = stacks[0];
+      if ((wanted !== undefined && stacks.includes(wanted)) || stack === undefined) {
+        return $.evolve({ started: true });
+      }
+      const started = $.evolve({ started: true, opening: stack });
+      return $.props.state.openStacks.includes(stack)
+        ? started
+        : started.emit(StackListEvents.Revealed({ stack }));
     },
     LoadedStages: ($, { stack, stages }) => {
       const first = stages[0];
@@ -299,8 +323,8 @@ export const StackListNoDeps = StackListDef.make({
             TreeItem(
               h,
               {
-                expanded: model.expanded,
-                folded: h.props.folded,
+                openStacks: h.props.state.openStacks,
+                foldedGroups: h.props.state.foldedGroups,
                 matches,
                 filtering: needle !== "",
               },

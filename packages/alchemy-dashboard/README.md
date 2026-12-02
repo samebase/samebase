@@ -120,15 +120,15 @@ Access on a Worker refuses WebSocket connections; the dashboard uses none.
 
 ## UI state
 
-The browser keeps the theme and the panes in its local storage, for that device. It keeps the folded
-groups of the stack list and the moved and resized boxes of the diagrams there too, and draws from
-them at once. With a `UiState`, the server keeps those two as well, and its answer replaces the
-browser's copy on each load:
+The browser keeps the theme and the panes in its local storage, for that device. It keeps the stack
+list (its folded groups and open stacks) and the moved and resized boxes of the diagrams there too,
+and draws from them at once. With a `UiState`, the server keeps those two as well, and its answer
+replaces the browser's copy on each load:
 
 - The box changes are one state for everyone. The last write of a stack wins; other people's changes
   show on the next load.
-- The folded groups are one state for each person that the gate names. Without a person they stay in
-  the browser.
+- The stack list is one state for each person that the gate names. Without a person it stays in the
+  browser.
 
 Without a `UiState`, the dashboard keeps all of it in the browser only.
 
@@ -148,12 +148,12 @@ parameters. The schemas of the answers are in `src/schema.ts` and `src/uiStateSc
   and the run record. For a larger stage, `complete: false` with its first 20 rows and `nextAfter`.
 - `/api/stage/rows?stack=<stack>&stage=<stage>&after=<fqn>&limit=<limit>`: the rows strictly after
   `after`, at most 20, and `nextAfter`, null after the last row.
-- `/api/ui-state`: `{ boxes, foldedGroups, personal }`, or `404` when the app gives no `UiState`.
+- `/api/ui-state`: `{ boxes, stackList, personal }`, or `404` when the app gives no `UiState`.
 - `PUT /api/ui-state/boxes?stack=<stack>`: replaces the box changes of the stack; `{}` removes them.
   The store keeps the box changes of at most 200 stacks, and refuses a new stack after that with
   `502`.
-- `PUT /api/ui-state/folded-groups`: replaces the folded groups of the caller's person, or `409`
-  when the gate names none.
+- `PUT /api/ui-state/stack-list`: replaces the stack list of the caller's person,
+  `{ foldedGroups, openStacks }`, or `409` when the gate names none.
 
 The other routes are `GET`. A `PUT` needs a JSON body of at most 64 KiB and
 `content-type: application/json`, and a request with an `Origin` of another site answers `403`.
