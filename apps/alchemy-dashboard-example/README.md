@@ -29,9 +29,10 @@ pnpm --filter @samebase/alchemy-dashboard-example run deploy
 ```
 
 The command builds the UI, then runs `alchemy deploy`. In this repository GitHub Actions runs it:
-`prod` on each push to `main`, and a preview Worker `alchemy-dashboard-pr-<number>` for each pull
-request that changes the dashboard. In a copy of this folder, write your own stack name in
-`alchemy.run.ts`.
+the Worker `alchemy-dashboard-main` at `prod` on each push to `main`, and a preview Worker
+`alchemy-dashboard-pr-<number>` for each pull request that changes the dashboard. In a copy of this
+folder, write your own stack name in `alchemy.run.ts`. For a small stack to start from, see
+[samebase/alchemy-dashboard](https://github.com/samebase/alchemy-dashboard).
 
 By default Cloudflare Access lets in only the members of the Cloudflare account that the stack
 deploys to, and only through the "Cloudflare" login method: the address goes straight to the
@@ -45,14 +46,14 @@ each person's own state stays in their browser.
 
 These variables are optional:
 
-| Variable                     | Effect                                                                               |
-| ---------------------------- | ------------------------------------------------------------------------------------ |
-| `DASHBOARD_ALLOW_PUBLIC`     | `true` deploys without Cloudflare Access, for anyone with the URL                    |
-| `DASHBOARD_NAME`             | The name of the Worker and of its Access application, `alchemy-dashboard` by default |
-| `DASHBOARD_DOMAIN`           | A custom domain in a zone of the account, instead of workers.dev                     |
-| `ALCHEMY_STATE_STORE_WORKER` | The state store's Worker name, `alchemy-state-store` by default                      |
-| `ALCHEMY_SECRETS_STORE_NAME` | The name of the Secrets Store of the store's token                                   |
-| `ALCHEMY_SECRETS_STORE_ID`   | The id of that Secrets Store, instead of its name                                    |
+| Variable                     | Effect                                                                           |
+| ---------------------------- | -------------------------------------------------------------------------------- |
+| `DASHBOARD_ALLOW_PUBLIC`     | `true` deploys without Cloudflare Access, for anyone with the URL                |
+| `DASHBOARD_NAME`             | The name of the Worker and of its Access application, instead of the names above |
+| `DASHBOARD_DOMAIN`           | A custom domain in a zone of the account, instead of workers.dev                 |
+| `ALCHEMY_STATE_STORE_WORKER` | The state store's Worker name, `alchemy-state-store` by default                  |
+| `ALCHEMY_SECRETS_STORE_NAME` | The name of the Secrets Store of the store's token                               |
+| `ALCHEMY_SECRETS_STORE_ID`   | The id of that Secrets Store, instead of its name                                |
 
 Alchemy keeps the state store's token in the account's Secrets Store: it adopts the store that the
 account already has, or makes `default_secrets_store`. Set `ALCHEMY_SECRETS_STORE_NAME` or
