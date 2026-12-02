@@ -2,23 +2,35 @@
 // touch screen two fingers pan and pinch, and one finger is left to the browser, which swipes the
 // panes. A click on a box selects it, a click on the canvas clears the selection. Hovering or
 // selecting a box dims the boxes and lines that do not touch it. A box in progress pulses, and a box
-// that an answer adds or changes flashes once.
-import { Component, Mount, UiSchema } from "@effect/ui";
+// that an answer adds or changes flashes once. The bar on top of a box moves it and the dots at its
+// bottom right resize it, with a mouse or one finger; this device keeps that for every stage of the
+// stack until Reset layout.
+import { Command, Component, Mount, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { Clock, Maximize, Minus, Plus } from "lucide";
+import { Clock, Maximize, Minus, Plus, RotateCcw } from "lucide";
 import type { DiagramBoxPayload, StagePayload } from "../src/schema.ts";
 import { DashboardApi } from "./DashboardApi.ts";
 import { failureText } from "./failureText.ts";
 import { Icon } from "./Icon.ts";
 import { IsometricIcon } from "./IsometricIcon.ts";
-import { curveBetween, layoutDiagram, ownBindings, type DiagramLayout } from "./layout.ts";
+import {
+  arrangeDiagram,
+  bindingText,
+  boxLines,
+  curveBetween,
+  layoutDiagram,
+  ownBindings,
+  type DiagramLayout,
+} from "./layout.ts";
 import { GetStage } from "./queries.ts";
+import { BOX_CHANGES_KEY, BoxChange, BoxChanges } from "./settings.ts";
 
 /** The Alchemy statuses of a row after its last apply finished. */
 const SETTLED = new Set(["created", "updated"]);
@@ -44,6 +56,9 @@ const MAX_SCALE = 2.5;
 const FIT_MARGIN = 32;
 /** A tap moves less than this, in CSS pixels. */
 const TAP_SLOP = 8;
+/** The sizes a box can take, in diagram pixels. */
+const BOX_WIDTHS = { min: 160, max: 640 };
+const BOX_HEIGHTS = { min: 72, max: 800 };
 
 const View = Schema.Struct({ x: Schema.Number, y: Schema.Number, scale: Schema.Number });
 type View = typeof View.Type;
@@ -53,8 +68,11 @@ const Touch = Schema.Struct({ id: Schema.Number, x: Schema.Number, y: Schema.Num
 type Touch = typeof Touch.Type;
 const Size = Schema.Struct({ width: Schema.Number, height: Schema.Number });
 type Size = typeof Size.Type;
+const Handle = Schema.Literals(["move", "resize"]);
 
 const clamp = (scale: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
+const within = ({ min, max }: { min: number; max: number }, value: number) =>
+  Math.min(max, Math.max(min, value));
 
 /** The view that shows the whole diagram in a canvas of `size`, at most at 1. */
 const fitView = (layout: DiagramLayout, { width, height }: Size): View => {
@@ -65,7 +83,11 @@ const fitView = (layout: DiagramLayout, { width, height }: Size): View => {
       1,
     ),
   );
-  return { scale, x: (width - layout.width * scale) / 2, y: (height - layout.height * scale) / 2 };
+  return {
+    scale,
+    x: (width - layout.width * scale) / 2 - layout.x * scale,
+    y: (height - layout.height * scale) / 2 - layout.y * scale,
+  };
 };
 
 /** `view` zoomed by `factor`, keeping the canvas point (cx, cy) in place. */
@@ -101,8 +123,7 @@ const layoutOf = (diagram: StagePayload["diagram"]) => {
       box.id,
       box.namespace,
       box.urls.length > 0,
-      box.link !== null,
-      ownBindings(box).length,
+      boxLines(box),
       box.folded.length,
     ]),
   ]);
@@ -118,6 +139,26 @@ const layoutOf = (diagram: StagePayload["diagram"]) => {
     layoutsByShape.delete(old);
   }
   return layout;
+};
+
+type StackChanges = BoxChanges[string];
+
+/**
+A layout with the stack's changes applied, the last one for each layout, so that the view gets the
+same object while neither changed.
+*/
+const arranged = new WeakMap<DiagramLayout, { changes: StackChanges; layout: DiagramLayout }>();
+const arrangedOf = (layout: DiagramLayout, changes: StackChanges | undefined) => {
+  if (changes === undefined) {
+    return layout;
+  }
+  const known = arranged.get(layout);
+  if (known?.changes === changes) {
+    return known.layout;
+  }
+  const result = arrangeDiagram(layout, changes);
+  arranged.set(layout, { changes, layout: result });
+  return result;
 };
 
 /** A short hash of what a box shows, to tell an answer that changed it. */
@@ -148,13 +189,37 @@ export const DiagramMessage = UiSchema.TaggedEnum({
   ClickedZoomIn: {},
   ClickedZoomOut: {},
   ClickedFit: {},
+  ClickedResetLayout: {},
+  /** A press on the move or resize handle of a box. Points are in the viewport. */
+  PressedBoxHandle: {
+    box: Schema.String,
+    handle: Handle,
+    pointerId: Schema.Number,
+    ...Point.fields,
+  },
+  MovedBoxHandle: Point.fields,
+  ReleasedBoxHandle: {},
   LoadedStage: {},
 });
 type DiagramMessage = typeof DiagramMessage.Type;
 
 export const DiagramEvents = UiSchema.TaggedEnum({
   RequestedSelect: { box: Schema.NullOr(Schema.String) },
+  /** The boxes of a stack were moved, resized or reset: every change, to start the next diagram. */
+  ChangedBoxes: { changes: BoxChanges },
 });
+
+/** Keeps the changes of the boxes on this device. Storage can be off: they then last for this page. */
+export class SaveBoxChanges extends Command.Service<SaveBoxChanges>()("dashboard/SaveBoxChanges", {
+  args: { changes: BoxChanges },
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const store = KeyValueStore.toSchemaStore(yield* KeyValueStore.KeyValueStore, BoxChanges);
+      return ({ changes }) => Effect.ignore(store.set(BOX_CHANGES_KEY, changes));
+    }),
+  );
+}
 
 /**
 What the library does not model on the canvas, reported as plain facts for `update`:
@@ -254,9 +319,24 @@ const DiagramDef = Html.component({
     selected: Schema.NullOr(Schema.String),
     /** The stage is live: an answer keeps the pan and zoom. */
     live: Schema.Boolean,
+    initialBoxChanges: BoxChanges,
   }),
   model: Schema.Struct({
     view: View,
+    /** The changes of every stack, saved whole. A stack's object is replaced only when it changes. */
+    boxChanges: BoxChanges,
+    /** A drag on a box's handle: where it started, and the box's change and size then. */
+    boxDrag: Schema.NullOr(
+      Schema.Struct({
+        box: Schema.String,
+        handle: Handle,
+        pointerId: Schema.Number,
+        ...Point.fields,
+        start: BoxChange,
+        size: Size,
+        moved: Schema.Boolean,
+      }),
+    ),
     /**
     The hash of each box as the last answer showed it, by box id: the memory of the page before,
     which the next answer is compared with. The library keeps no earlier query result.
@@ -290,7 +370,17 @@ const fitted = DiagramDef.update(($) => {
   const stage = $.queries.stage;
   return size === null || !AsyncResult.isSuccess(stage)
     ? $.model
-    : $.evolve({ view: fitView(layoutOf(stage.value.diagram), size) });
+    : $.evolve({
+        view: fitView(
+          arrangedOf(layoutOf(stage.value.diagram), $.model.boxChanges[$.props.stack]),
+          size,
+        ),
+      });
+});
+
+const savedBoxChanges = DiagramDef.update(($) => {
+  const changes = $.model.boxChanges;
+  return $.run(SaveBoxChanges.make({ changes })).emit(DiagramEvents.ChangedBoxes({ changes }));
 });
 
 const zoomedAtCentre = (factor: number) =>
@@ -316,110 +406,173 @@ const boxAnimation = (busy: boolean, flash: boolean) =>
         ? "animate-live-flash motion-reduce:animate-none"
         : null;
 
+/** The `max-lines-*` class of a text with `count` lines, as whole names that Tailwind finds. */
+const maxLines = (count: number) =>
+  count >= 3 ? "max-lines-3" : count === 2 ? "max-lines-2" : "max-lines-1";
+
+/**
+A box with a set size shows its texts whole and clips what does not fit; otherwise each text keeps
+the lines that the layout gave it.
+*/
 const DiagramBox = DiagramDef.fragment(
-  (h, box: DiagramBoxPayload, index: number, open: boolean, dim: boolean, flash: boolean) => {
+  (h, box: DiagramBoxPayload, index: number, open: boolean, flash: boolean, sized: boolean) => {
     const unsettled = box.statuses.filter((status) => !SETTLED.has(status));
     const bindings = ownBindings(box);
-    return (
-      h.div
-        .attr("data-box", "")
-        .class(
-          "relative flex h-full flex-col border bg-background p-[0.625em] transition-opacity",
-          open && "border-foreground",
-          dim && "opacity-40",
-          boxAnimation(
-            box.statuses.some((status) => IN_PROGRESS.has(status)),
-            flash,
-          ),
-        )
-        // A press on a box is the box's: an event goes only to the innermost element with a
-        // handler for it, so the canvas starts no drag.
-        .on("pointerdown", () => undefined)
-        .on("pointerenter", ({ pointerType }) =>
-          pointerType === "touch" ? undefined : DiagramMessage.EnteredBox({ box: box.id }),
-        )
-        .on("pointerleave", ({ pointerType }) =>
-          pointerType === "touch" ? undefined : DiagramMessage.LeftBox({ box: box.id }),
-        )
-        .children(
-          h.div.class("flex h-[3.125em] items-center gap-[0.625em]").children(
-            IsometricIcon(h, {
-              resourceType: box.resourceType,
-              category: box.category,
-              icon: box.icon,
-              id: `iso-box-${index}`,
-            }),
-            h.div.class("min-w-0 flex-1").children(
-              h.button
-                .attrs({ type: "button", "aria-pressed": open ? "true" : "false" })
-                .class(
-                  "cursor-pointer text-left font-mono text-[0.8125em] leading-[1.3] font-medium after:absolute after:inset-0",
-                )
-                .on("click", DiagramMessage.ClickedBox({ box: box.id }))
-                .children(h.span.class("max-lines-2").children(box.name)),
-              h.div
-                .class(
-                  "flex items-center gap-[0.5em] text-[0.75em] leading-[1.33] text-muted-foreground",
-                )
-                .children(
-                  h.span.class("truncate").children(box.typeName),
-                  box.schedule !== null &&
-                    h.span
-                      .class("shrink-0")
-                      .attr("title", box.schedule)
-                      .children(
-                        Icon(h, Clock, "size-[1em]"),
-                        h.span.class("sr-only").children(box.schedule),
-                      ),
-                  unsettled.length > 0 &&
-                    h.span
-                      .class("shrink-0 text-amber-700 dark:text-amber-300")
-                      .children(unsettled.join(", ")),
-                ),
-            ),
-          ),
-          box.link !== null &&
-            h.a
-              .class("relative mt-[0.5em] truncate font-mono text-[0.75em] leading-[1.5] underline")
-              .attrs({ href: box.link, title: box.link, target: "_blank", rel: "noreferrer" })
-              .children(new URL(box.link).host),
-          bindings.length > 0 &&
-            h.ul
-              .class("mt-[0.667em] text-[0.75em] leading-[1.667]")
-              .attr("aria-label", "Bindings")
+    const lines = boxLines(box);
+    const limit = (count: number) => (sized ? "wrap-anywhere" : maxLines(count));
+    return h.div
+      .class(
+        "relative flex h-full flex-col border bg-background p-[0.625em]",
+        open && "border-foreground",
+        sized && "overflow-hidden",
+        boxAnimation(
+          box.statuses.some((status) => IN_PROGRESS.has(status)),
+          flash,
+        ),
+      )
+      .children(
+        h.div.class("flex min-h-[3.125em] items-center gap-[0.625em]").children(
+          IsometricIcon(h, {
+            resourceType: box.resourceType,
+            category: box.category,
+            icon: box.icon,
+            id: `iso-box-${index}`,
+          }),
+          h.div.class("min-w-0 flex-1").children(
+            h.button
+              .attrs({ type: "button", "aria-pressed": open ? "true" : "false" })
+              .class(
+                "cursor-pointer text-left font-mono text-[0.8125em] leading-[1.3] font-medium after:absolute after:inset-0",
+              )
+              .on("click", DiagramMessage.ClickedBox({ box: box.id }))
+              .children(h.span.class(limit(lines.name)).children(box.name)),
+            h.div
+              .class(
+                "flex items-center gap-[0.5em] text-[0.75em] leading-[1.33] text-muted-foreground",
+              )
               .children(
-                bindings.map((binding) =>
-                  h.li
-                    .key(binding.name)
-                    .class("flex min-w-0 items-center gap-[0.5em]")
-                    .attr(
-                      "title",
-                      [binding.name, binding.kind, binding.target].filter(Boolean).join(" "),
-                    )
+                h.span.class(limit(lines.typeName)).children(box.typeName),
+                box.schedule !== null &&
+                  h.span
+                    .class("shrink-0")
+                    .attr("title", box.schedule)
                     .children(
-                      Icon(h, binding.icon, "size-[1.167em] shrink-0 text-muted-foreground"),
-                      // One line each: the layout gives a binding 20 px.
-                      h.span
-                        .class("max-w-[60%] shrink-0 truncate font-mono")
-                        .children(binding.name),
-                      h.span
-                        .class("truncate text-muted-foreground")
-                        .children(
-                          binding.kind,
-                          binding.target !== null &&
-                            h.span.class("font-mono").children(` ${binding.target}`),
-                        ),
+                      Icon(h, Clock, "size-[1em]"),
+                      h.span.class("sr-only").children(box.schedule),
                     ),
-                ),
+                unsettled.length > 0 &&
+                  h.span
+                    .class("shrink-0 text-amber-700 dark:text-amber-300")
+                    .children(unsettled.join(", ")),
               ),
-          box.folded.length > 0 &&
-            h.span
-              .class("mt-[0.333em] text-[0.75em] leading-[1.33] text-muted-foreground")
-              .children(`${box.folded.length} more`),
-        )
-    );
+          ),
+        ),
+        box.link !== null &&
+          h.a
+            .class(
+              "relative mt-[0.5em] font-mono text-[0.75em] leading-[1.5] underline",
+              limit(lines.link),
+            )
+            .attrs({ href: box.link, title: box.link, target: "_blank", rel: "noreferrer" })
+            .children(new URL(box.link).host),
+        bindings.length > 0 &&
+          h.ul
+            .class("mt-[0.667em] text-[0.75em] leading-[1.667]")
+            .attr("aria-label", "Bindings")
+            .children(
+              bindings.map((binding, at) =>
+                h.li
+                  .key(binding.name)
+                  .class("flex min-w-0 items-start gap-[0.5em]")
+                  .attr("title", bindingText(binding))
+                  .children(
+                    Icon(
+                      h,
+                      binding.icon,
+                      "mt-[0.25em] size-[1.167em] shrink-0 text-muted-foreground",
+                    ),
+                    h.span
+                      .class(limit(lines.bindings[at] ?? 1))
+                      .children(
+                        h.span.class("font-mono").children(binding.name),
+                        h.span
+                          .class("text-muted-foreground")
+                          .children(
+                            ` ${binding.kind}`,
+                            binding.target !== null &&
+                              h.span.class("font-mono").children(` ${binding.target}`),
+                          ),
+                      ),
+                  ),
+              ),
+            ),
+        box.folded.length > 0 &&
+          h.span
+            .class("mt-[0.333em] text-[0.75em] leading-[1.33] text-muted-foreground")
+            .children(`${box.folded.length} more`),
+      );
   },
 );
+
+/**
+The move bar on top of a box and the resize grip at its bottom right, over the box's button. A press
+captures the pointer, so the drag goes on wherever it moves. `dragging` is the pointer that drags
+this box.
+*/
+const BoxHandles = DiagramDef.fragment((h, box: string, dragging: number | null) => {
+  const handle = (kind: typeof Handle.Type) =>
+    h.div
+      .attr("aria-hidden", "true")
+      .on(
+        "pointerdown",
+        ({ button, pointerId, x, y }) =>
+          button === 0
+            ? DiagramMessage.PressedBoxHandle({ box, handle: kind, pointerId, x, y })
+            : undefined,
+        { capturePointer: true },
+      )
+      .on("pointermove", ({ pointerId, x, y }) =>
+        pointerId === dragging ? DiagramMessage.MovedBoxHandle({ x, y }) : undefined,
+      )
+      .on("pointerup", ({ pointerId }) =>
+        pointerId === dragging ? DiagramMessage.ReleasedBoxHandle() : undefined,
+      )
+      .on("pointercancel", ({ pointerId }) =>
+        pointerId === dragging ? DiagramMessage.ReleasedBoxHandle() : undefined,
+      );
+  return [
+    handle("move")
+      .key("move")
+      .class(
+        "absolute inset-x-0 top-0 z-10 flex h-[0.75em] cursor-grab touch-none justify-center text-[clamp(1em,calc(1em/var(--zoom)),2.5em)] active:cursor-grabbing",
+      )
+      .children(
+        h.span.class("mt-[0.25em] h-[0.1875em] w-[2em] rounded-full bg-muted-foreground/40"),
+      ),
+    handle("resize")
+      .key("resize")
+      .class(
+        "absolute right-0 bottom-0 z-10 flex size-[1.5em] cursor-nwse-resize touch-none items-end justify-end p-[0.1875em] text-[clamp(1em,calc(1em/var(--zoom)),2.5em)] text-muted-foreground/60",
+      )
+      .children(
+        h.svg
+          .attrs({ viewBox: "0 0 12 12", fill: "currentColor" })
+          .class("size-[0.75em]")
+          .children(
+            [
+              [10, 2],
+              [6, 6],
+              [10, 6],
+              [2, 10],
+              [6, 10],
+              [10, 10],
+            ].map(([cx, cy]) =>
+              h.circle.key(`${cx},${cy}`).attrs({ cx: String(cx), cy: String(cy), r: "1.5" }),
+            ),
+          ),
+      ),
+  ];
+});
 
 /**
 The lines, frames, labels and boxes: built again only when the layout, the boxes, the selection or
@@ -435,6 +588,7 @@ const DiagramContent = DiagramDef.fragment(
     changed: ReadonlyArray<string>,
     selected: string | null,
     hovered: string | null,
+    drag: { box: string; pointerId: number } | null,
   ) => {
     const placed = new Map(layout.placed.map((node) => [node.box.id, node]));
     const active = hovered ?? selected;
@@ -530,22 +684,36 @@ const DiagramContent = DiagramDef.fragment(
           : [
               h.div
                 .key(`box:${box.id}:${shown[box.id] ?? ""}`)
-                .class("absolute")
+                .attr("data-box", "")
+                .class(
+                  "absolute transition-opacity",
+                  active !== null && box.id !== active && !near.has(box.id) && "opacity-40",
+                )
                 .style({
                   left: `${node.x}px`,
                   top: `${node.y}px`,
                   width: `${node.width}px`,
                   height: `${node.height}px`,
                 })
+                // A press on a box is the box's: an event goes only to the innermost element with a
+                // handler for it, so the canvas starts no drag.
+                .on("pointerdown", () => undefined)
+                .on("pointerenter", ({ pointerType }) =>
+                  pointerType === "touch" ? undefined : DiagramMessage.EnteredBox({ box: box.id }),
+                )
+                .on("pointerleave", ({ pointerType }) =>
+                  pointerType === "touch" ? undefined : DiagramMessage.LeftBox({ box: box.id }),
+                )
                 .children(
                   DiagramBox(
                     h,
                     box,
                     index,
                     box.id === selected,
-                    active !== null && box.id !== active && !near.has(box.id),
                     changed.includes(box.id),
+                    node.sized,
                   ),
+                  BoxHandles(h, box.id, drag?.box === box.id ? drag.pointerId : null),
                 ),
             ];
       }),
@@ -593,8 +761,10 @@ const ResourceList = DiagramDef.fragment((h, payload: StagePayload) =>
 );
 
 export const DiagramNoDeps = DiagramDef.make({
-  init: () => ({
+  init: ($) => ({
     view: { x: 0, y: 0, scale: 1 },
+    boxChanges: $.props.initialBoxChanges,
+    boxDrag: null,
     shown: {},
     changed: [],
     size: null,
@@ -625,15 +795,19 @@ export const DiagramNoDeps = DiagramDef.make({
         : step;
     },
     CancelledPointer: ($) => $.evolve({ drag: null }),
-    // A finger on the canvas, not on a box, may be a tap.
+    // A finger on the canvas, not on a box, may be a tap. While a box's handle is dragged, fingers
+    // neither pan nor zoom.
     TouchedCanvas: ($, { pointerId, x, y, box }) => {
+      if ($.model.boxDrag !== null) {
+        return $.model;
+      }
       const touch = { id: pointerId, x, y };
       const touches = [...$.model.touches.filter(({ id }) => id !== pointerId), touch];
       return $.evolve({ touches, tap: !box && touches.length === 1 ? touch : null });
     },
     // Two fingers pan by the move of their centre and zoom by the change of their distance.
     MovedTouch: ($, { pointerId, x, y }) => {
-      if (!$.model.touches.some(({ id }) => id === pointerId)) {
+      if ($.model.boxDrag !== null || !$.model.touches.some(({ id }) => id === pointerId)) {
         return $.model;
       }
       const touches = $.model.touches.map((touch) =>
@@ -674,6 +848,89 @@ export const DiagramNoDeps = DiagramDef.make({
     ClickedZoomIn: ($) => $.combine(zoomedAtCentre(1.25)),
     ClickedZoomOut: ($) => $.combine(zoomedAtCentre(0.8)),
     ClickedFit: ($) => $.combine(fitted),
+    ClickedResetLayout: ($) => {
+      const { [$.props.stack]: reset, ...rest } = $.model.boxChanges;
+      return reset === undefined
+        ? $.model
+        : $.combine(($) => $.evolve({ boxChanges: rest }), savedBoxChanges, fitted);
+    },
+    // `TrackCanvas` may have heard the same finger come down: it is no touch of the canvas.
+    PressedBoxHandle: ($, { box, handle, pointerId, x, y }) => {
+      const stage = $.queries.stage;
+      if ($.model.boxDrag !== null || !AsyncResult.isSuccess(stage)) {
+        return $.model;
+      }
+      const changes = $.model.boxChanges[$.props.stack];
+      const node = arrangedOf(layoutOf(stage.value.diagram), changes).placed.find(
+        (placed) => placed.box.id === box,
+      );
+      if (node === undefined) {
+        return $.model;
+      }
+      return $.evolve({
+        boxDrag: {
+          box,
+          handle,
+          pointerId,
+          x,
+          y,
+          start: changes?.[box] ?? { dx: 0, dy: 0, width: null, height: null },
+          size: { width: node.width, height: node.height },
+          moved: false,
+        },
+        touches: (touches) => touches.filter(({ id }) => id !== pointerId),
+        tap: (tap) => (tap?.id === pointerId ? null : tap),
+      });
+    },
+    // A drag on the screen is divided by the zoom, so the box follows the pointer.
+    MovedBoxHandle: ($, { x, y }) => {
+      const drag = $.model.boxDrag;
+      if (drag === null) {
+        return $.model;
+      }
+      const dx = Math.round((x - drag.x) / $.model.view.scale);
+      const dy = Math.round((y - drag.y) / $.model.view.scale);
+      const { start, size } = drag;
+      const change =
+        drag.handle === "move"
+          ? { ...start, dx: start.dx + dx, dy: start.dy + dy }
+          : {
+              ...start,
+              width: within(BOX_WIDTHS, size.width + dx),
+              height: within(BOX_HEIGHTS, size.height + dy),
+            };
+      const changes = $.model.boxChanges[$.props.stack] ?? {};
+      const known = changes[drag.box];
+      if (
+        known !== undefined &&
+        known.dx === change.dx &&
+        known.dy === change.dy &&
+        known.width === change.width &&
+        known.height === change.height
+      ) {
+        return $.model;
+      }
+      return $.evolve({
+        boxChanges: (all) => ({ ...all, [$.props.stack]: { ...changes, [drag.box]: change } }),
+        boxDrag: { ...drag, moved: true },
+      });
+    },
+    // A press on a handle that does not move is a click on the box: zoomed out, the handles cover
+    // much of a box.
+    ReleasedBoxHandle: ($) => {
+      const drag = $.model.boxDrag;
+      if (drag === null) {
+        return $.model;
+      }
+      const { box } = drag;
+      return $.combine(
+        ($) => $.evolve({ boxDrag: null }),
+        drag.moved
+          ? savedBoxChanges
+          : ($) =>
+              $.emit(DiagramEvents.RequestedSelect({ box: box === $.props.selected ? null : box })),
+      );
+    },
     // The first answer for the stage fits its diagram, and so does each later one, such as a
     // refresh's, while the stage is not live. The boxes that an answer adds or changes flash.
     LoadedStage: ($) => {
@@ -708,7 +965,8 @@ export const DiagramNoDeps = DiagramDef.make({
     if (payload.diagram.boxes.length === 0) {
       return ResourceList(h, payload);
     }
-    const layout = layoutOf(payload.diagram);
+    const changes = model.boxChanges[h.props.stack];
+    const layout = arrangedOf(layoutOf(payload.diagram), changes);
     const { view } = model;
     const mouse = (pointerType: Html.PointerType) => pointerType !== "touch";
     return h.div.class("relative min-w-0 flex-1 overflow-hidden").children(
@@ -742,6 +1000,8 @@ export const DiagramNoDeps = DiagramDef.make({
               width: `${layout.width}px`,
               height: `${layout.height}px`,
               transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+              // For the handles of the boxes, which stay large enough to see when zoomed out.
+              "--zoom": String(view.scale),
             })
             .children(
               h.lazy(
@@ -752,6 +1012,7 @@ export const DiagramNoDeps = DiagramDef.make({
                 model.changed,
                 h.props.selected,
                 model.hovered,
+                model.boxDrag,
               ),
             ),
         ),
@@ -767,11 +1028,19 @@ export const DiagramNoDeps = DiagramDef.make({
           ZoomButton(h, "Fit", DiagramMessage.ClickedFit(), false).children(
             Icon(h, Maximize, "size-4"),
           ),
+          changes !== undefined &&
+            ZoomButton(h, "Reset layout", DiagramMessage.ClickedResetLayout(), false).children(
+              Icon(h, RotateCcw, "size-4"),
+            ),
         ),
     );
   },
 });
 
 export const Diagram = DiagramNoDeps.pipe(
-  Component.provide(GetStage.layer.pipe(Layer.provide(DashboardApi.layerHttp))),
+  Component.provide(
+    Layer.mergeAll(GetStage.layer, SaveBoxChanges.layer).pipe(
+      Layer.provide(DashboardApi.layerHttp),
+    ),
+  ),
 );

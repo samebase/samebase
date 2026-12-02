@@ -70,6 +70,9 @@ stack in `apps/samebase/alchemy.run.ts`, then the sidebars example with the stac
   sets its `SITE_URL` and seeds its password account, and a sidebars example Worker with the stage
   in its name. `alchemy-kit stack-comment` then keeps one comment with the stacks of the repository.
   Closing the pull request destroys both stages.
+- The Alchemy dashboard, the stack in `apps/alchemy-dashboard-example/alchemy.run.ts`, deploys the
+  same way: the Worker `alchemy-dashboard` at `prod`, and `alchemy-dashboard-pr-<number>`, behind
+  Cloudflare Access, for a pull request that changes the dashboard.
 - The state of every stage is in the `alchemy-state-store` project of the Convex team `nicu`, under
   the stack name `samebase/samebase/<folder>`, such as `samebase/samebase/apps/samebase`. Every run
   needs the `CONVEX_ACCESS_TOKEN` repository secret, a team access token; each push mints its own

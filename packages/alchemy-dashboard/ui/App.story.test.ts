@@ -34,6 +34,7 @@ const props = (phone: boolean) => ({
   initialTheme: null,
   initialPanes: DEFAULT_PANES,
   initialFoldedGroups: [],
+  initialBoxChanges: {},
   initialPhone: phone,
 });
 

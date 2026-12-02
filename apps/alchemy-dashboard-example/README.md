@@ -27,10 +27,14 @@ This serves the dashboard with sample stacks and no Cloudflare account.
 pnpm --filter @samebase/alchemy-dashboard-example run deploy
 ```
 
-The command builds the UI, then runs `alchemy deploy`. By default Cloudflare Access lets in only the
-members of the Cloudflare account that the stack deploys to, and only through the "Cloudflare" login
-method: the address goes straight to the Cloudflare sign-in. For another rule or login method, write
-it in the `access` of your own class.
+The command builds the UI, then runs `alchemy deploy`. In this repository GitHub Actions runs it:
+`prod` on each push to `main`, and a preview Worker `alchemy-dashboard-pr-<number>` for each pull
+request that changes the dashboard. In a copy of this folder, write your own stack name in
+`alchemy.run.ts`.
+
+By default Cloudflare Access lets in only the members of the Cloudflare account that the stack
+deploys to, and only through the "Cloudflare" login method: the address goes straight to the
+Cloudflare sign-in. For another rule or login method, write it in the `access` of your own class.
 
 These variables are optional:
 

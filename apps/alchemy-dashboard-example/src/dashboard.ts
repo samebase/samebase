@@ -9,6 +9,7 @@ import {
   dashboardWorkerProps,
   PublicGate,
 } from "@samebase/alchemy-dashboard/cloudflare";
+import * as Alchemy from "alchemy";
 import { Config, Effect, Layer, Option } from "effect";
 
 /** A variable of the deploying shell, or undefined when it is missing or blank. */
@@ -24,7 +25,11 @@ export default class Dashboard extends Cloudflare.Worker<Dashboard>()(
   "Dashboard",
   Effect.gen(function* () {
     const domain = yield* optional("DASHBOARD_DOMAIN");
-    const name = (yield* optional("DASHBOARD_NAME")) ?? "alchemy-dashboard";
+    // The preview of a pull request is a Worker of its own, with the stage in its name.
+    const { stage } = yield* Alchemy.Stack;
+    const name =
+      (yield* optional("DASHBOARD_NAME")) ??
+      (/^pr-\d+$/.test(stage) ? `alchemy-dashboard-${stage}` : "alchemy-dashboard");
     const { accountId } = yield* Cloudflare.CloudflareEnvironment.current;
     return {
       ...dashboardWorkerProps,

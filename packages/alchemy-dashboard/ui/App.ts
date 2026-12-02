@@ -28,7 +28,7 @@ import {
 } from "./panes.ts";
 import { GetStage, GetStacks } from "./queries.ts";
 import { DashboardRoute } from "./routes.ts";
-import { Panes, PANES_KEY, Settings, Theme, THEME_KEY } from "./settings.ts";
+import { BoxChanges, Panes, PANES_KEY, Settings, Theme, THEME_KEY } from "./settings.ts";
 import { Selection, StackList } from "./StackList.ts";
 import { SummaryBar } from "./SummaryBar.ts";
 
@@ -58,6 +58,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   MovedHandle: { x: Schema.Number },
   ReleasedHandle: {},
   PressedHandleKey: { side: Side, key: Schema.String, shift: Schema.Boolean },
+  ChangedBoxesDiagram: { changes: BoxChanges },
 });
 type AppMessage = typeof AppMessage.Type;
 
@@ -154,6 +155,8 @@ const AppModel = Schema.Struct({
   theme: Schema.NullOr(Theme),
   systemDark: Schema.NullOr(Schema.Boolean),
   panes: Panes,
+  /** The diagram's last saved box changes, which the diagram of the next stage starts from. */
+  boxChanges: BoxChanges,
   phone: Schema.Boolean,
   /** The pane a phone shows. */
   pane: Pane,
@@ -315,6 +318,7 @@ export const AppNoDeps = AppDef.make({
       theme: $.props.initialTheme,
       systemDark: null,
       panes: $.props.initialPanes,
+      boxChanges: $.props.initialBoxChanges,
       phone: $.props.initialPhone,
       pane: "main" as const,
       width: 0,
@@ -443,6 +447,7 @@ export const AppNoDeps = AppDef.make({
       const width = side === "left" ? shown.left : shown.right;
       return $.combine(resized(side, width + keyResize(side, key, shift)), savedPanes);
     },
+    ChangedBoxesDiagram: ($, { changes }) => $.evolve({ boxChanges: changes }),
   },
   subscriptions: ({ model }) => {
     const live =
@@ -557,9 +562,16 @@ export const AppNoDeps = AppDef.make({
                       // A new stage is a new diagram: its view and hover start over.
                       Diagram(h, {
                         key: JSON.stringify([selection.stack, selection.stage]),
-                        props: { ...selection, selected: model.selectedBox, live },
+                        props: {
+                          ...selection,
+                          selected: model.selectedBox,
+                          live,
+                          initialBoxChanges: model.boxChanges,
+                        },
                         onEmit: {
                           RequestedSelect: ({ box }) => AppMessage.RequestedSelectDiagram({ box }),
+                          ChangedBoxes: ({ changes }) =>
+                            AppMessage.ChangedBoxesDiagram({ changes }),
                         },
                       }),
                     ),

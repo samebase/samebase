@@ -178,7 +178,10 @@ export const InspectorNoDeps = InspectorDef.make({
                     h.li
                       .key(`${line.a} ${line.b} ${line.from ?? ""}`)
                       .children(
-                        BoxLink(otherOf(line), "font-mono underline"),
+                        BoxLink(
+                          otherOf(line),
+                          "text-left font-mono underline [overflow-wrap:anywhere]",
+                        ),
                         line.labels.length > 0 &&
                           h.span
                             .class("text-muted-foreground")
@@ -194,19 +197,27 @@ export const InspectorNoDeps = InspectorDef.make({
             box.bindings.map((binding) =>
               h.li
                 .key(binding.name)
-                .class("flex min-w-0 items-center gap-2")
+                .class("flex min-w-0 items-start gap-2")
                 .children(
-                  Icon(h, binding.icon, "size-3.5 shrink-0 text-muted-foreground"),
-                  h.span.class("font-mono").children(binding.name),
+                  Icon(h, binding.icon, "mt-px size-3.5 shrink-0 text-muted-foreground"),
+                  // The whole text, on as many lines as it needs.
                   h.span
-                    .class("min-w-0 truncate text-muted-foreground")
+                    .class("min-w-0 flex-1 [overflow-wrap:anywhere]")
                     .children(
-                      binding.kind,
-                      binding.target !== null &&
-                        h.span.class("font-mono").children(` ${binding.target}`),
+                      h.span.class("font-mono").children(binding.name),
+                      h.span
+                        .class("text-muted-foreground")
+                        .children(
+                          ` ${binding.kind}`,
+                          binding.target !== null &&
+                            h.span.class("font-mono").children(` ${binding.target}`),
+                        ),
                     ),
                   binding.box !== null &&
-                    BoxLink(binding.box, "ml-auto shrink-0 font-mono underline"),
+                    BoxLink(
+                      binding.box,
+                      "max-w-[50%] text-right font-mono underline [overflow-wrap:anywhere]",
+                    ),
                 ),
             ),
           ),

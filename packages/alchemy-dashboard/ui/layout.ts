@@ -1,6 +1,8 @@
-// The places of a stage diagram's boxes, frames and lines, from dagre, left to right.
+// The places of a stage diagram's boxes, frames and lines, from dagre, left to right, and then with
+// the boxes that the user moved or resized.
 import { Graph, layout, type EdgeLabel, type GraphLabel, type NodeLabel } from "@dagrejs/dagre";
 import type { DiagramBoxPayload, StagePayload } from "../src/schema.ts";
+import type { BoxChange } from "./settings.ts";
 
 type Diagram = StagePayload["diagram"];
 
@@ -21,12 +23,45 @@ export const boxResources = ({ resources }: StagePayload, box: DiagramBoxPayload
     .filter((resource) => resource !== undefined);
 };
 
+/** The text of a binding in a box: its name, its kind, and its target when it has one. */
+export const bindingText = ({ name, kind, target }: DiagramBoxPayload["bindings"][number]) =>
+  [name, kind, target].filter((part) => part !== null).join(" ");
+
+/**
+The lines that `text` takes in `width` pixels, at most `max`. A character is 0.62 of `fontSize`, a
+little wider than the monospace fonts are, so a text is never cut before the lines that it gets.
+*/
+const linesOf = (text: string, width: number, fontSize: number, max: number) =>
+  Math.min(max, Math.max(1, Math.ceil((text.length * fontSize * 0.62) / width)));
+
+/** The box without its border and padding, and the space beside the icon and beside a binding's icon. */
+const INNER_WIDTH = BOX_WIDTH - 22;
+const TEXT_WIDTH = INNER_WIDTH - 54;
+const BINDING_WIDTH = INNER_WIDTH - 20;
+
+/**
+The lines that each text of a box gets. The layout needs the height of a box before the browser
+draws it, so the box shows each text with these lines and cuts the rest.
+*/
+export const boxLines = (box: DiagramBoxPayload) => ({
+  name: linesOf(box.name, TEXT_WIDTH, 13, 3),
+  typeName: linesOf(box.typeName, TEXT_WIDTH, 12, 2),
+  link: box.link === null ? 0 : linesOf(new URL(box.link).host, INNER_WIDTH, 12, 2),
+  bindings: ownBindings(box).map((binding) => linesOf(bindingText(binding), BINDING_WIDTH, 12, 2)),
+});
+
 /** Border and padding, the icon row, the link row, the bindings, and the "N more" row, in pixels. */
-const boxHeight = (box: DiagramBoxPayload) =>
-  72 +
-  (box.link ? 24 : 0) +
-  (ownBindings(box).length > 0 ? 8 + ownBindings(box).length * 20 : 0) +
-  (box.folded.length > 0 ? 20 : 0);
+const boxHeight = (box: DiagramBoxPayload) => {
+  const lines = boxLines(box);
+  const bindings = lines.bindings.reduce((sum, count) => sum + count * 20, 0);
+  return (
+    22 +
+    Math.max(50, Math.ceil(lines.name * 16.9 + lines.typeName * 16)) +
+    (lines.link > 0 ? 6 + lines.link * 18 : 0) +
+    (bindings > 0 ? 8 + bindings : 0) +
+    (box.folded.length > 0 ? 20 : 0)
+  );
+};
 
 const FRAME_PADDING = 12;
 const FRAME_TITLE = 24;
@@ -84,9 +119,31 @@ export function layoutDiagram({ boxes, lines: diagramLines }: Diagram) {
   // dagre sets `x` and `y`, the centre, of every node in `layout`.
   const placed = boxes.map((box) => {
     const { x = 0, y = 0, width, height } = graph.node(box.id);
-    return { box, x: x - width / 2, y: y - height / 2, width, height };
+    return { box, x: x - width / 2, y: y - height / 2, width, height, sized: false };
   });
-  const frames = [...new Set(boxes.map((box) => box.namespace.join("/")))]
+  const { x, y } = boundsOf([...placed, ...framesOf(placed)]);
+  return drawn(
+    placed.map((node) => ({ ...node, x: node.x - x, y: node.y - y })),
+    lines,
+  );
+}
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+/** A box in its place. `sized` is true when its size is set, not the one its texts give. */
+type Placed = Rect & { box: DiagramBoxPayload; sized: boolean };
+
+type Line = {
+  id: string;
+  source: string;
+  target: string;
+  arrow: "start" | "end" | null;
+  labels: ReadonlyArray<string>;
+};
+
+/** A frame around the boxes of each namespace. */
+const framesOf = (placed: ReadonlyArray<Placed>) =>
+  [...new Set(placed.map((node) => node.box.namespace.join("/")))]
     .filter((name) => name !== "")
     .map((name) => {
       const members = placed.filter((node) => node.box.namespace.join("/") === name);
@@ -101,31 +158,74 @@ export function layoutDiagram({ boxes, lines: diagramLines }: Diagram) {
         height: Math.max(...members.map((node) => node.y + node.height)) + FRAME_PADDING - y,
       };
     });
+
+const boundsOf = (extent: ReadonlyArray<Rect>): Rect => {
+  if (extent.length === 0) {
+    return { x: 0, y: 0, width: 0, height: 0 };
+  }
+  const x = Math.min(...extent.map((node) => node.x));
+  const y = Math.min(...extent.map((node) => node.y));
+  return {
+    x,
+    y,
+    width: Math.max(...extent.map((node) => node.x + node.width)) - x,
+    height: Math.max(...extent.map((node) => node.y + node.height)) - y,
+  };
+};
+
+/** The frames, the lines from side to side of their boxes, and the bounds of it all. */
+const drawn = (placed: ReadonlyArray<Placed>, lines: ReadonlyArray<Line>) => {
+  const byId = new Map(placed.map((node) => [node.box.id, node]));
   const side = (id: string, at: "left" | "right"): Point => {
-    const node = placed.find((candidate) => candidate.box.id === id);
+    const node = byId.get(id);
     return node
       ? { x: at === "left" ? node.x : node.x + node.width, y: node.y + node.height / 2 }
       : { x: 0, y: 0 };
   };
-  const routed = lines.map((line) => ({
-    ...line,
-    start: side(line.source, "right"),
-    end: side(line.target, "left"),
-  }));
-  const extent = [...placed, ...frames];
-  const left = Math.min(0, ...extent.map((node) => node.x));
-  const top = Math.min(0, ...extent.map((node) => node.y));
-  const shift = <T extends Point>(node: T) => ({ ...node, x: node.x - left, y: node.y - top });
+  const frames = framesOf(placed);
   return {
-    placed: placed.map(shift),
-    frames: frames.map(shift),
-    lines: routed.map((line) => ({ ...line, start: shift(line.start), end: shift(line.end) })),
-    width: Math.max(0, ...extent.map((node) => node.x + node.width)) - left,
-    height: Math.max(0, ...extent.map((node) => node.y + node.height)) - top,
+    placed,
+    frames,
+    lines: lines.map(({ id, source, target, arrow, labels }) => ({
+      id,
+      source,
+      target,
+      arrow,
+      labels,
+      start: side(source, "right"),
+      end: side(target, "left"),
+    })),
+    ...boundsOf([...placed, ...frames]),
   };
-}
+};
 
-export type DiagramLayout = ReturnType<typeof layoutDiagram>;
+export type DiagramLayout = ReturnType<typeof drawn>;
+
+/**
+`layout` with the boxes moved and sized by `changes`, by box id. The bounds may start below 0, so
+that nothing else moves while a box is dragged.
+*/
+export function arrangeDiagram(
+  layout: DiagramLayout,
+  changes: Readonly<Record<string, BoxChange>>,
+): DiagramLayout {
+  return drawn(
+    layout.placed.map((node) => {
+      const change = changes[node.box.id];
+      return change === undefined
+        ? node
+        : {
+            ...node,
+            x: node.x + change.dx,
+            y: node.y + change.dy,
+            width: change.width ?? node.width,
+            height: change.height ?? node.height,
+            sized: change.width !== null || change.height !== null,
+          };
+    }),
+    layout.lines,
+  );
+}
 
 /** A curve from `start` to `end` that leaves and arrives level, as between two box sides. */
 export function curveBetween(start: Point, end: Point) {
