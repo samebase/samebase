@@ -20,8 +20,11 @@ import {
 import { DashboardRoute } from "./routes.ts";
 import { DEFAULT_PANES } from "./settings.ts";
 
-const route = (search: { stack?: string; stage?: string; live?: true }) =>
-  DashboardRoute.Dashboard({ params: { "*": "" }, search });
+const route = ({ stack, stage, live }: { stack?: string; stage?: string; live?: true }) =>
+  DashboardRoute.Dashboard({
+    params: { "*": stack === undefined || stage === undefined ? "" : `stack/${stack}/${stage}` },
+    search: live ? { live } : {},
+  });
 
 const stageOf = (rows: ReadonlyArray<{ fqn: string }>) =>
   assembleStagePayload({
@@ -68,7 +71,7 @@ describe("App", () => {
         s.send(AppMessage.PickedStackList({ stack: "acme/fleet", stage: "prod" })).expectExact(
           SavePanes,
           HtmlCommand.ScrollIntoView,
-          Router.PatchSearch,
+          Router.Replace,
           ReloadStage,
         );
         assert.deepStrictEqual(
@@ -76,18 +79,13 @@ describe("App", () => {
           [
             { panes: { ...DEFAULT_PANES, mobilePane: "main" } },
             s.pending[1]?.command.args,
-            {
-              route: route({}),
-              patch: { stack: "acme/fleet", stage: "prod", live: undefined },
-              history: "replace",
-              scroll: false,
-            },
+            { route: route(fleet) },
             fleet,
           ],
         );
         s.resolve(SavePanes, Component.noop)
           .resolve(HtmlCommand.ScrollIntoView, { found: true })
-          .resolve(Router.PatchSearch, "navigated")
+          .resolve(Router.Replace, "navigated")
           .resolve(ReloadStage, Component.noop)
           // The new route comes back from the Router.
           .send(AppMessage.ChangedRoute({ route: route(fleet) }))

@@ -29,7 +29,7 @@ import {
   sideBounds,
 } from "./panes.ts";
 import { GetStage, GetStacks } from "./queries.ts";
-import { DashboardRoute } from "./routes.ts";
+import { DashboardRoute, stageOf, stageRoute } from "./routes.ts";
 import {
   BoxChanges,
   StackBoxChanges,
@@ -285,11 +285,6 @@ const AppModel = Schema.Struct({
 });
 type AppModel = typeof AppModel.Type;
 
-const selectionOf = ({ search }: DashboardRoute): Selection | null =>
-  search.stack !== undefined && search.stage !== undefined
-    ? { stack: search.stack, stage: search.stage }
-    : null;
-
 const AppDef = Html.component({
   name: "App",
   props: Schema.Struct({
@@ -305,7 +300,7 @@ const AppDef = Html.component({
     stacks: { query: GetStacks, args: () => ({}) },
     stage: {
       query: GetStage,
-      args: ({ model }) => selectionOf(model.route) ?? undefined,
+      args: ({ model }) => stageOf(model.route) ?? undefined,
       onChange: (result) =>
         AsyncResult.isSuccess(result) && !result.waiting ? AppMessage.LoadedStage() : undefined,
     },
@@ -464,8 +459,8 @@ export const AppNoDeps = AppDef.make({
   },
   update: {
     ChangedRoute: ($, { route }) => {
-      const before = selectionOf($.model.route);
-      const after = selectionOf(route);
+      const before = stageOf($.model.route);
+      const after = stageOf(route);
       return $.evolve({
         route,
         awaitingStage: (awaiting) =>
@@ -479,13 +474,7 @@ export const AppNoDeps = AppDef.make({
     // The stage goes into the address, not live, and is fetched again; the details close.
     PickedStackList: ($, { stack, stage }) =>
       $.combine(selectedBox(null), ($) => $.evolve({ awaitingStage: true }))
-        .run(
-          Router.patchSearch(DashboardRoute, $.model.route, {
-            stack,
-            stage,
-            live: undefined,
-          }).pipe(Command.asNoop),
-        )
+        .run(Router.replace(DashboardRoute, stageRoute(stack, stage)).pipe(Command.asNoop))
         .run(ReloadStage.make({ stack, stage })),
     RequestedCloseStackList: ($) =>
       $.model.phone ? $.combine(movedTo("main")) : $.combine(leftOpened(false)),
@@ -495,7 +484,7 @@ export const AppNoDeps = AppDef.make({
     PickedInspector: ($, { box }) => $.combine(selectedBox(box)),
     RequestedCloseInspector: ($) => $.combine(selectedBox(null)),
     RequestedRefreshSummaryBar: ($) => {
-      const selection = selectionOf($.model.route);
+      const selection = stageOf($.model.route);
       return selection === null
         ? $.model
         : $.evolve({ awaitingStage: true }).run(ReloadStage.make(selection));
@@ -524,7 +513,7 @@ export const AppNoDeps = AppDef.make({
     },
     ChangedVisibility: ($, { visible }) => $.evolve({ hidden: !visible }),
     TickedLive: ($) => {
-      const selection = selectionOf($.model.route);
+      const selection = stageOf($.model.route);
       return selection === null || $.model.live.reading
         ? $.model
         : $.evolve({ live: (live) => ({ ...live, reading: true }) }).run(
@@ -646,8 +635,7 @@ export const AppNoDeps = AppDef.make({
     FailedLoadUiState: ($) => $.evolve({ editedBeforeLoad: null }),
   },
   subscriptions: ({ model }) => {
-    const live =
-      model.route.search.live === true && selectionOf(model.route) !== null && !model.hidden;
+    const live = model.route.search.live === true && stageOf(model.route) !== null && !model.hidden;
     return [
       Router.subscription(DashboardRoute, model.route, (route) =>
         AppMessage.ChangedRoute({ route }),
@@ -677,7 +665,7 @@ export const AppNoDeps = AppDef.make({
     return dark === null ? [] : [HtmlHead.htmlClass(dark ? "dark" : [])];
   },
   view: (h, model) => {
-    const selection = selectionOf(model.route);
+    const selection = stageOf(model.route);
     const live = model.route.search.live === true;
     const dark = darkOf(model) === true;
     const shown = shownWidths(model);

@@ -19,7 +19,7 @@ import {
 } from "../dev/mockStateStore.ts";
 import type { AlchemyState, Gate, UiState } from "../src/services.ts";
 import { App } from "./App.ts";
-import { DashboardRoute } from "./routes.ts";
+import { DashboardRoute, stageRoute } from "./routes.ts";
 import { DEFAULT_PANES } from "./settings.ts";
 
 /** The page's HTTP client: the Worker's router, which records each answer in `answers`. */
@@ -45,9 +45,10 @@ const routerClient = (
 
 /** The page at the address of `stack` and `stage`, over `client`. */
 const playAt = (stack: string, stage: string, client: HttpClient.HttpClient) => {
-  const history = Router.memoryHistory(`/?stack=${encodeURIComponent(stack)}&stage=${stage}`);
+  const route = stageRoute(stack, stage);
+  const history = Router.memoryHistory(DashboardRoute.print(route));
   return HtmlPlay.make(App, {
-    route: DashboardRoute.Dashboard({ params: { "*": "" }, search: { stack, stage } }),
+    route,
     initialTheme: null,
     initialPanes: DEFAULT_PANES,
     initialStackList: { foldedGroups: [], openStacks: [] },
@@ -124,7 +125,7 @@ describe("App as a Play", () => {
 
         // The row in progress turns live on, in the address too.
         yield* play.expect(live).toHaveAttribute("aria-pressed", "true");
-        assert.strictEqual(history.entries().at(-1), "/?stack=acme%2Ffleet&stage=prod&live=true");
+        assert.strictEqual(history.entries().at(-1), "/stack/acme/fleet/prod?live=true");
         assert.deepStrictEqual(stageReads(), ["/api/stage 200"]);
 
         // Each read 2 s after the last answer; an unchanged stage answers 304.
@@ -158,7 +159,7 @@ describe("App as a Play", () => {
         yield* play.expect(live).toHaveAttribute("aria-pressed", "true");
         yield* wait("2 seconds");
         yield* play.expect(live).toHaveAttribute("aria-pressed", "false");
-        assert.strictEqual(history.entries().at(-1), "/?stack=acme%2Ffleet&stage=prod");
+        assert.strictEqual(history.entries().at(-1), "/stack/acme/fleet/prod");
         const after = stageReads().length;
         yield* wait("60 seconds");
         assert.strictEqual(stageReads().length, after);
