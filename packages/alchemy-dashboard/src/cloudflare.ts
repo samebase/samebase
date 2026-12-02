@@ -9,7 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { accessTokenGate } from "./accessJwt.ts";
-import { AlchemyState, Gate, UiState, UiStateError } from "./services.ts";
+import { AlchemyState, Gate, MAX_BOX_STACKS, UiState, UiStateError } from "./services.ts";
 import { FoldedGroups, StackBoxChanges } from "./uiStateSchema.ts";
 import {
   DEFAULT_STATE_STORE_WORKER,
@@ -111,26 +111,37 @@ export class DashboardUiStateObject extends Cloudflare.DurableObject<DashboardUi
       return {
         read: (person: string | null) =>
           Effect.sync(() => {
-            const boxes: Record<string, StackBoxChanges> = {};
-            for (const [key, value] of kv.list({ prefix: BOXES_PREFIX })) {
-              const changes = readStackBoxChanges(value);
-              if (Option.isSome(changes)) {
-                boxes[key.slice(BOXES_PREFIX.length)] = changes.value;
-              }
-            }
+            // From entries, so a stack named `__proto__` is an own key.
+            const boxes = Object.fromEntries(
+              [...kv.list({ prefix: BOXES_PREFIX })].flatMap(([key, value]) => {
+                const changes = readStackBoxChanges(value);
+                return Option.isSome(changes)
+                  ? [[key.slice(BOXES_PREFIX.length), changes.value] as const]
+                  : [];
+              }),
+            );
             const folded =
               person === null
                 ? Option.none()
                 : readFoldedGroups(kv.get(`${FOLDED_PREFIX}${person}`));
             return { boxes, foldedGroups: Option.getOrNull(folded) };
           }),
+        /** False when it would add a stack past `MAX_BOX_STACKS`, and stores nothing then. */
         setBoxes: (stack: string, changes: StackBoxChanges) =>
           Effect.sync(() => {
+            const key = `${BOXES_PREFIX}${stack}`;
             if (Object.keys(changes).length === 0) {
-              kv.delete(`${BOXES_PREFIX}${stack}`);
-            } else {
-              kv.put(`${BOXES_PREFIX}${stack}`, changes);
+              kv.delete(key);
+              return true;
             }
+            if (
+              kv.get(key) === undefined &&
+              [...kv.list({ prefix: BOXES_PREFIX, limit: MAX_BOX_STACKS })].length >= MAX_BOX_STACKS
+            ) {
+              return false;
+            }
+            kv.put(key, changes);
+            return true;
           }),
         setFoldedGroups: (person: string, groups: FoldedGroups) =>
           Effect.sync(() => kv.put(`${FOLDED_PREFIX}${person}`, groups)),
@@ -157,7 +168,10 @@ export const DurableObjectUiState = Layer.effect(
       );
     return UiState.of({
       read: (person) => call((object) => object.read(person)),
-      setBoxes: (stack, changes) => call((object) => object.setBoxes(stack, changes)),
+      setBoxes: (stack, changes) =>
+        call((object) => object.setBoxes(stack, changes)).pipe(
+          Effect.flatMap((stored) => (stored ? Effect.void : Effect.fail(new UiStateError()))),
+        ),
       setFoldedGroups: (person, groups) => call((object) => object.setFoldedGroups(person, groups)),
     });
   }),

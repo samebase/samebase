@@ -188,6 +188,38 @@ describe("App", () => {
     }),
   );
 
+  it.effect("a box change made before the server answers is kept and sent after it", () =>
+    Effect.gen(function* () {
+      const mine = { dx: 8, dy: 0, width: null, height: null };
+      const theirs = { dx: 40, dy: 0, width: 300, height: null };
+      const s = yield* Story.make(AppNoDeps, props(false));
+      s.loaded("stacks", { stacks: [] })
+        .keepPending(LoadUiState)
+        .send(
+          AppMessage.ChangedBoxesDiagram({ stack: "acme/fleet", changes: { "Worker 00": mine } }),
+        )
+        .resolve(SaveBoxChanges, Component.noop)
+        .resolve(
+          LoadUiState,
+          AppMessage.SucceededLoadUiState({
+            state: {
+              boxes: { "acme/fleet": { "Worker 00": theirs }, "acme/web": { "Worker 00": theirs } },
+              foldedGroups: null,
+              personal: true,
+            },
+          }),
+        )
+        .expectExact(SaveBoxChanges, PutBoxChanges);
+      const boxes = { "acme/web": { "Worker 00": theirs }, "acme/fleet": { "Worker 00": mine } };
+      assert.deepStrictEqual(
+        s.pending.map(({ command }) => command.args),
+        [{ changes: boxes }, { stack: "acme/fleet", changes: { "Worker 00": mine } }],
+      );
+      assert.deepStrictEqual(s.model.boxChanges, boxes);
+      s.resolve(SaveBoxChanges, Component.noop).resolve(PutBoxChanges, Component.noop);
+    }),
+  );
+
   /** The args of the Command that writes `live` into the address of `from`. */
   const liveSearch = (from: DashboardRoute, live: true | undefined) => ({
     route: from,

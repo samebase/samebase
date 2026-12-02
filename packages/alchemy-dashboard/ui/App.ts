@@ -120,9 +120,13 @@ export class LoadUiState extends Command.Service<LoadUiState>()("dashboard/LoadU
   );
 }
 
-/** Writes the box changes of a stack to the server. A failed write changes nothing on the page. */
+/**
+Writes the box changes of a stack to the server, one write at a time in the order of the changes. A
+failed write changes nothing on the page.
+*/
 export class PutBoxChanges extends Command.Service<PutBoxChanges>()("dashboard/PutBoxChanges", {
   args: { stack: Schema.String, changes: StackBoxChanges },
+  mode: "queue",
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -132,10 +136,13 @@ export class PutBoxChanges extends Command.Service<PutBoxChanges>()("dashboard/P
   );
 }
 
-/** Writes the person's folded groups to the server. A failed write changes nothing on the page. */
+/**
+Writes the person's folded groups to the server, one write at a time in order. A failed write
+changes nothing on the page.
+*/
 export class PutFoldedGroups extends Command.Service<PutFoldedGroups>()(
   "dashboard/PutFoldedGroups",
-  { args: { groups: FoldedGroups } },
+  { args: { groups: FoldedGroups }, mode: "queue" },
 ) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -246,6 +253,13 @@ const AppModel = Schema.Struct({
   only when they are `personal`. Null keeps the state in this browser only.
   */
   uiStore: Schema.NullOr(Schema.Struct({ personal: Schema.Boolean })),
+  /**
+  What the person changed while the server's state was still on its way, which wins over it; null
+  once the server answered or failed.
+  */
+  editedBeforeLoad: Schema.NullOr(
+    Schema.Struct({ stacks: Schema.Array(Schema.String), folds: Schema.Boolean }),
+  ),
   phone: Schema.Boolean,
   /** The pane a phone shows. */
   pane: Pane,
@@ -302,6 +316,10 @@ const liveTurned = (live: boolean) =>
       ),
     ),
   );
+
+/** The changes of `stack`, an own key only, such as `__proto__`; null when it has none. */
+const stackChanges = (all: BoxChanges, stack: string) =>
+  Object.hasOwn(all, stack) ? (all[stack] ?? null) : null;
 
 const darkOf = ({ theme, systemDark }: { theme: Theme | null; systemDark: boolean | null }) =>
   theme === null ? systemDark : theme === "dark";
@@ -410,6 +428,7 @@ export const AppNoDeps = AppDef.make({
       boxChanges: $.props.initialBoxChanges,
       foldedGroups: $.props.initialFoldedGroups,
       uiStore: null,
+      editedBeforeLoad: { stacks: [], folds: false },
       phone: $.props.initialPhone,
       pane: "main" as const,
       width: 0,
@@ -547,26 +566,52 @@ export const AppNoDeps = AppDef.make({
               Object.entries($.model.boxChanges).filter(([name]) => name !== stack),
             )
           : { ...$.model.boxChanges, [stack]: changes };
-      const saved = $.evolve({ boxChanges }).run(SaveBoxChanges.make({ changes: boxChanges }));
+      const saved = $.evolve({
+        boxChanges,
+        editedBeforeLoad: (edited) =>
+          edited === null ? null : { ...edited, stacks: [...edited.stacks, stack] },
+      }).run(SaveBoxChanges.make({ changes: boxChanges }));
       return $.model.uiStore === null ? saved : saved.run(PutBoxChanges.make({ stack, changes }));
     },
     RequestedFoldsStackList: ($, { groups }) => {
-      const saved = $.evolve({ foldedGroups: groups }).run(SaveFoldedGroups.make({ groups }));
+      const saved = $.evolve({
+        foldedGroups: groups,
+        editedBeforeLoad: (edited) => (edited === null ? null : { ...edited, folds: true }),
+      }).run(SaveFoldedGroups.make({ groups }));
       return $.model.uiStore?.personal ? saved.run(PutFoldedGroups.make({ groups })) : saved;
     },
-    // The server's state replaces this device's, which keeps a copy for the next start.
+    // The server's state replaces this device's, which keeps a copy for the next start. What the
+    // person changed before the answer stays, and goes to the server.
     SucceededLoadUiState: ($, { state }) => {
+      const edited = $.model.editedBeforeLoad ?? { stacks: [], folds: false };
+      const kept = new Set(edited.stacks);
+      const boxChanges = Object.fromEntries([
+        ...Object.entries(state.boxes).filter(([stack]) => !kept.has(stack)),
+        ...Object.entries($.model.boxChanges).filter(([stack]) => kept.has(stack)),
+      ]);
       const boxes = $.evolve({
-        boxChanges: state.boxes,
+        boxChanges,
         uiStore: { personal: state.personal },
-      }).run(SaveBoxChanges.make({ changes: state.boxes }));
+        editedBeforeLoad: null,
+      })
+        .run(SaveBoxChanges.make({ changes: boxChanges }))
+        .run(
+          ...[...kept].map((stack) =>
+            PutBoxChanges.make({ stack, changes: stackChanges(boxChanges, stack) ?? {} }),
+          ),
+        );
+      if (edited.folds) {
+        return state.personal
+          ? boxes.run(PutFoldedGroups.make({ groups: $.model.foldedGroups }))
+          : boxes;
+      }
       return state.foldedGroups === null
         ? boxes
         : boxes
             .evolve({ foldedGroups: state.foldedGroups })
             .run(SaveFoldedGroups.make({ groups: state.foldedGroups }));
     },
-    FailedLoadUiState: ($) => $.model,
+    FailedLoadUiState: ($) => $.evolve({ editedBeforeLoad: null }),
   },
   subscriptions: ({ model }) => {
     const live =
@@ -686,7 +731,7 @@ export const AppNoDeps = AppDef.make({
                           ...selection,
                           selected: model.selectedBox,
                           live,
-                          boxChanges: model.boxChanges[selection.stack] ?? null,
+                          boxChanges: stackChanges(model.boxChanges, selection.stack),
                         },
                         onEmit: {
                           RequestedSelect: ({ box }) => AppMessage.RequestedSelectDiagram({ box }),

@@ -80,15 +80,16 @@ describe("/api/ui-state", () => {
     });
   });
 
-  it("refuses a body of another shape, a number that is not finite, and one over 256 KiB", async () => {
+  it("refuses a body of another shape, a number that is not finite or out of range, and one over 64 KiB", async () => {
     const ada = caller("ada", memoryUiState());
     const boxes = (body: string) => ada.put("/api/ui-state/boxes?stack=web", body);
     expect(await boxes("{")).toBe(400);
     expect(await boxes(JSON.stringify({ "Worker 00": { dx: "1" } }))).toBe(400);
     expect(await boxes(`{"Worker 00":{"dx":1e999,"dy":0,"width":null,"height":null}}`)).toBe(400);
-    expect(
-      await ada.put("/api/ui-state/folded-groups", JSON.stringify(["x".repeat(300_000)])),
-    ).toBe(413);
+    expect(await boxes(`{"Worker 00":{"dx":0,"dy":0,"width":-5,"height":null}}`)).toBe(400);
+    expect(await ada.put("/api/ui-state/folded-groups", JSON.stringify(["x".repeat(70_000)]))).toBe(
+      413,
+    );
     expect(await ada.put("/api/ui-state/boxes", "{}")).toBe(400);
     expect((await ada.get()).body).toMatchObject({ boxes: {}, foldedGroups: null });
   });

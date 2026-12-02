@@ -150,10 +150,12 @@ parameters. The schemas of the answers are in `src/schema.ts` and `src/uiStateSc
   `after`, at most 20, and `nextAfter`, null after the last row.
 - `/api/ui-state`: `{ boxes, foldedGroups, personal }`, or `404` when the app gives no `UiState`.
 - `PUT /api/ui-state/boxes?stack=<stack>`: replaces the box changes of the stack; `{}` removes them.
+  The store keeps the box changes of at most 200 stacks, and refuses a new stack after that with
+  `502`.
 - `PUT /api/ui-state/folded-groups`: replaces the folded groups of the caller's person, or `409`
   when the gate names none.
 
-The other routes are `GET`. A `PUT` needs a JSON body of at most 256 KiB and
+The other routes are `GET`. A `PUT` needs a JSON body of at most 64 KiB and
 `content-type: application/json`, and a request with an `Origin` of another site answers `403`.
 
 Cloudflare allows a Worker request 32 calls to service bindings, so a request reads at most 20 rows

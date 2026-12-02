@@ -7,11 +7,10 @@ import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Schema from "effect/Schema";
 import { badRequest, json, storeName } from "./router.ts";
-import type { UiState } from "./services.ts";
+import { MAX_WRITE_KIB, type UiState } from "./services.ts";
 import { FoldedGroups, StackBoxChanges } from "./uiStateSchema.ts";
 
-/** The largest body of a write: enough for the box changes of a stack of a few thousand boxes. */
-const MAX_BODY = ByteSize.kibibytes(256);
+const MAX_BODY = ByteSize.kibibytes(MAX_WRITE_KIB);
 
 const methodNotAllowed = (allow: string) => json({ error: "Method not allowed" }, 405, { allow });
 
@@ -46,7 +45,7 @@ const readBody = <S extends Schema.ConstraintDecoder<unknown>>(
     Effect.catchTag("HttpServerError", (error) =>
       Effect.succeed(
         error.reason._tag === "RequestParseError" && error.reason.reason === "BodyTooLarge"
-          ? json({ error: "The body is larger than 256 KiB" }, 413)
+          ? json({ error: `The body is larger than ${MAX_WRITE_KIB} KiB` }, 413)
           : badRequest("The body cannot be read"),
       ),
     ),

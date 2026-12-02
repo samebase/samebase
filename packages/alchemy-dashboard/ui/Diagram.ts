@@ -29,7 +29,7 @@ import {
   type DiagramLayout,
 } from "./layout.ts";
 import { GetStage } from "./queries.ts";
-import { BoxChange, StackBoxChanges } from "../src/uiStateSchema.ts";
+import { BOX_HEIGHTS, BOX_WIDTHS, BoxChange, StackBoxChanges } from "../src/uiStateSchema.ts";
 
 /** The Alchemy statuses of a row after its last apply finished. */
 const SETTLED = new Set(["created", "updated"]);
@@ -55,9 +55,6 @@ const MAX_SCALE = 2.5;
 const FIT_MARGIN = 32;
 /** A tap moves less than this, in CSS pixels. */
 const TAP_SLOP = 8;
-/** The sizes a box can take, in diagram pixels. */
-const BOX_WIDTHS = { min: 160, max: 640 };
-const BOX_HEIGHTS = { min: 72, max: 800 };
 
 const View = Schema.Struct({ x: Schema.Number, y: Schema.Number, scale: Schema.Number });
 type View = typeof View.Type;
@@ -70,8 +67,8 @@ type Size = typeof Size.Type;
 const Handle = Schema.Literals(["move", "resize"]);
 
 const clamp = (scale: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale));
-const within = ({ min, max }: { min: number; max: number }, value: number) =>
-  Math.min(max, Math.max(min, value));
+const within = ({ minimum, maximum }: { minimum: number; maximum: number }, value: number) =>
+  Math.min(maximum, Math.max(minimum, value));
 
 /** The view that shows the whole diagram in a canvas of `size`, at most at 1. */
 const fitView = (layout: DiagramLayout, { width, height }: Size): View => {
