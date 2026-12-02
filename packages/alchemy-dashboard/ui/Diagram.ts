@@ -544,15 +544,15 @@ const BoxHandles = DiagramDef.fragment((h, box: string, dragging: number | null)
     handle("move")
       .key("move")
       .class(
-        "absolute inset-x-0 -top-[0.25em] z-10 flex h-[1em] cursor-grab touch-none justify-center active:cursor-grabbing",
+        "absolute inset-x-0 top-0 z-10 flex h-[0.75em] cursor-grab touch-none justify-center text-[clamp(1em,calc(1em/var(--zoom)),2.5em)] active:cursor-grabbing",
       )
       .children(
-        h.span.class("mt-[0.5em] h-[0.1875em] w-[2em] rounded-full bg-muted-foreground/40"),
+        h.span.class("mt-[0.25em] h-[0.1875em] w-[2em] rounded-full bg-muted-foreground/40"),
       ),
     handle("resize")
       .key("resize")
       .class(
-        "absolute right-0 bottom-0 z-10 flex size-[1.5em] cursor-nwse-resize touch-none items-end justify-end p-[0.1875em] text-muted-foreground/60",
+        "absolute right-0 bottom-0 z-10 flex size-[1.5em] cursor-nwse-resize touch-none items-end justify-end p-[0.1875em] text-[clamp(1em,calc(1em/var(--zoom)),2.5em)] text-muted-foreground/60",
       )
       .children(
         h.svg
@@ -915,11 +915,20 @@ export const DiagramNoDeps = DiagramDef.make({
         boxDrag: { ...drag, moved: true },
       });
     },
+    // A press on a handle that does not move is a click on the box: zoomed out, the handles cover
+    // much of a box.
     ReleasedBoxHandle: ($) => {
-      const moved = $.model.boxDrag?.moved === true;
+      const drag = $.model.boxDrag;
+      if (drag === null) {
+        return $.model;
+      }
+      const { box } = drag;
       return $.combine(
         ($) => $.evolve({ boxDrag: null }),
-        moved ? savedBoxChanges : ($) => $.model,
+        drag.moved
+          ? savedBoxChanges
+          : ($) =>
+              $.emit(DiagramEvents.RequestedSelect({ box: box === $.props.selected ? null : box })),
       );
     },
     // The first answer for the stage fits its diagram, and so does each later one, such as a
@@ -991,6 +1000,8 @@ export const DiagramNoDeps = DiagramDef.make({
               width: `${layout.width}px`,
               height: `${layout.height}px`,
               transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
+              // For the handles of the boxes, which stay large enough to see when zoomed out.
+              "--zoom": String(view.scale),
             })
             .children(
               h.lazy(
