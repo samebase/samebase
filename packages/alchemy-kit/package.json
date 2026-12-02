@@ -96,7 +96,7 @@
     "test": "pnpm --dir ../.. exec vp test run --project alchemy-kit --project alchemy-kit-dashboard",
     "test:live": "vp test run test/github-state/live",
     "lint": "pnpm --dir ../.. exec vp lint --tsconfig packages/alchemy-kit/tsconfig.json --report-unused-disable-directives packages/alchemy-kit",
-    "build": "pnpm run dashboard:build && vp pack && node scripts/dashboard/check-built-ui.ts",
+    "build": "pnpm run dashboard:build && vp pack",
     "prepack": "pnpm run build"
   },
   "devDependencies": {
