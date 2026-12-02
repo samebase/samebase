@@ -9,7 +9,7 @@ import * as Redacted from "effect/Redacted";
 import { alchemyDashboard } from "../src/index.ts";
 import { AlchemyState, Gate, UiState } from "../src/services.ts";
 import { stateStoreClient } from "../src/stateStore.ts";
-import type { StackBoxChanges, StackListState } from "../src/uiStateSchema.ts";
+import type { Personal, StackBoxChanges } from "../src/uiStateSchema.ts";
 import { FIXTURE_STACKS, type FixtureStage } from "./fixtures.ts";
 
 export const MOCK_TOKEN = "mock-state-store-token";
@@ -34,12 +34,12 @@ export const openGate = (signOut?: string, person: string | null = null) =>
 /** A `UiState` in memory, which forgets everything when the process ends. */
 export const memoryUiState = () => {
   const boxes = new Map<string, StackBoxChanges>();
-  const stackLists = new Map<string, StackListState>();
+  const personal = new Map<string, Personal>();
   return UiState.of({
     read: (person) =>
       Effect.sync(() => ({
         boxes: Object.fromEntries(boxes),
-        stackList: person === null ? null : (stackLists.get(person) ?? null),
+        personal: person === null ? null : (personal.get(person) ?? {}),
       })),
     setBoxes: (stack, changes) =>
       Effect.sync(() => {
@@ -49,9 +49,9 @@ export const memoryUiState = () => {
           boxes.set(stack, changes);
         }
       }),
-    setStackList: (person, stackList) =>
+    setPersonal: (person, parts) =>
       Effect.sync(() => {
-        stackLists.set(person, stackList);
+        personal.set(person, { ...personal.get(person), ...parts });
       }),
   });
 };

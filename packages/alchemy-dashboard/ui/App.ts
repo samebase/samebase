@@ -32,6 +32,10 @@ import { GetStage, GetStacks } from "./queries.ts";
 import { boxOf, DashboardRoute, stageOf, stageRoute } from "./routes.ts";
 import {
   BoxChanges,
+  type DesktopPanes,
+  isPartName,
+  type PartName,
+  Personal,
   StackBoxChanges,
   StackListState,
   UiStateAnswer,
@@ -78,6 +82,8 @@ export const AppMessage = UiSchema.TaggedEnum({
   RequestedStateStackList: { state: StackListState },
   RevealedStackList: { stack: Schema.String },
   SucceededLoadUiState: { state: UiStateAnswer },
+  /** A write of `part` of the person's state is over. */
+  WrotePersonal: { part: Schema.String },
   /** The dashboard keeps no UI state on the server, or it did not answer. */
   FailedLoadUiState: {},
 });
@@ -142,17 +148,21 @@ export class PutBoxChanges extends Command.Service<PutBoxChanges>()("dashboard/P
 }
 
 /**
-Writes the person's stack list state to the server, one write at a time in order. A failed write
-changes nothing on the page.
+Writes `part` of the person's state, from `personal`, to the server. A failed write changes nothing
+on the page; either way it answers when it is over, so the newest value can follow.
 */
-export class PutStackList extends Command.Service<PutStackList>()("dashboard/PutStackList", {
-  args: { state: StackListState },
-  mode: "queue",
+export class PutPersonal extends Command.Service<PutPersonal>()("dashboard/PutPersonal", {
+  args: { part: Schema.String, personal: Personal },
+  success: AppMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
       const api = yield* DashboardApi;
-      return ({ state }) => Effect.ignore(api.putStackList(state));
+      return ({ part, personal }) =>
+        Effect.forEach(
+          Object.entries(personal).filter(([name]) => name === part),
+          ([name, value]) => Effect.ignore(api.putPersonal(name, value)),
+        ).pipe(Effect.as(AppMessage.WrotePersonal({ part })));
     }),
   );
 }
@@ -257,18 +267,23 @@ const AppModel = Schema.Struct({
   boxChanges: BoxChanges,
   stackList: StackListState,
   /**
-  The UI state on the server, once it answered: the writes go there too, and the stack list only
-  when it is `personal`. Null keeps the state in this browser only.
+  The UI state on the server, once it answered: the writes go there too, and the person's parts
+  only when it is `personal`. Null keeps the state in this browser only.
   */
   uiStore: Schema.NullOr(Schema.Struct({ personal: Schema.Boolean })),
   /**
   What the person changed while the server's state was still on its way, which wins over it: the
-  stacks with box changes, and whether the stack list changed. Null once the server answered or
+  stacks with box changes, and the parts of the person's state. Null once the server answered or
   failed.
   */
   editedBeforeLoad: Schema.NullOr(
-    Schema.Struct({ stacks: Schema.Array(Schema.String), stackList: Schema.Boolean }),
+    Schema.Struct({ stacks: Schema.Array(Schema.String), parts: Schema.Array(Schema.String) }),
   ),
+  /** The parts with a write under way, and those of them changed since, which are written next. */
+  writes: Schema.Struct({
+    sending: Schema.Array(Schema.String),
+    waiting: Schema.Array(Schema.String),
+  }),
   phone: Schema.Boolean,
   /** The layout's width, 0 until it is measured. */
   width: Schema.Number,
@@ -343,6 +358,53 @@ const showPane = (pane: Pane, behavior: "smooth" | "instant") =>
 const availablePane = (pane: Pane, details: boolean): Pane =>
   pane === "right" && !details ? "main" : pane;
 
+/** The parts of the person's state as the page holds them now. */
+const personalOf = ({ stackList, panes, theme }: AppModel): Personal => ({
+  stackList,
+  desktopPanes: {
+    leftDesktopOpen: panes.leftDesktopOpen,
+    leftDesktopWidthPx: panes.leftDesktopWidthPx,
+    rightDesktopWidthPx: panes.rightDesktopWidthPx,
+  },
+  mobilePane: panes.mobilePane,
+  ...(theme === null ? {} : { theme }),
+});
+
+/**
+Writes `part` as the page holds it now, when the server keeps the person's state. One write of a
+part at a time: a change during a write waits, and the write after it takes the newest value.
+*/
+const putPart = (part: PartName) =>
+  AppDef.update(($) => {
+    const { sending, waiting } = $.model.writes;
+    if (!$.model.uiStore?.personal) {
+      return $.model;
+    }
+    if (sending.includes(part)) {
+      return waiting.includes(part)
+        ? $.model
+        : $.evolve({ writes: { sending, waiting: [...waiting, part] } });
+    }
+    return $.evolve({ writes: { sending: [...sending, part], waiting } }).run(
+      PutPersonal.make({ part, personal: personalOf($.model) }),
+    );
+  });
+
+/** The person changed `part`: it is written, and wins over a server's answer still on its way. */
+const personChanged = (part: PartName) =>
+  AppDef.update(($) =>
+    $.combine(
+      ($) =>
+        $.evolve({
+          editedBeforeLoad: (edited) =>
+            edited === null || edited.parts.includes(part)
+              ? edited
+              : { ...edited, parts: [...edited.parts, part] },
+        }),
+      putPart(part),
+    ),
+  );
+
 /** The pane a phone shows is `pane`, saved at once when it changed. */
 const phonePane = (pane: Pane) =>
   AppDef.update(($) => {
@@ -350,7 +412,10 @@ const phonePane = (pane: Pane) =>
       return $.model;
     }
     const panes = { ...$.model.panes, mobilePane: pane };
-    return $.evolve({ panes }).run(SavePanes.make({ panes }));
+    return $.combine(
+      ($) => $.evolve({ panes }).run(SavePanes.make({ panes })),
+      personChanged("mobilePane"),
+    );
   });
 
 /** On a phone, moves to `pane`. */
@@ -394,11 +459,47 @@ const closed = AppDef.update(($) =>
   ),
 );
 
+/**
+The parts of the server's answer that replace this device's, each kept here too for the next first
+paint; undefined leaves a part as it is. A phone goes to the server's pane when it shows another.
+*/
+const personalLoaded = (loaded: {
+  readonly stackList: StackListState | undefined;
+  readonly desktopPanes: DesktopPanes | undefined;
+  readonly mobilePane: Pane | undefined;
+  readonly theme: Theme | undefined;
+}) =>
+  AppDef.update(($) => {
+    const { stackList, desktopPanes, mobilePane, theme } = loaded;
+    const shown = $.model.panes.mobilePane;
+    const pane =
+      mobilePane === undefined ? shown : availablePane(mobilePane, boxOf($.model.route) !== null);
+    const panes = { ...$.model.panes, ...desktopPanes, mobilePane: pane };
+    return $.combine(
+      ($) =>
+        stackList === undefined
+          ? $.model
+          : $.evolve({ stackList }).run(SaveStackList.make({ state: stackList })),
+      ($) =>
+        desktopPanes === undefined && mobilePane === undefined
+          ? $.model
+          : $.evolve({ panes }).run(SavePanes.make({ panes })),
+      ($) => ($.model.phone && pane !== shown ? $.run(showPane(pane, "instant")) : $.model),
+      ($) =>
+        theme === undefined || theme === $.model.theme
+          ? $.model
+          : $.evolve({ theme }).run(SaveTheme.make({ theme })),
+    );
+  });
+
 /** The desktop list opens or closes, and the panes are saved. */
 const leftOpened = (open: boolean) =>
   AppDef.update(($) => {
     const panes = { ...$.model.panes, leftDesktopOpen: open };
-    return $.evolve({ panes }).run(SavePanes.make({ panes }));
+    return $.combine(
+      ($) => $.evolve({ panes }).run(SavePanes.make({ panes })),
+      personChanged("desktopPanes"),
+    );
   });
 
 /** The desktop widths of the side panes, as they show in the layout. */
@@ -425,7 +526,9 @@ const resized = (side: Side, width: number) =>
     });
   });
 
-const savedPanes = AppDef.update(($) => $.run(SavePanes.make({ panes: $.model.panes })));
+const savedPanes = AppDef.update(($) =>
+  $.combine(($) => $.run(SavePanes.make({ panes: $.model.panes })), personChanged("desktopPanes")),
+);
 
 const ResizeHandle = AppDef.fragment(
   (h, side: Side, size: number, bounds: { min: number; max: number }, resizing: boolean) =>
@@ -478,7 +581,8 @@ export const AppNoDeps = AppDef.make({
       boxChanges: $.props.initialBoxChanges,
       stackList: $.props.initialStackList,
       uiStore: null,
-      editedBeforeLoad: { stacks: [], stackList: false },
+      editedBeforeLoad: { stacks: [], parts: [] },
+      writes: { sending: [], waiting: [] },
       phone: $.props.initialPhone,
       width: 0,
       resizing: null,
@@ -603,7 +707,10 @@ export const AppNoDeps = AppDef.make({
       }),
     RequestedThemeSummaryBar: ($, { dark }) => {
       const theme = dark ? "dark" : "light";
-      return $.evolve({ theme }).run(SaveTheme.make({ theme }));
+      return $.combine(
+        ($) => $.evolve({ theme }).run(SaveTheme.make({ theme })),
+        personChanged("theme"),
+      );
     },
     // A layout that becomes a phone's shows the pane that the phone showed last.
     ChangedViewport: ($, { phone }) => {
@@ -655,12 +762,21 @@ export const AppNoDeps = AppDef.make({
       }).run(SaveBoxChanges.make({ changes: boxChanges }));
       return $.model.uiStore === null ? saved : saved.run(PutBoxChanges.make({ stack, changes }));
     },
-    RequestedStateStackList: ($, { state }) => {
-      const saved = $.evolve({
-        stackList: state,
-        editedBeforeLoad: (edited) => (edited === null ? null : { ...edited, stackList: true }),
-      }).run(SaveStackList.make({ state }));
-      return $.model.uiStore?.personal ? saved.run(PutStackList.make({ state })) : saved;
+    RequestedStateStackList: ($, { state }) =>
+      $.combine(
+        ($) => $.evolve({ stackList: state }).run(SaveStackList.make({ state })),
+        personChanged("stackList"),
+      ),
+    // The newest value of a part that changed during the write goes next.
+    WrotePersonal: ($, { part }) => {
+      const { sending, waiting } = $.model.writes;
+      return isPartName(part) && waiting.includes(part)
+        ? $.evolve({
+            writes: { sending, waiting: waiting.filter((other) => other !== part) },
+          }).run(PutPersonal.make({ part, personal: personalOf($.model) }))
+        : $.evolve({
+            writes: { sending: sending.filter((other) => other !== part), waiting },
+          });
     },
     // The stack that opens by default on start is kept on this device only: the server's state,
     // which can answer later, wins over it.
@@ -674,31 +790,40 @@ export const AppNoDeps = AppDef.make({
     // The server's state replaces this device's, which keeps a copy for the next start. What the
     // person changed before the answer stays, and goes to the server.
     SucceededLoadUiState: ($, { state }) => {
-      const edited = $.model.editedBeforeLoad ?? { stacks: [], stackList: false };
+      const edited = $.model.editedBeforeLoad ?? { stacks: [], parts: [] };
       const kept = new Set(edited.stacks);
       const boxChanges = Object.fromEntries([
         ...Object.entries(state.boxes).filter(([stack]) => !kept.has(stack)),
         ...Object.entries($.model.boxChanges).filter(([stack]) => kept.has(stack)),
       ]);
-      const boxes = $.evolve({
-        boxChanges,
-        uiStore: { personal: state.personal },
-        editedBeforeLoad: null,
-      })
-        .run(SaveBoxChanges.make({ changes: boxChanges }))
-        .run(
-          ...[...kept].map((stack) =>
-            PutBoxChanges.make({ stack, changes: stackChanges(boxChanges, stack) ?? {} }),
+      const boxes = AppDef.update(($) =>
+        $.evolve({
+          boxChanges,
+          uiStore: { personal: state.personal !== null },
+          editedBeforeLoad: null,
+        })
+          .run(SaveBoxChanges.make({ changes: boxChanges }))
+          .run(
+            ...[...kept].map((stack) =>
+              PutBoxChanges.make({ stack, changes: stackChanges(boxChanges, stack) ?? {} }),
+            ),
           ),
-        );
-      if (edited.stackList) {
-        return state.personal ? boxes.run(PutStackList.make({ state: $.model.stackList })) : boxes;
+      );
+      const personal = state.personal;
+      if (personal === null) {
+        return $.combine(boxes);
       }
-      return state.stackList === null
-        ? boxes
-        : boxes
-            .evolve({ stackList: state.stackList })
-            .run(SaveStackList.make({ state: state.stackList }));
+      const taken = (part: PartName) => !edited.parts.includes(part);
+      return $.combine(
+        boxes,
+        personalLoaded({
+          stackList: taken("stackList") ? personal.stackList : undefined,
+          desktopPanes: taken("desktopPanes") ? personal.desktopPanes : undefined,
+          mobilePane: taken("mobilePane") ? personal.mobilePane : undefined,
+          theme: taken("theme") ? personal.theme : undefined,
+        }),
+        ...edited.parts.filter(isPartName).map(putPart),
+      );
     },
     FailedLoadUiState: ($) => $.evolve({ editedBeforeLoad: null }),
   },
@@ -875,7 +1000,7 @@ export const App = AppNoDeps.pipe(
       SaveStackList.layer,
       LoadUiState.layer,
       PutBoxChanges.layer,
-      PutStackList.layer,
+      PutPersonal.layer,
     ).pipe(Layer.provide(DashboardApi.layerHttp)),
   ),
 );

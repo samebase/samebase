@@ -87,7 +87,9 @@ describe("App as a Play", () => {
           }),
         );
         const uiState = memoryUiState();
-        yield* uiState.setStackList("ada", { foldedGroups: [], openStacks: ["acme/web"] });
+        yield* uiState.setPersonal("ada", {
+          stackList: { foldedGroups: [], openStacks: ["acme/web"] },
+        });
         const { play } = yield* playAt(
           stageRoute("acme/fleet", "prod"),
           routerClient(state, [], openGate(undefined, "ada"), uiState),

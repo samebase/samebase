@@ -1,16 +1,18 @@
 // The routes of the UI state that the app's `UiState` keeps: `GET /api/ui-state`, and the writes
-// `PUT /api/ui-state/boxes?stack=<stack>` and `PUT /api/ui-state/stack-list`.
+// `PUT /api/ui-state/boxes?stack=<stack>` and `PUT /api/ui-state/personal/<part>`.
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { badRequest, json, storeName } from "./router.ts";
 import { MAX_WRITE_KIB, type UiState } from "./services.ts";
-import { StackBoxChanges, StackListState } from "./uiStateSchema.ts";
+import { isPartName, Personal, StackBoxChanges } from "./uiStateSchema.ts";
 
 const MAX_BODY = ByteSize.kibibytes(MAX_WRITE_KIB);
+const PERSONAL = "/api/ui-state/personal/";
 
 const methodNotAllowed = (allow: string) => json({ error: "Method not allowed" }, 405, { allow });
 
@@ -76,8 +78,7 @@ export const uiStateResponse = (
         if (request.method !== "GET") {
           return methodNotAllowed("GET");
         }
-        const { boxes, stackList } = yield* uiState.read(person);
-        return json({ boxes, stackList, personal: person !== null });
+        return json(yield* uiState.read(person));
       }
       case "/api/ui-state/boxes": {
         const refused = refusedWrite(request, url);
@@ -95,23 +96,30 @@ export const uiStateResponse = (
         yield* uiState.setBoxes(stack, changes);
         return noContent();
       }
-      case "/api/ui-state/stack-list": {
+      default: {
+        const part = url.pathname.startsWith(PERSONAL) ? url.pathname.slice(PERSONAL.length) : "";
+        if (!isPartName(part)) {
+          return json({ error: "Not found" }, 404);
+        }
         const refused = refusedWrite(request, url);
         if (refused !== undefined) {
           return refused;
         }
         if (person === null) {
-          return json({ error: "The gate names no person to keep a stack list for" }, 409);
+          return json({ error: "The gate names no person to keep this for" }, 409);
         }
-        const stackList = yield* readBody(request, StackListState);
-        if (HttpServerResponse.isHttpServerResponse(stackList)) {
-          return stackList;
+        const body = yield* readBody(request, Schema.Unknown);
+        if (HttpServerResponse.isHttpServerResponse(body)) {
+          return body;
         }
-        yield* uiState.setStackList(person, stackList);
+        // The body is the value of the part, so it reads as a `Personal` with that part alone.
+        const parts = Schema.decodeUnknownOption(Personal)({ [part]: body });
+        if (Option.isNone(parts)) {
+          return badRequest("The body is not JSON of the expected shape");
+        }
+        yield* uiState.setPersonal(person, parts.value);
         return noContent();
       }
-      default:
-        return json({ error: "Not found" }, 404);
     }
   }).pipe(
     Effect.catchTag("UiStateError", () =>
