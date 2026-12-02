@@ -163,7 +163,7 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
                       .attrs({ href: url, target: "_blank", rel: "noreferrer", title: url })
                       .class("inline-flex min-w-0 items-center gap-1 font-mono underline")
                       .children(
-                        h.span.class("truncate").children(new URL(url).host),
+                        h.span.class("max-lines-3").children(new URL(url).host),
                         Icon(h, ExternalLink, "size-3 shrink-0"),
                       ),
                   ),

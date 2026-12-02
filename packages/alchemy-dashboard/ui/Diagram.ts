@@ -17,7 +17,14 @@ import { DashboardApi } from "./DashboardApi.ts";
 import { failureText } from "./failureText.ts";
 import { Icon } from "./Icon.ts";
 import { IsometricIcon } from "./IsometricIcon.ts";
-import { curveBetween, layoutDiagram, ownBindings, type DiagramLayout } from "./layout.ts";
+import {
+  bindingText,
+  boxLines,
+  curveBetween,
+  layoutDiagram,
+  ownBindings,
+  type DiagramLayout,
+} from "./layout.ts";
 import { GetStage } from "./queries.ts";
 
 /** The Alchemy statuses of a row after its last apply finished. */
@@ -101,8 +108,7 @@ const layoutOf = (diagram: StagePayload["diagram"]) => {
       box.id,
       box.namespace,
       box.urls.length > 0,
-      box.link !== null,
-      ownBindings(box).length,
+      boxLines(box),
       box.folded.length,
     ]),
   ]);
@@ -316,10 +322,15 @@ const boxAnimation = (busy: boolean, flash: boolean) =>
         ? "animate-live-flash motion-reduce:animate-none"
         : null;
 
+/** The `max-lines-*` class of a text with `count` lines, as whole names that Tailwind finds. */
+const maxLines = (count: number) =>
+  count >= 3 ? "max-lines-3" : count === 2 ? "max-lines-2" : "max-lines-1";
+
 const DiagramBox = DiagramDef.fragment(
   (h, box: DiagramBoxPayload, index: number, open: boolean, dim: boolean, flash: boolean) => {
     const unsettled = box.statuses.filter((status) => !SETTLED.has(status));
     const bindings = ownBindings(box);
+    const lines = boxLines(box);
     return (
       h.div
         .attr("data-box", "")
@@ -342,7 +353,7 @@ const DiagramBox = DiagramDef.fragment(
           pointerType === "touch" ? undefined : DiagramMessage.LeftBox({ box: box.id }),
         )
         .children(
-          h.div.class("flex h-[3.125em] items-center gap-[0.625em]").children(
+          h.div.class("flex min-h-[3.125em] items-center gap-[0.625em]").children(
             IsometricIcon(h, {
               resourceType: box.resourceType,
               category: box.category,
@@ -356,13 +367,13 @@ const DiagramBox = DiagramDef.fragment(
                   "cursor-pointer text-left font-mono text-[0.8125em] leading-[1.3] font-medium after:absolute after:inset-0",
                 )
                 .on("click", DiagramMessage.ClickedBox({ box: box.id }))
-                .children(h.span.class("max-lines-2").children(box.name)),
+                .children(h.span.class(maxLines(lines.name)).children(box.name)),
               h.div
                 .class(
                   "flex items-center gap-[0.5em] text-[0.75em] leading-[1.33] text-muted-foreground",
                 )
                 .children(
-                  h.span.class("truncate").children(box.typeName),
+                  h.span.class(maxLines(lines.typeName)).children(box.typeName),
                   box.schedule !== null &&
                     h.span
                       .class("shrink-0")
@@ -380,7 +391,10 @@ const DiagramBox = DiagramDef.fragment(
           ),
           box.link !== null &&
             h.a
-              .class("relative mt-[0.5em] truncate font-mono text-[0.75em] leading-[1.5] underline")
+              .class(
+                "relative mt-[0.5em] font-mono text-[0.75em] leading-[1.5] underline",
+                maxLines(lines.link),
+              )
               .attrs({ href: box.link, title: box.link, target: "_blank", rel: "noreferrer" })
               .children(new URL(box.link).host),
           bindings.length > 0 &&
@@ -388,26 +402,28 @@ const DiagramBox = DiagramDef.fragment(
               .class("mt-[0.667em] text-[0.75em] leading-[1.667]")
               .attr("aria-label", "Bindings")
               .children(
-                bindings.map((binding) =>
+                bindings.map((binding, at) =>
                   h.li
                     .key(binding.name)
-                    .class("flex min-w-0 items-center gap-[0.5em]")
-                    .attr(
-                      "title",
-                      [binding.name, binding.kind, binding.target].filter(Boolean).join(" "),
-                    )
+                    .class("flex min-w-0 items-start gap-[0.5em]")
+                    .attr("title", bindingText(binding))
                     .children(
-                      Icon(h, binding.icon, "size-[1.167em] shrink-0 text-muted-foreground"),
-                      // One line each: the layout gives a binding 20 px.
+                      Icon(
+                        h,
+                        binding.icon,
+                        "mt-[0.25em] size-[1.167em] shrink-0 text-muted-foreground",
+                      ),
                       h.span
-                        .class("max-w-[60%] shrink-0 truncate font-mono")
-                        .children(binding.name),
-                      h.span
-                        .class("truncate text-muted-foreground")
+                        .class(maxLines(lines.bindings[at] ?? 1))
                         .children(
-                          binding.kind,
-                          binding.target !== null &&
-                            h.span.class("font-mono").children(` ${binding.target}`),
+                          h.span.class("font-mono").children(binding.name),
+                          h.span
+                            .class("text-muted-foreground")
+                            .children(
+                              ` ${binding.kind}`,
+                              binding.target !== null &&
+                                h.span.class("font-mono").children(` ${binding.target}`),
+                            ),
                         ),
                     ),
                 ),

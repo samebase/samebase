@@ -21,12 +21,45 @@ export const boxResources = ({ resources }: StagePayload, box: DiagramBoxPayload
     .filter((resource) => resource !== undefined);
 };
 
+/** The text of a binding in a box: its name, its kind, and its target when it has one. */
+export const bindingText = ({ name, kind, target }: DiagramBoxPayload["bindings"][number]) =>
+  [name, kind, target].filter((part) => part !== null).join(" ");
+
+/**
+The lines that `text` takes in `width` pixels, at most `max`. A character is 0.62 of `fontSize`, a
+little wider than the monospace fonts are, so a text is never cut before the lines that it gets.
+*/
+const linesOf = (text: string, width: number, fontSize: number, max: number) =>
+  Math.min(max, Math.max(1, Math.ceil((text.length * fontSize * 0.62) / width)));
+
+/** The box without its border and padding, and the space beside the icon and beside a binding's icon. */
+const INNER_WIDTH = BOX_WIDTH - 22;
+const TEXT_WIDTH = INNER_WIDTH - 54;
+const BINDING_WIDTH = INNER_WIDTH - 20;
+
+/**
+The lines that each text of a box gets. The layout needs the height of a box before the browser
+draws it, so the box shows each text with these lines and cuts the rest.
+*/
+export const boxLines = (box: DiagramBoxPayload) => ({
+  name: linesOf(box.name, TEXT_WIDTH, 13, 3),
+  typeName: linesOf(box.typeName, TEXT_WIDTH, 12, 2),
+  link: box.link === null ? 0 : linesOf(new URL(box.link).host, INNER_WIDTH, 12, 2),
+  bindings: ownBindings(box).map((binding) => linesOf(bindingText(binding), BINDING_WIDTH, 12, 2)),
+});
+
 /** Border and padding, the icon row, the link row, the bindings, and the "N more" row, in pixels. */
-const boxHeight = (box: DiagramBoxPayload) =>
-  72 +
-  (box.link ? 24 : 0) +
-  (ownBindings(box).length > 0 ? 8 + ownBindings(box).length * 20 : 0) +
-  (box.folded.length > 0 ? 20 : 0);
+const boxHeight = (box: DiagramBoxPayload) => {
+  const lines = boxLines(box);
+  const bindings = lines.bindings.reduce((sum, count) => sum + count * 20, 0);
+  return (
+    22 +
+    Math.max(50, Math.ceil(lines.name * 16.9 + lines.typeName * 16)) +
+    (lines.link > 0 ? 6 + lines.link * 18 : 0) +
+    (bindings > 0 ? 8 + bindings : 0) +
+    (box.folded.length > 0 ? 20 : 0)
+  );
+};
 
 const FRAME_PADDING = 12;
 const FRAME_TITLE = 24;

@@ -122,7 +122,7 @@ const StageList = StackListDef.fragment((h, stack: string, nested: boolean) => {
                 current ? "bg-muted font-medium" : "text-muted-foreground",
               )
               .on("click", StackListMessage.ClickedStage({ stack, stage }))
-              .children(h.span.class("max-lines-2").children(stage)),
+              .children(h.span.class("max-lines-3").children(stage)),
           );
         }),
       ),
@@ -141,7 +141,7 @@ const StackItem = StackListDef.fragment(
           nested ? "pl-7" : "pl-2",
         )
         .on("click", StackListMessage.ClickedStack({ stack }))
-        .children(Chevron(h, open), h.span.class("max-lines-2").children(name)),
+        .children(Chevron(h, open), h.span.class("max-lines-3").children(name)),
       open && StageList(h, stack, nested),
     );
   },
@@ -249,7 +249,7 @@ export const StackListNoDeps = StackListDef.make({
                   "flex w-full items-start gap-1 px-2 py-1.5 text-left text-sm text-muted-foreground hover:bg-muted",
                 )
                 .on("click", StackListMessage.ClickedGroup({ group: entry.group }))
-                .children(Chevron(h, open), h.span.class("max-lines-2").children(entry.group)),
+                .children(Chevron(h, open), h.span.class("max-lines-3").children(entry.group)),
               open &&
                 h.ul.children(
                   members.map((stack) =>
