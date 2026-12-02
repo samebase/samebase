@@ -1,8 +1,9 @@
 # Alchemy dashboard example
 
-An Alchemy v2 stack that deploys [`@samebase/alchemy-dashboard`](../../packages/alchemy-dashboard)
-for the Cloudflare state store of your account. The stack keeps its own state in the same store. The
-Worker is the class in `src/dashboard.ts`.
+An Alchemy v2 stack that deploys the
+[dashboard of `@samebase/alchemy-kit`](../../packages/alchemy-kit/README.md#dashboard) for the
+Cloudflare state store of your account. The stack keeps its own state in the same store. The Worker
+is the class in `src/dashboard.ts`.
 
 ## Set up
 
@@ -11,12 +12,12 @@ Worker is the class in `src/dashboard.ts`.
 2. Deploy once with any Alchemy stack that uses `Cloudflare.state()`, so the account has a state
    store and its token in the Secrets Store. This stack's first deploy does it too.
 3. Give the account what Cloudflare Access needs: see
-   [What the Cloudflare account needs](../../packages/alchemy-dashboard/README.md#what-the-cloudflare-account-needs).
+   [What the Cloudflare account needs](../../packages/alchemy-kit/README.md#what-the-cloudflare-account-needs).
 
 ## Run locally
 
 ```sh
-pnpm --filter @samebase/alchemy-dashboard dev
+pnpm --filter @samebase/alchemy-kit run dashboard:dev
 ```
 
 This serves the dashboard with sample stacks and no Cloudflare account.

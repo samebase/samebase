@@ -42,7 +42,7 @@ export class AlchemyState extends Context.Service<
       readonly stage: string;
     }) => Effect.Effect<unknown, StateStoreError>;
   }
->()("@samebase/alchemy-dashboard/AlchemyState") {}
+>()("@samebase/alchemy-kit/dashboard/AlchemyState") {}
 
 /** A caller that the gate admits. `person` is a stable id of the signed-in person, or null. */
 export type Caller = { readonly person: string | null };
@@ -61,7 +61,7 @@ export class Gate extends Context.Service<
     ) => Effect.Effect<Caller | undefined>;
     readonly signOut?: string | undefined;
   }
->()("@samebase/alchemy-dashboard/Gate") {}
+>()("@samebase/alchemy-kit/dashboard/Gate") {}
 
 /**
 The largest body of a write to the UI state, in KiB, and the most stacks with box changes: `read`
@@ -101,4 +101,4 @@ export class UiState extends Context.Service<
     /** Replaces each part that `parts` holds, and leaves the others as they are. */
     readonly setPersonal: (person: string, parts: Personal) => Effect.Effect<void, UiStateError>;
   }
->()("@samebase/alchemy-dashboard/UiState") {}
+>()("@samebase/alchemy-kit/dashboard/UiState") {}

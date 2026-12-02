@@ -7,7 +7,7 @@ import { dashboardWorkerProps } from "../src/cloudflare.ts";
 describe("dashboardWorkerProps", () => {
   it("serves the built UI, runs the Worker first for /api/*, and keeps no invocation logs", () => {
     expect(path.resolve(dashboardWorkerProps.assets.directory)).toBe(
-      fileURLToPath(new URL("../dist/ui", import.meta.url)).replace(/\/$/, ""),
+      fileURLToPath(new URL("../../dist/dashboard-ui", import.meta.url)).replace(/\/$/, ""),
     );
     expect(dashboardWorkerProps.assets).toMatchObject({
       notFoundHandling: "single-page-application",

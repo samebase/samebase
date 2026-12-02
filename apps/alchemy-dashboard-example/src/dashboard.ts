@@ -2,14 +2,14 @@
 // Config, which Alchemy reads from the deploying shell and keeps for the Worker. Cloudflare Access
 // lets in the members of the Cloudflare account that the stack deploys to.
 import * as Cloudflare from "@alchemy.run/cloudflare";
-import { alchemyDashboard } from "@samebase/alchemy-dashboard";
+import { alchemyDashboard } from "@samebase/alchemy-kit/dashboard";
 import {
   AccessGate,
   CloudflareStateStore,
   dashboardWorkerProps,
   DurableObjectUiState,
   PublicGate,
-} from "@samebase/alchemy-dashboard/cloudflare";
+} from "@samebase/alchemy-kit/dashboard/cloudflare";
 import * as Alchemy from "alchemy";
 import { Config, Effect, Layer, Option } from "effect";
 

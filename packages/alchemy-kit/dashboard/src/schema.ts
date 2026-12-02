@@ -1,6 +1,6 @@
 // The answers of the dashboard API (src/router.ts). The Worker builds them and the browser decodes
 // them with these schemas, so both sides use one shape.
-import { resourceCategories } from "@samebase/alchemy-kit/ui";
+import { resourceCategories } from "../../src/ui/ResourceTypeUI.ts";
 import * as Schema from "effect/Schema";
 
 const Strings = Schema.Array(Schema.String);
@@ -123,7 +123,7 @@ export type ResourceSummary = typeof ResourceSummary.Type;
 const StageFields = { stack: Schema.String, stage: Schema.String };
 
 /**
-A whole stage. `diagram` is `stageDiagram` of `@samebase/alchemy-kit` as JSON: boxes and lines name
+A whole stage. `diagram` is `stageDiagram` of `@samebase/alchemy-kit/stack` as JSON: boxes and lines name
 boxes by id and rows by fqn. `resources` has one summary for each row, in fqn order.
 */
 export const StagePayload = Schema.Struct({
