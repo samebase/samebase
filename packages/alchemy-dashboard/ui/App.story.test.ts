@@ -53,61 +53,51 @@ const props = (phone: boolean) => ({
 });
 
 describe("App", () => {
-  it.effect(
-    "on a phone: a picked stage goes into the address and shows the diagram, a box its details",
-    () =>
-      Effect.gen(function* () {
-        const s = yield* Story.make(AppNoDeps, props(true));
-        // A page opens on the stage.
-        s.resolve(LoadUiState, AppMessage.FailedLoadUiState())
-          .expectExact(HtmlCommand.ScrollIntoView)
-          .resolve(HtmlCommand.ScrollIntoView, { found: true })
-          .loaded("stacks", { stacks: ["acme/fleet"] })
-          .send(AppMessage.ResizedLayout({ width: 390 }))
-          .send(AppMessage.ScrolledCarousel({ left: 0 }))
-          .resolve(SavePanes, Component.noop);
-        assert.strictEqual(s.model.panes.mobilePane, "left");
+  it.effect("on a phone: a new stage in the address shows the diagram, a box its details", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AppNoDeps, props(true));
+      // A page opens on the stage.
+      s.resolve(LoadUiState, AppMessage.FailedLoadUiState())
+        .expectExact(HtmlCommand.ScrollIntoView)
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .loaded("stacks", { stacks: ["acme/fleet"] })
+        .send(AppMessage.ResizedLayout({ width: 390 }))
+        .send(AppMessage.ScrolledCarousel({ left: 0 }))
+        .resolve(SavePanes, Component.noop);
+      assert.strictEqual(s.model.panes.mobilePane, "left");
 
-        s.send(AppMessage.PickedStackList({ stack: "acme/fleet", stage: "prod" })).expectExact(
-          SavePanes,
-          HtmlCommand.ScrollIntoView,
-          Router.Replace,
-          ReloadStage,
-        );
-        assert.deepStrictEqual(
-          s.pending.map(({ command }) => command.args),
-          [
-            { panes: { ...DEFAULT_PANES, mobilePane: "main" } },
-            s.pending[1]?.command.args,
-            { route: route(fleet) },
-            fleet,
-          ],
-        );
-        s.resolve(SavePanes, Component.noop)
-          .resolve(HtmlCommand.ScrollIntoView, { found: true })
-          .resolve(Router.Replace, "navigated")
-          .resolve(ReloadStage, Component.noop)
-          // The new route comes back from the Router.
-          .send(AppMessage.ChangedRoute({ route: route(fleet) }))
-          .loaded("stage", settled)
-          .send(AppMessage.RequestedSelectDiagram({ box: "Worker 00" }))
-          .resolve(SavePanes, Component.noop)
-          .resolve(HtmlCommand.ScrollIntoView, { found: true });
-        assert.strictEqual(s.model.panes.mobilePane, "right");
-        assert.strictEqual(s.model.selectedBox, "Worker 00");
+      // A followed link, Back or Forward: the route comes from the Router.
+      s.send(AppMessage.ChangedRoute({ route: route(fleet) })).expectExact(
+        SavePanes,
+        HtmlCommand.ScrollIntoView,
+        ReloadStage,
+      );
+      assert.deepStrictEqual(
+        s.pending.map(({ command }) => command.args),
+        [{ panes: { ...DEFAULT_PANES, mobilePane: "main" } }, s.pending[1]?.command.args, fleet],
+      );
+      s.resolve(SavePanes, Component.noop)
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .resolve(ReloadStage, Component.noop)
+        .loaded("stage", settled)
+        .send(AppMessage.RequestedSelectDiagram({ box: "Worker 00" }))
+        .resolve(SavePanes, Component.noop)
+        .resolve(HtmlCommand.ScrollIntoView, { found: true });
+      assert.strictEqual(s.model.panes.mobilePane, "right");
+      assert.strictEqual(s.model.selectedBox, "Worker 00");
 
-        // The list is 320 px wide, so the stage snaps at 320 and the details at 640.
-        s.send(AppMessage.ScrolledCarousel({ left: 300 })).resolve(SavePanes, Component.noop);
-        assert.strictEqual(s.model.panes.mobilePane, "main");
-        s.send(AppMessage.ScrolledCarousel({ left: 630 })).resolve(SavePanes, Component.noop);
-        assert.strictEqual(s.model.panes.mobilePane, "right");
+      // The list is 320 px wide, so the stage snaps at 320 and the details at 640.
+      s.send(AppMessage.ScrolledCarousel({ left: 300 })).resolve(SavePanes, Component.noop);
+      assert.strictEqual(s.model.panes.mobilePane, "main");
+      s.send(AppMessage.ScrolledCarousel({ left: 630 })).resolve(SavePanes, Component.noop);
+      assert.strictEqual(s.model.panes.mobilePane, "right");
 
-        s.send(AppMessage.RequestedCloseInspector())
-          .resolve(SavePanes, Component.noop)
-          .resolve(HtmlCommand.ScrollIntoView, { found: true });
-        assert.strictEqual(s.model.panes.mobilePane, "main");
-        assert.strictEqual(s.model.selectedBox, null);
-      }),
+      s.send(AppMessage.RequestedCloseInspector())
+        .resolve(SavePanes, Component.noop)
+        .resolve(HtmlCommand.ScrollIntoView, { found: true });
+      assert.strictEqual(s.model.panes.mobilePane, "main");
+      assert.strictEqual(s.model.selectedBox, null);
+    }),
   );
 
   it.effect(

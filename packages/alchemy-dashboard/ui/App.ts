@@ -294,8 +294,9 @@ const AppDef = Html.component({
   }),
   model: AppModel,
   message: AppMessage,
-  // A read under way does not run on after Back.
-  restore: (model) => ({ ...model, live: { ...model.live, reading: false } }),
+  // A history entry brings back only its address: the saved panes, stack list and box changes
+  // stay as they are now, also after a reload.
+  restore: false,
   queries: {
     stacks: { query: GetStacks, args: () => ({}) },
     stage: {
@@ -458,24 +459,28 @@ export const AppNoDeps = AppDef.make({
     return $.props.initialPhone ? started.run(showPane(pane, "instant")) : started;
   },
   update: {
+    // A new stage in the address, by a link, Back, Forward or the start's pick, is fetched again,
+    // and the details close.
     ChangedRoute: ($, { route }) => {
       const before = stageOf($.model.route);
       const after = stageOf(route);
-      return $.evolve({
-        route,
-        awaitingStage: (awaiting) =>
-          awaiting ||
-          (after !== null && (after.stack !== before?.stack || after.stage !== before.stage)),
-        // Live that turns on reads without the longer wait of earlier failures.
-        live: (live) =>
-          route.search.live && !$.model.route.search.live ? { ...live, failures: 0 } : live,
-      });
+      const routed = AppDef.update(($) =>
+        $.evolve({
+          route,
+          // Live that turns on reads without the longer wait of earlier failures.
+          live: (live) =>
+            route.search.live && !$.model.route.search.live ? { ...live, failures: 0 } : live,
+        }),
+      );
+      return after === null || (after.stack === before?.stack && after.stage === before.stage)
+        ? $.combine(routed)
+        : $.combine(routed, selectedBox(null), ($) => $.evolve({ awaitingStage: true })).run(
+            ReloadStage.make(after),
+          );
     },
-    // The stage goes into the address, not live, and is fetched again; the details close.
+    // The start's pick takes the place of the bare address, so Back does not come back to it.
     PickedStackList: ($, { stack, stage }) =>
-      $.combine(selectedBox(null), ($) => $.evolve({ awaitingStage: true }))
-        .run(Router.replace(DashboardRoute, stageRoute(stack, stage)).pipe(Command.asNoop))
-        .run(ReloadStage.make({ stack, stage })),
+      $.run(Router.replace(DashboardRoute, stageRoute(stack, stage)).pipe(Command.asNoop)),
     RequestedCloseStackList: ($) =>
       $.model.phone ? $.combine(movedTo("main")) : $.combine(leftOpened(false)),
     RequestedStacksSummaryBar: ($) =>
