@@ -59,6 +59,7 @@ describe("App as a Play", () => {
           initialTheme: null,
           initialPanes: DEFAULT_PANES,
           initialFoldedGroups: [],
+          initialBoxChanges: {},
           initialPhone: false,
         }).pipe(
           Effect.provide(

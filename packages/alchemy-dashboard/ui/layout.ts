@@ -1,6 +1,8 @@
-// The places of a stage diagram's boxes, frames and lines, from dagre, left to right.
+// The places of a stage diagram's boxes, frames and lines, from dagre, left to right, and then with
+// the boxes that the user moved or resized.
 import { Graph, layout, type EdgeLabel, type GraphLabel, type NodeLabel } from "@dagrejs/dagre";
 import type { DiagramBoxPayload, StagePayload } from "../src/schema.ts";
+import type { BoxChange } from "./settings.ts";
 
 type Diagram = StagePayload["diagram"];
 
@@ -117,9 +119,31 @@ export function layoutDiagram({ boxes, lines: diagramLines }: Diagram) {
   // dagre sets `x` and `y`, the centre, of every node in `layout`.
   const placed = boxes.map((box) => {
     const { x = 0, y = 0, width, height } = graph.node(box.id);
-    return { box, x: x - width / 2, y: y - height / 2, width, height };
+    return { box, x: x - width / 2, y: y - height / 2, width, height, sized: false };
   });
-  const frames = [...new Set(boxes.map((box) => box.namespace.join("/")))]
+  const { x, y } = boundsOf([...placed, ...framesOf(placed)]);
+  return drawn(
+    placed.map((node) => ({ ...node, x: node.x - x, y: node.y - y })),
+    lines,
+  );
+}
+
+type Rect = { x: number; y: number; width: number; height: number };
+
+/** A box in its place. `sized` is true when its size is set, not the one its texts give. */
+type Placed = Rect & { box: DiagramBoxPayload; sized: boolean };
+
+type Line = {
+  id: string;
+  source: string;
+  target: string;
+  arrow: "start" | "end" | null;
+  labels: ReadonlyArray<string>;
+};
+
+/** A frame around the boxes of each namespace. */
+const framesOf = (placed: ReadonlyArray<Placed>) =>
+  [...new Set(placed.map((node) => node.box.namespace.join("/")))]
     .filter((name) => name !== "")
     .map((name) => {
       const members = placed.filter((node) => node.box.namespace.join("/") === name);
@@ -134,31 +158,74 @@ export function layoutDiagram({ boxes, lines: diagramLines }: Diagram) {
         height: Math.max(...members.map((node) => node.y + node.height)) + FRAME_PADDING - y,
       };
     });
+
+const boundsOf = (extent: ReadonlyArray<Rect>): Rect => {
+  if (extent.length === 0) {
+    return { x: 0, y: 0, width: 0, height: 0 };
+  }
+  const x = Math.min(...extent.map((node) => node.x));
+  const y = Math.min(...extent.map((node) => node.y));
+  return {
+    x,
+    y,
+    width: Math.max(...extent.map((node) => node.x + node.width)) - x,
+    height: Math.max(...extent.map((node) => node.y + node.height)) - y,
+  };
+};
+
+/** The frames, the lines from side to side of their boxes, and the bounds of it all. */
+const drawn = (placed: ReadonlyArray<Placed>, lines: ReadonlyArray<Line>) => {
+  const byId = new Map(placed.map((node) => [node.box.id, node]));
   const side = (id: string, at: "left" | "right"): Point => {
-    const node = placed.find((candidate) => candidate.box.id === id);
+    const node = byId.get(id);
     return node
       ? { x: at === "left" ? node.x : node.x + node.width, y: node.y + node.height / 2 }
       : { x: 0, y: 0 };
   };
-  const routed = lines.map((line) => ({
-    ...line,
-    start: side(line.source, "right"),
-    end: side(line.target, "left"),
-  }));
-  const extent = [...placed, ...frames];
-  const left = Math.min(0, ...extent.map((node) => node.x));
-  const top = Math.min(0, ...extent.map((node) => node.y));
-  const shift = <T extends Point>(node: T) => ({ ...node, x: node.x - left, y: node.y - top });
+  const frames = framesOf(placed);
   return {
-    placed: placed.map(shift),
-    frames: frames.map(shift),
-    lines: routed.map((line) => ({ ...line, start: shift(line.start), end: shift(line.end) })),
-    width: Math.max(0, ...extent.map((node) => node.x + node.width)) - left,
-    height: Math.max(0, ...extent.map((node) => node.y + node.height)) - top,
+    placed,
+    frames,
+    lines: lines.map(({ id, source, target, arrow, labels }) => ({
+      id,
+      source,
+      target,
+      arrow,
+      labels,
+      start: side(source, "right"),
+      end: side(target, "left"),
+    })),
+    ...boundsOf([...placed, ...frames]),
   };
-}
+};
 
-export type DiagramLayout = ReturnType<typeof layoutDiagram>;
+export type DiagramLayout = ReturnType<typeof drawn>;
+
+/**
+`layout` with the boxes moved and sized by `changes`, by box id. The bounds may start below 0, so
+that nothing else moves while a box is dragged.
+*/
+export function arrangeDiagram(
+  layout: DiagramLayout,
+  changes: Readonly<Record<string, BoxChange>>,
+): DiagramLayout {
+  return drawn(
+    layout.placed.map((node) => {
+      const change = changes[node.box.id];
+      return change === undefined
+        ? node
+        : {
+            ...node,
+            x: node.x + change.dx,
+            y: node.y + change.dy,
+            width: change.width ?? node.width,
+            height: change.height ?? node.height,
+            sized: change.width !== null || change.height !== null,
+          };
+    }),
+    layout.lines,
+  );
+}
 
 /** A curve from `start` to `end` that leaves and arrives level, as between two box sides. */
 export function curveBetween(start: Point, end: Point) {
