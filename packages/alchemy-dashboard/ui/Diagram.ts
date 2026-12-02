@@ -400,15 +400,15 @@ const maxLines = (count: number) =>
   count >= 3 ? "max-lines-3" : count === 2 ? "max-lines-2" : "max-lines-1";
 
 /**
-A box with a set size shows its texts whole and clips what does not fit; otherwise each text keeps
-the lines that the layout gave it.
+A box with a set size gives each text three lines and clips what does not fit; otherwise each text
+keeps the lines that the layout gave it. A text cut short ends in an ellipsis.
 */
 const DiagramBox = DiagramDef.fragment(
   (h, box: DiagramBoxPayload, index: number, open: boolean, flash: boolean, sized: boolean) => {
     const unsettled = box.statuses.filter((status) => !SETTLED.has(status));
     const bindings = ownBindings(box);
     const lines = boxLines(box);
-    const limit = (count: number) => (sized ? "wrap-anywhere" : maxLines(count));
+    const limit = (count: number) => (sized ? "max-lines-3" : maxLines(count));
     return h.div
       .class(
         "relative flex h-full flex-col border bg-background p-[0.625em]",

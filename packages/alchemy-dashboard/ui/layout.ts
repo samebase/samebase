@@ -46,7 +46,7 @@ draws it, so the box shows each text with these lines and cuts the rest.
 export const boxLines = (box: DiagramBoxPayload) => ({
   name: linesOf(box.name, TEXT_WIDTH, 13, 3),
   typeName: linesOf(box.typeName, TEXT_WIDTH, 12, 2),
-  link: box.link === null ? 0 : linesOf(new URL(box.link).host, INNER_WIDTH, 12, 2),
+  link: box.link === null ? 0 : linesOf(new URL(box.link).host, INNER_WIDTH, 12, 3),
   bindings: ownBindings(box).map((binding) => linesOf(bindingText(binding), BINDING_WIDTH, 12, 2)),
 });
 
