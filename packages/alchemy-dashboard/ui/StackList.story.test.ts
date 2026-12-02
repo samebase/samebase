@@ -6,41 +6,44 @@ import { ApiError } from "./DashboardApi.ts";
 import { StackList, StackListEvents, StackListMessage } from "./StackList.ts";
 
 const stacks = ["acme/fleet", "acme/web", "empty", "tools/nightly"];
-const props = { selection: null, folded: [], diagramButton: false };
+const closed = { foldedGroups: [], openStacks: [] };
+const props = { selection: null, state: closed, diagramButton: false };
 
 describe("StackList", () => {
-  it.effect("opens the first stack on start and picks its first stage", () =>
+  it.effect("reveals the first stack on start and picks its first stage once it is open", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(StackList, props);
-      s.loaded("stacks", { stacks });
-      assert.deepStrictEqual(s.model.expanded, ["acme/fleet"]);
-      s.loaded(
-        "stages",
-        { stack: "acme/fleet" },
-        { stack: "acme/fleet", stages: ["prod", "dev"] },
-      ).emitted(StackListEvents.Picked({ stack: "acme/fleet", stage: "prod" }));
+      s.loaded("stacks", { stacks })
+        .emitted(StackListEvents.Revealed({ stack: "acme/fleet" }))
+        .props((p) => ({ ...p, state: { ...closed, openStacks: ["acme/fleet"] } }))
+        .loaded("stages", { stack: "acme/fleet" }, { stack: "acme/fleet", stages: ["prod", "dev"] })
+        .emitted(StackListEvents.Picked({ stack: "acme/fleet", stage: "prod" }));
     }),
   );
 
-  it.effect("opens the stack of the address and keeps its stage", () =>
+  it.effect(
+    "with a stack of the address, opens nothing by itself and reads no stack that is gone",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(StackList, {
+          ...props,
+          selection: { stack: "acme/web", stage: "dev" },
+          state: { foldedGroups: [], openStacks: ["gone"] },
+        });
+        s.loaded("stacks", { stacks })
+          .expect(HtmlLocator.role("button", { name: "web" }))
+          .toHaveAttribute("aria-expanded", "false");
+        assert.deepStrictEqual(s.current.emitted, []);
+      }),
+  );
+
+  it.effect("asks to fold a group and to open a stack, and a failed stack picks nothing", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(StackList, {
         ...props,
-        selection: { stack: "acme/web", stage: "dev" },
+        selection: { stack: "empty", stage: "x" },
+        state: { foldedGroups: ["tools"], openStacks: ["acme/fleet"] },
       });
-      s.loaded("stacks", { stacks }).loaded(
-        "stages",
-        { stack: "acme/web" },
-        { stack: "acme/web", stages: ["prod", "dev"] },
-      );
-      assert.deepStrictEqual(s.model.expanded, ["acme/web"]);
-      assert.deepStrictEqual(s.current.emitted, []);
-    }),
-  );
-
-  it.effect("asks to fold a group, and a failed stack picks nothing", () =>
-    Effect.gen(function* () {
-      const s = yield* Story.make(StackList, { ...props, folded: ["tools"] });
       s.loaded("stacks", { stacks })
         .loadFailed(
           "stages",
@@ -48,7 +51,17 @@ describe("StackList", () => {
           new ApiError({ message: "The state store request failed" }),
         )
         .send(StackListMessage.ClickedGroup({ group: "acme" }))
-        .emitted(StackListEvents.RequestedFolds({ groups: ["tools", "acme"] }));
+        .emitted(
+          StackListEvents.RequestedState({
+            state: { foldedGroups: ["tools", "acme"], openStacks: ["acme/fleet"] },
+          }),
+        )
+        .send(StackListMessage.ClickedStack({ stack: "acme/web" }))
+        .emitted(
+          StackListEvents.RequestedState({
+            state: { foldedGroups: ["tools"], openStacks: ["acme/fleet", "acme/web"] },
+          }),
+        );
       assert.deepStrictEqual(s.current.emitted, []);
     }),
   );
@@ -61,10 +74,9 @@ describe("StackList", () => {
         const s = yield* HtmlScene.make(StackList, {
           ...props,
           selection: { stack: "empty", stage: "x" },
-          folded: ["acme"],
+          state: { ...closed, foldedGroups: ["acme"] },
         });
         s.loaded("stacks", { stacks })
-          .loaded("stages", { stack: "empty" }, { stack: "empty", stages: ["x"] })
           .expect(HtmlLocator.role("button", { name: "acme" }))
           .toExist()
           .expect(Locator.text("web"))
@@ -91,20 +103,20 @@ describe("StackList", () => {
         selection: { stack: "acme/web", stage: "x" },
       });
       s.loaded("stacks", tree)
-        .loaded("stages", { stack: "acme/web" }, { stack: "acme/web", stages: ["x"] })
         .expect(HtmlLocator.role("button", { name: "apps/docs" }))
         .toExist()
         .click(HtmlLocator.role("button", { name: "platform" }))
-        .emitted(StackListEvents.RequestedFolds({ groups: ["acme/platform"] }));
+        .emitted(
+          StackListEvents.RequestedState({ state: { ...closed, foldedGroups: ["acme/platform"] } }),
+        );
 
       const folded = yield* HtmlScene.make(StackList, {
         ...props,
         selection: { stack: "acme/web", stage: "x" },
-        folded: ["acme/platform"],
+        state: { ...closed, foldedGroups: ["acme/platform"] },
       });
       folded
         .loaded("stacks", tree)
-        .loaded("stages", { stack: "acme/web" }, { stack: "acme/web", stages: ["x"] })
         .expect(Locator.text("apps/docs"))
         .toBeAbsent()
         .expect(HtmlLocator.role("button", { name: "web" }))

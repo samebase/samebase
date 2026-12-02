@@ -31,18 +31,21 @@ export type StackBoxChanges = typeof StackBoxChanges.Type;
 export const BoxChanges = Schema.Record(Schema.String, StackBoxChanges);
 export type BoxChanges = typeof BoxChanges.Type;
 
-/** The keys of the folded groups of the stack list. */
-export const FoldedGroups = Schema.Array(Schema.String);
-export type FoldedGroups = typeof FoldedGroups.Type;
+/** The stack list of a person: the keys of its folded groups and the names of its open stacks. */
+export const StackListState = Schema.Struct({
+  foldedGroups: Schema.Array(Schema.String),
+  openStacks: Schema.Array(Schema.String),
+});
+export type StackListState = typeof StackListState.Type;
 
 /**
-`GET /api/ui-state`: the box changes of every stack, which all callers share, and the folded groups
-of the caller, or null when the gate named no person or the person saved none. `personal` is true
-when the gate named a person.
+`GET /api/ui-state`: the box changes of every stack, which all callers share, and the stack list of
+the caller, or null when the gate named no person or the person saved none. `personal` is true when
+the gate named a person.
 */
 export const UiStateAnswer = Schema.Struct({
   boxes: BoxChanges,
-  foldedGroups: Schema.NullOr(FoldedGroups),
+  stackList: Schema.NullOr(StackListState),
   personal: Schema.Boolean,
 });
 export type UiStateAnswer = typeof UiStateAnswer.Type;

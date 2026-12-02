@@ -16,7 +16,7 @@ import {
   Stages,
   type StagePayload,
 } from "../src/schema.ts";
-import { type FoldedGroups, type StackBoxChanges, UiStateAnswer } from "../src/uiStateSchema.ts";
+import { type StackBoxChanges, type StackListState, UiStateAnswer } from "../src/uiStateSchema.ts";
 
 /** A failed answer of the dashboard API, with what to do about it. */
 export class ApiError extends Schema.TaggedError<ApiError>()("ApiError", {
@@ -150,7 +150,7 @@ export class DashboardApi extends Context.Service<
     /** The UI state on the server. It fails with 404 when the dashboard keeps none. */
     readonly uiState: Effect.Effect<UiStateAnswer, ApiError>;
     readonly putBoxes: (stack: string, changes: StackBoxChanges) => Effect.Effect<void, ApiError>;
-    readonly putFoldedGroups: (groups: FoldedGroups) => Effect.Effect<void, ApiError>;
+    readonly putStackList: (state: StackListState) => Effect.Effect<void, ApiError>;
   }
 >()("alchemy-dashboard/DashboardApi") {
   static readonly layerHttp = Layer.effect(
@@ -167,7 +167,7 @@ export class DashboardApi extends Context.Service<
         stages: (stack) => getJson(client, "/api/stages", Stages, { stack }),
         uiState: getJson(client, "/api/ui-state", UiStateAnswer),
         putBoxes: (stack, changes) => putJson(client, "/api/ui-state/boxes", changes, { stack }),
-        putFoldedGroups: (groups) => putJson(client, "/api/ui-state/folded-groups", groups),
+        putStackList: (state) => putJson(client, "/api/ui-state/stack-list", state),
         stage: (stack, stage) =>
           Effect.gen(function* () {
             const first = yield* getRemembered(client, firsts, "/api/stage", StageAnswer, {

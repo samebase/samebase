@@ -1,5 +1,5 @@
 // The routes of the UI state that the app's `UiState` keeps: `GET /api/ui-state`, and the writes
-// `PUT /api/ui-state/boxes?stack=<stack>` and `PUT /api/ui-state/folded-groups`.
+// `PUT /api/ui-state/boxes?stack=<stack>` and `PUT /api/ui-state/stack-list`.
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
@@ -8,7 +8,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Schema from "effect/Schema";
 import { badRequest, json, storeName } from "./router.ts";
 import { MAX_WRITE_KIB, type UiState } from "./services.ts";
-import { FoldedGroups, StackBoxChanges } from "./uiStateSchema.ts";
+import { StackBoxChanges, StackListState } from "./uiStateSchema.ts";
 
 const MAX_BODY = ByteSize.kibibytes(MAX_WRITE_KIB);
 
@@ -76,8 +76,8 @@ export const uiStateResponse = (
         if (request.method !== "GET") {
           return methodNotAllowed("GET");
         }
-        const { boxes, foldedGroups } = yield* uiState.read(person);
-        return json({ boxes, foldedGroups, personal: person !== null });
+        const { boxes, stackList } = yield* uiState.read(person);
+        return json({ boxes, stackList, personal: person !== null });
       }
       case "/api/ui-state/boxes": {
         const refused = refusedWrite(request, url);
@@ -95,19 +95,19 @@ export const uiStateResponse = (
         yield* uiState.setBoxes(stack, changes);
         return noContent();
       }
-      case "/api/ui-state/folded-groups": {
+      case "/api/ui-state/stack-list": {
         const refused = refusedWrite(request, url);
         if (refused !== undefined) {
           return refused;
         }
         if (person === null) {
-          return json({ error: "The gate names no person to keep folded groups for" }, 409);
+          return json({ error: "The gate names no person to keep a stack list for" }, 409);
         }
-        const groups = yield* readBody(request, FoldedGroups);
-        if (HttpServerResponse.isHttpServerResponse(groups)) {
-          return groups;
+        const stackList = yield* readBody(request, StackListState);
+        if (HttpServerResponse.isHttpServerResponse(stackList)) {
+          return stackList;
         }
-        yield* uiState.setFoldedGroups(person, groups);
+        yield* uiState.setStackList(person, stackList);
         return noContent();
       }
       default:
