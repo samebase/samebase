@@ -13,7 +13,7 @@
 #
 # The Alchemy dashboard, the stack in apps/alchemy-dashboard-example/alchemy.run.ts with the name
 # samebase/samebase/apps/alchemy-dashboard-example, runs through the shared workflow in the same
-# way: the Worker `alchemy-dashboard` at `prod`, and `alchemy-dashboard-pr-<number>` for a pull
+# way: the Worker `alchemy-dashboard-main` at `prod`, and `alchemy-dashboard-pr-<number>` for a pull
 # request that changes the dashboard.
 name: Alchemy
 
