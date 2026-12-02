@@ -12,21 +12,26 @@ import { Icon } from "./Icon.ts";
 import { IsometricIcon } from "./IsometricIcon.ts";
 import { boxResources } from "./layout.ts";
 import { GetStage } from "./queries.ts";
+import { boxHref } from "./routes.ts";
 
 export const InspectorMessage = UiSchema.TaggedEnum({
-  ClickedBox: { box: Schema.String },
   ClickedClose: {},
   PressedEscape: {},
 });
 
 export const InspectorEvents = UiSchema.TaggedEnum({
-  Picked: { box: Schema.String },
   RequestedClose: {},
 });
 
 const InspectorDef = Html.component({
   name: "Inspector",
-  props: Schema.Struct({ stack: Schema.String, stage: Schema.String, box: Schema.String }),
+  props: Schema.Struct({
+    stack: Schema.String,
+    stage: Schema.String,
+    /** Whether the stage is live, which a link to another box keeps. */
+    live: Schema.Boolean,
+    box: Schema.String,
+  }),
   model: Schema.Struct({}),
   message: InspectorMessage,
   events: InspectorEvents,
@@ -91,7 +96,6 @@ const Resource = <M>(h: Html.H<M>, resource: ResourceSummary) => {
 export const InspectorNoDeps = InspectorDef.make({
   init: () => ({}),
   update: {
-    ClickedBox: ($, { box }) => $.emit(InspectorEvents.Picked({ box })),
     ClickedClose: ($) => $.emit(InspectorEvents.RequestedClose()),
     PressedEscape: ($) => $.emit(InspectorEvents.RequestedClose()),
   },
@@ -122,10 +126,9 @@ export const InspectorNoDeps = InspectorDef.make({
       ["Shares a resource with", touching.filter((line) => line.from === null)],
     ];
     const BoxLink = (other: string, className: string) =>
-      h.button
-        .attr("type", "button")
+      h.a
+        .attr("href", boxHref(h.props.stack, h.props.stage, h.props.live, other))
         .class(className)
-        .on("click", InspectorMessage.ClickedBox({ box: other }))
         .children(nameOf.get(other) ?? "");
     return h.aside.attr("aria-label", `${box.name} details`).children(
       h.div.class("flex items-start gap-3 px-4 py-3").children(

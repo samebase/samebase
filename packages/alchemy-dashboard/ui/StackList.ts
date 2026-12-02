@@ -19,6 +19,7 @@ import {
 import { DashboardApi } from "./DashboardApi.ts";
 import { Icon } from "./Icon.ts";
 import { GetStacks, GetStages } from "./queries.ts";
+import { DashboardRoute, stageRoute } from "./routes.ts";
 import { StackListState } from "../src/uiStateSchema.ts";
 import { type StackNode, stackTree } from "./stackGroups.ts";
 import { failureText } from "./failureText.ts";
@@ -30,13 +31,14 @@ export const StackListMessage = UiSchema.TaggedEnum({
   UpdatedFilter: { value: Schema.String },
   ClickedGroup: { group: Schema.String },
   ClickedStack: { stack: Schema.String },
-  ClickedStage: Selection.fields,
+  ClickedStage: {},
   ClickedDiagram: {},
   LoadedStacks: { stacks: Schema.Array(Schema.String) },
   LoadedStages: { stack: Schema.String, stages: Schema.Array(Schema.String) },
 });
 
 export const StackListEvents = UiSchema.TaggedEnum({
+  /** The first stage of the stack opened on start, which takes the place of the bare address. */
   Picked: Selection.fields,
   RequestedClose: {},
   /** The person folded a group or opened a stack: the whole next state. */
@@ -64,6 +66,8 @@ const StackListDef = Html.component({
   }),
   message: StackListMessage,
   events: StackListEvents,
+  // After a reload of an entry, the start runs again as on any load.
+  restore: false,
   queries: {
     stacks: {
       query: GetStacks,
@@ -142,14 +146,18 @@ const StageList = StackListDef.fragment((h, stack: string, depth: number) => {
           value.stages.map((stage) => {
             const current = selection?.stack === stack && selection.stage === stage;
             return h.li.key(stage).children(
-              h.button
-                .attrs({ type: "button", "aria-current": current ? "page" : undefined })
+              // A link that the router follows in the page; the click only ends the start's pick.
+              h.a
+                .attrs({
+                  href: DashboardRoute.print(stageRoute(stack, stage)),
+                  "aria-current": current ? "page" : undefined,
+                })
                 .class(
                   "flex w-full items-start gap-1 py-1 pr-2 text-left font-mono text-sm hover:bg-muted",
                   current ? "bg-muted font-medium" : "text-muted-foreground",
                 )
                 .style(indent(depth + 1))
-                .on("click", StackListMessage.ClickedStage({ stack, stage }))
+                .on("click", StackListMessage.ClickedStage())
                 .children(
                   Icon(h, PULL_REQUEST_STAGE.test(stage) ? GitPullRequest : Rocket, ICON),
                   h.span.class("max-lines-3").children(stage),
@@ -252,8 +260,7 @@ export const StackListNoDeps = StackListDef.make({
         }),
       );
     },
-    ClickedStage: ($, { stack, stage }) =>
-      $.evolve({ opening: null }).emit(StackListEvents.Picked({ stack, stage })),
+    ClickedStage: ($) => $.evolve({ opening: null }),
     ClickedDiagram: ($) => $.emit(StackListEvents.RequestedClose()),
     // On start, a stack of the address that the store has leaves the open stacks as they are saved.
     // Otherwise the first stack opens and its first stage is picked when its stages arrive.

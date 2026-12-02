@@ -20,8 +20,21 @@ import {
 import { DashboardRoute } from "./routes.ts";
 import { DEFAULT_PANES } from "./settings.ts";
 
-const route = (search: { stack?: string; stage?: string; live?: true }) =>
-  DashboardRoute.Dashboard({ params: { "*": "" }, search });
+const route = ({
+  stack,
+  stage,
+  live,
+  box,
+}: {
+  stack?: string;
+  stage?: string;
+  live?: true;
+  box?: string;
+}) =>
+  DashboardRoute.Dashboard({
+    params: { "*": stack === undefined || stage === undefined ? "" : `stack/${stack}/${stage}` },
+    search: { ...(live ? { live } : {}), ...(box === undefined ? {} : { box }) },
+  });
 
 const stageOf = (rows: ReadonlyArray<{ fqn: string }>) =>
   assembleStagePayload({
@@ -50,66 +63,57 @@ const props = (phone: boolean) => ({
 });
 
 describe("App", () => {
-  it.effect(
-    "on a phone: a picked stage goes into the address and shows the diagram, a box its details",
-    () =>
-      Effect.gen(function* () {
-        const s = yield* Story.make(AppNoDeps, props(true));
-        // A page opens on the stage.
-        s.resolve(LoadUiState, AppMessage.FailedLoadUiState())
-          .expectExact(HtmlCommand.ScrollIntoView)
-          .resolve(HtmlCommand.ScrollIntoView, { found: true })
-          .loaded("stacks", { stacks: ["acme/fleet"] })
-          .send(AppMessage.ResizedLayout({ width: 390 }))
-          .send(AppMessage.ScrolledCarousel({ left: 0 }))
-          .resolve(SavePanes, Component.noop);
-        assert.strictEqual(s.model.panes.mobilePane, "left");
+  it.effect("on a phone: a new stage in the address shows the diagram, a box its details", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AppNoDeps, props(true));
+      // A page opens on the stage.
+      s.resolve(LoadUiState, AppMessage.FailedLoadUiState())
+        .expectExact(HtmlCommand.ScrollIntoView)
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .loaded("stacks", { stacks: ["acme/fleet"] })
+        .send(AppMessage.ResizedLayout({ width: 390 }))
+        .send(AppMessage.ScrolledCarousel({ left: 0 }))
+        .resolve(SavePanes, Component.noop);
+      assert.strictEqual(s.model.panes.mobilePane, "left");
 
-        s.send(AppMessage.PickedStackList({ stack: "acme/fleet", stage: "prod" })).expectExact(
-          SavePanes,
-          HtmlCommand.ScrollIntoView,
-          Router.PatchSearch,
-          ReloadStage,
-        );
-        assert.deepStrictEqual(
-          s.pending.map(({ command }) => command.args),
-          [
-            { panes: { ...DEFAULT_PANES, mobilePane: "main" } },
-            s.pending[1]?.command.args,
-            {
-              route: route({}),
-              patch: { stack: "acme/fleet", stage: "prod", live: undefined },
-              history: "replace",
-              scroll: false,
-            },
-            fleet,
-          ],
-        );
-        s.resolve(SavePanes, Component.noop)
-          .resolve(HtmlCommand.ScrollIntoView, { found: true })
-          .resolve(Router.PatchSearch, "navigated")
-          .resolve(ReloadStage, Component.noop)
-          // The new route comes back from the Router.
-          .send(AppMessage.ChangedRoute({ route: route(fleet) }))
-          .loaded("stage", settled)
-          .send(AppMessage.RequestedSelectDiagram({ box: "Worker 00" }))
-          .resolve(SavePanes, Component.noop)
-          .resolve(HtmlCommand.ScrollIntoView, { found: true });
-        assert.strictEqual(s.model.panes.mobilePane, "right");
-        assert.strictEqual(s.model.selectedBox, "Worker 00");
+      // A stage link, Back or Forward leaves the pane where it is.
+      s.send(AppMessage.ChangedRoute({ route: route(fleet), entry: 1, pushed: true }))
+        .expectExact(ReloadStage)
+        .resolve(ReloadStage, Component.noop)
+        .loaded("stage", settled);
+      assert.strictEqual(s.model.panes.mobilePane, "left");
 
-        // The list is 320 px wide, so the stage snaps at 320 and the details at 640.
-        s.send(AppMessage.ScrolledCarousel({ left: 300 })).resolve(SavePanes, Component.noop);
-        assert.strictEqual(s.model.panes.mobilePane, "main");
-        s.send(AppMessage.ScrolledCarousel({ left: 630 })).resolve(SavePanes, Component.noop);
-        assert.strictEqual(s.model.panes.mobilePane, "right");
+      // The list's own button shows the diagram.
+      s.send(AppMessage.RequestedCloseStackList())
+        .resolve(SavePanes, Component.noop)
+        .resolve(HtmlCommand.ScrollIntoView, { found: true });
+      assert.strictEqual(s.model.panes.mobilePane, "main");
 
-        s.send(AppMessage.RequestedCloseInspector())
-          .resolve(SavePanes, Component.noop)
-          .resolve(HtmlCommand.ScrollIntoView, { found: true });
-        assert.strictEqual(s.model.panes.mobilePane, "main");
-        assert.strictEqual(s.model.selectedBox, null);
-      }),
+      // A tap on a box pushes its address, and the details show once the address has it.
+      const worker = route({ ...fleet, box: "Worker 00" });
+      s.send(AppMessage.RequestedSelectDiagram({ box: "Worker 00" }))
+        .expectExact(Router.PatchSearch, SavePanes)
+        .resolve(Router.PatchSearch, "navigated")
+        .resolve(SavePanes, Component.noop)
+        .send(AppMessage.ChangedRoute({ route: worker, entry: 2, pushed: true }))
+        .resolve(HtmlCommand.ScrollIntoView, { found: true });
+      assert.strictEqual(s.model.panes.mobilePane, "right");
+
+      // The list is 320 px wide, so the stage snaps at 320 and the details at 640.
+      s.send(AppMessage.ScrolledCarousel({ left: 300 })).resolve(SavePanes, Component.noop);
+      assert.strictEqual(s.model.panes.mobilePane, "main");
+      s.send(AppMessage.ScrolledCarousel({ left: 630 })).resolve(SavePanes, Component.noop);
+      assert.strictEqual(s.model.panes.mobilePane, "right");
+
+      // Closing the details that this page opened goes Back, and shows the diagram.
+      s.send(AppMessage.RequestedCloseInspector())
+        .expectExact(Router.Back, SavePanes, HtmlCommand.ScrollIntoView)
+        .resolve(Router.Back, "navigated")
+        .resolve(SavePanes, Component.noop)
+        .resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .send(AppMessage.ChangedRoute({ route: route(fleet), entry: 1, pushed: false }));
+      assert.strictEqual(s.model.panes.mobilePane, "main");
+    }),
   );
 
   it.effect(
@@ -132,6 +136,26 @@ describe("App", () => {
           .expectNone();
         assert.strictEqual(s.model.panes.mobilePane, "left");
       }),
+  );
+
+  it.effect("on a phone: a reload of a box's address opens on the saved details pane", () =>
+    Effect.gen(function* () {
+      const s = yield* Story.make(AppNoDeps, {
+        ...props(true),
+        route: route({ ...fleet, box: "Worker 00" }),
+        initialPanes: { ...DEFAULT_PANES, mobilePane: "right" },
+      });
+      s.resolve(LoadUiState, AppMessage.FailedLoadUiState()).expectExact(
+        HtmlCommand.ScrollIntoView,
+      );
+      assert.deepInclude(s.pending[0]?.command.args, {
+        options: { behavior: "instant", block: "nearest", inline: "end" },
+      });
+      s.resolve(HtmlCommand.ScrollIntoView, { found: true })
+        .loaded("stacks", { stacks: ["acme/fleet"] })
+        .loaded("stage", settled);
+      assert.strictEqual(s.model.panes.mobilePane, "right");
+    }),
   );
 
   it.effect(
@@ -275,7 +299,11 @@ describe("App", () => {
           .expectExact(Router.PatchSearch);
         assert.deepStrictEqual(s.pending[0]?.command.args, liveSearch(route(fleet), true));
         s.resolve(Router.PatchSearch, "navigated").send(
-          AppMessage.ChangedRoute({ route: route({ ...fleet, live: true }) }),
+          AppMessage.ChangedRoute({
+            route: route({ ...fleet, live: true }),
+            entry: 0,
+            pushed: false,
+          }),
         );
         assert.deepStrictEqual(liveKeys(s), ["live:2000", "liveQuiet:0"]);
 
@@ -324,14 +352,14 @@ describe("App", () => {
           liveSearch(route({ ...fleet, live: true }), undefined),
         );
         s.resolve(Router.PatchSearch, "navigated").send(
-          AppMessage.ChangedRoute({ route: route(fleet) }),
+          AppMessage.ChangedRoute({ route: route(fleet), entry: 0, pushed: false }),
         );
         assert.deepStrictEqual(liveKeys(s), []);
       }),
   );
 
   it.effect(
-    "live: the button turns it on and off, and the details of a box that goes away close",
+    "live: the button turns it on and off, and a box that the stage no longer has leaves the address",
     () =>
       Effect.gen(function* () {
         const s = yield* Story.make(AppNoDeps, { ...props(false), route: route(fleet) });
@@ -341,23 +369,40 @@ describe("App", () => {
         assert.deepStrictEqual(liveKeys(s), []);
         s.send(AppMessage.RequestedLiveSummaryBar({ live: true })).expectExact(Router.PatchSearch);
         assert.deepStrictEqual(s.pending[0]?.command.args, liveSearch(route(fleet), true));
+        const live = route({ ...fleet, live: true });
+        const worker = route({ ...fleet, live: true, box: "Worker 01" });
         s.resolve(Router.PatchSearch, "navigated")
-          .send(AppMessage.ChangedRoute({ route: route({ ...fleet, live: true }) }))
+          .send(AppMessage.ChangedRoute({ route: live, entry: 0, pushed: false }))
           .send(AppMessage.RequestedSelectDiagram({ box: "Worker 01" }))
+          .expectExact(Router.PatchSearch);
+        assert.deepStrictEqual(s.pending[0]?.command.args, {
+          route: live,
+          patch: { box: "Worker 01" },
+          history: "push",
+          scroll: false,
+        });
+        s.resolve(Router.PatchSearch, "navigated")
+          .send(AppMessage.ChangedRoute({ route: worker, entry: 1, pushed: true }))
           .subscription("live:2000", AppMessage.TickedLive())
           .resolve(
             CheckStage,
             AppMessage.SucceededCheckStage({ stage: stageOf(fleetStage(1)), changed: true }),
           )
-          // The runtime writes the answer into the query.
-          .loaded("stage", stageOf(fleetStage(1)));
-        assert.strictEqual(s.model.selectedBox, null);
+          // The runtime writes the answer into the query: the whole stage, without Worker 01.
+          .loaded("stage", stageOf(fleetStage(1)))
+          .expectExact(Router.PatchSearch);
+        assert.deepStrictEqual(s.pending[0]?.command.args, {
+          route: worker,
+          patch: { box: undefined },
+          history: "replace",
+          scroll: false,
+        });
+        s.resolve(Router.PatchSearch, "navigated").send(
+          AppMessage.ChangedRoute({ route: live, entry: 1, pushed: false }),
+        );
 
         s.send(AppMessage.RequestedLiveSummaryBar({ live: false })).expectExact(Router.PatchSearch);
-        assert.deepStrictEqual(
-          s.pending[0]?.command.args,
-          liveSearch(route({ ...fleet, live: true }), undefined),
-        );
+        assert.deepStrictEqual(s.pending[0]?.command.args, liveSearch(live, undefined));
         s.resolve(Router.PatchSearch, "navigated");
       }),
   );
