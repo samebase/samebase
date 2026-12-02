@@ -53,14 +53,14 @@ const stageJson = (body: unknown, ifNoneMatch: string | undefined) =>
         });
   });
 
-const badRequest = (error: string) => json({ error }, 400);
+export const badRequest = (error: string) => json({ error }, 400);
 
 const compareCodeUnits = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 const sorted = (names: ReadonlyArray<string>) => [...names].sort((a, b) => a.localeCompare(b));
 
 /** The query parameter `name` as a stack or stage name, or the 400 answer. */
-function storeName(url: URL, name: "stack" | "stage") {
+export function storeName(url: URL, name: "stack" | "stage") {
   const value = url.searchParams.get(name) || null;
   return value === null
     ? badRequest(`The query parameter ${name} is missing`)

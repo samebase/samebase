@@ -1,12 +1,10 @@
 // The stacks of the store as a tree of groups by the parts of their names (see stackGroups.ts),
 // filtered by name, each with its stages under it when it is open.
-import { Command, Component, UiSchema } from "@effect/ui";
+import { Component, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
-import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   ChevronDown,
@@ -20,7 +18,7 @@ import {
 import { DashboardApi } from "./DashboardApi.ts";
 import { Icon } from "./Icon.ts";
 import { GetStacks, GetStages } from "./queries.ts";
-import { FOLDED_GROUPS_KEY, FoldedGroups } from "./settings.ts";
+import { FoldedGroups } from "../src/uiStateSchema.ts";
 import { type StackNode, stackTree } from "./stackGroups.ts";
 import { failureText } from "./failureText.ts";
 
@@ -40,20 +38,9 @@ export const StackListMessage = UiSchema.TaggedEnum({
 export const StackListEvents = UiSchema.TaggedEnum({
   Picked: Selection.fields,
   RequestedClose: {},
+  /** A group was folded or unfolded: every folded group. */
+  RequestedFolds: { groups: FoldedGroups },
 });
-
-/** Keeps the folded groups on this device. Storage can be off: the folds then last for this page. */
-export class SaveFoldedGroups extends Command.Service<SaveFoldedGroups>()(
-  "dashboard/SaveFoldedGroups",
-  { args: { groups: FoldedGroups } },
-) {
-  static readonly layer = this.toLayer(
-    Effect.gen(function* () {
-      const store = KeyValueStore.toSchemaStore(yield* KeyValueStore.KeyValueStore, FoldedGroups);
-      return ({ groups }) => Effect.ignore(store.set(FOLDED_GROUPS_KEY, groups));
-    }),
-  );
-}
 
 const toggle = (list: ReadonlyArray<string>, item: string) =>
   list.includes(item) ? list.filter((other) => other !== item) : [...list, item];
@@ -62,14 +49,13 @@ const StackListDef = Html.component({
   name: "StackList",
   props: Schema.Struct({
     selection: Schema.NullOr(Selection),
-    initialFoldedGroups: FoldedGroups,
+    folded: FoldedGroups,
     /** On a phone, the way from the stack list back to the diagram. */
     diagramButton: Schema.Boolean,
   }),
   model: Schema.Struct({
     filter: Schema.String,
     expanded: Schema.Array(Schema.String),
-    folded: FoldedGroups,
     /** The stack opened on start whose first stage is picked when its stages arrive. */
     opening: Schema.NullOr(Schema.String),
     started: Schema.Boolean,
@@ -229,19 +215,16 @@ const TreeItem = StackListDef.fragment(
 );
 
 export const StackListNoDeps = StackListDef.make({
-  init: ($) => ({
+  init: () => ({
     filter: "",
     expanded: [],
-    folded: $.props.initialFoldedGroups,
     opening: null,
     started: false,
   }),
   update: {
     UpdatedFilter: ($, { value }) => $.evolve({ filter: value }),
-    ClickedGroup: ($, { group }) => {
-      const folded = toggle($.model.folded, group);
-      return $.evolve({ folded }).run(SaveFoldedGroups.make({ groups: folded }));
-    },
+    ClickedGroup: ($, { group }) =>
+      $.emit(StackListEvents.RequestedFolds({ groups: toggle($.props.folded, group) })),
     // A closed stack's failed stages leave the cache with their last watcher, so opening the stack
     // again fetches them again.
     ClickedStack: ($, { stack }) => $.evolve({ expanded: (expanded) => toggle(expanded, stack) }),
@@ -317,7 +300,7 @@ export const StackListNoDeps = StackListDef.make({
               h,
               {
                 expanded: model.expanded,
-                folded: model.folded,
+                folded: h.props.folded,
                 matches,
                 filtering: needle !== "",
               },
@@ -332,8 +315,6 @@ export const StackListNoDeps = StackListDef.make({
 
 export const StackList = StackListNoDeps.pipe(
   Component.provide(
-    Layer.mergeAll(GetStacks.layer, GetStages.layer, SaveFoldedGroups.layer).pipe(
-      Layer.provide(DashboardApi.layerHttp),
-    ),
+    Layer.mergeAll(GetStacks.layer, GetStages.layer).pipe(Layer.provide(DashboardApi.layerHttp)),
   ),
 );

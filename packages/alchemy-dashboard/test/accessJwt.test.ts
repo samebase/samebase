@@ -38,53 +38,65 @@ const claims = { iss: TEAM, aud: [AUD], exp: NOW / 1000 + 60, iat: NOW / 1000 - 
 /** The verdict on `token`, and the key set URLs that the check read. */
 const verdict = async (token: string | undefined) => {
   const urls: string[] = [];
-  const ok = await Effect.runPromise(
+  const caller = await Effect.runPromise(
     verifyAccessToken(token, AUD, NOW, async (url) => {
       urls.push(url);
       return certs;
     }),
   );
-  return { ok, urls };
+  return { caller, urls };
 };
 
 describe("verifyAccessToken", () => {
   it("accepts a token of the team for the application, with the team's keys", async () => {
-    expect(await verdict(await sign(claims))).toEqual({
-      ok: true,
+    expect(await verdict(await sign({ ...claims, sub: "user-1" }))).toEqual({
+      caller: { person: "user-1" },
       urls: [`${TEAM}/cdn-cgi/access/certs`],
     });
-    expect((await verdict(await sign({ ...claims, aud: AUD }))).ok).toBe(true);
+    expect((await verdict(await sign({ ...claims, aud: AUD, sub: "user-1" }))).caller).toEqual({
+      person: "user-1",
+    });
+  });
+
+  it("names no person for a token with an empty or no sub, such as a service token's", async () => {
+    expect((await verdict(await sign({ ...claims, sub: "" }))).caller).toEqual({ person: null });
+    expect((await verdict(await sign(claims))).caller).toEqual({ person: null });
   });
 
   it("refuses no token, another audience, an expired or early token, and another issuer", async () => {
-    expect((await verdict(undefined)).ok).toBe(false);
-    expect((await verdict("a.b")).ok).toBe(false);
-    expect((await verdict(await sign({ ...claims, aud: ["b".repeat(64)] }))).ok).toBe(false);
-    expect((await verdict(await sign({ ...claims, exp: NOW / 1000 }))).ok).toBe(false);
-    expect((await verdict(await sign({ ...claims, nbf: NOW / 1000 + 60 }))).ok).toBe(false);
+    expect((await verdict(undefined)).caller).toBeUndefined();
+    expect((await verdict("a.b")).caller).toBeUndefined();
+    expect(
+      (await verdict(await sign({ ...claims, aud: ["b".repeat(64)] }))).caller,
+    ).toBeUndefined();
+    expect((await verdict(await sign({ ...claims, exp: NOW / 1000 }))).caller).toBeUndefined();
+    expect((await verdict(await sign({ ...claims, nbf: NOW / 1000 + 60 }))).caller).toBeUndefined();
     for (const iss of [
       "https://acme.example.com",
       "http://acme.cloudflareaccess.com",
       `${TEAM}/x`,
     ]) {
-      expect(await verdict(await sign({ ...claims, iss }))).toEqual({ ok: false, urls: [] });
+      expect(await verdict(await sign({ ...claims, iss }))).toEqual({
+        caller: undefined,
+        urls: [],
+      });
     }
   });
 
   it("refuses a signature by another key, an unknown key id, and a changed payload", async () => {
-    expect((await verdict(await sign(claims, other.privateKey))).ok).toBe(false);
-    expect((await verdict(await sign(claims, team.privateKey, "k2"))).ok).toBe(false);
+    expect((await verdict(await sign(claims, other.privateKey))).caller).toBeUndefined();
+    expect((await verdict(await sign(claims, team.privateKey, "k2"))).caller).toBeUndefined();
     const [head, , signature] = (await sign(claims)).split(".");
     const changed = Base64Url.encode(JSON.stringify({ ...claims, aud: [AUD, "x"] }));
-    expect((await verdict(`${head}.${changed}.${signature}`)).ok).toBe(false);
+    expect((await verdict(`${head}.${changed}.${signature}`)).caller).toBeUndefined();
   });
 
   it("refuses when the key set cannot be read", async () => {
     const token = await sign(claims);
     const failing = (keysOf: (url: string) => Promise<unknown>) =>
       Effect.runPromise(verifyAccessToken(token, AUD, NOW, keysOf));
-    expect(await failing(async () => Promise.reject(new Error("down")))).toBe(false);
-    expect(await failing(async () => ({ keys: "none" }))).toBe(false);
+    expect(await failing(async () => Promise.reject(new Error("down")))).toBeUndefined();
+    expect(await failing(async () => ({ keys: "none" }))).toBeUndefined();
   });
 });
 

@@ -7,8 +7,9 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Redacted from "effect/Redacted";
 import { alchemyDashboard } from "../src/index.ts";
-import { AlchemyState, Gate } from "../src/services.ts";
+import { AlchemyState, Gate, UiState } from "../src/services.ts";
 import { stateStoreClient } from "../src/stateStore.ts";
+import type { FoldedGroups, StackBoxChanges } from "../src/uiStateSchema.ts";
 import { FIXTURE_STACKS, type FixtureStage } from "./fixtures.ts";
 
 export const MOCK_TOKEN = "mock-state-store-token";
@@ -26,27 +27,52 @@ export const storeClient = (handler: Handler) =>
     token: Effect.succeed(Redacted.make(MOCK_TOKEN)),
   });
 
-/** A gate that lets everyone in, with the sign-out address `signOut`. */
-export const openGate = (signOut?: string) =>
-  Gate.of({ allows: () => Effect.succeed(true), signOut });
+/** A gate that lets everyone in as `person`, with the sign-out address `signOut`. */
+export const openGate = (signOut?: string, person: string | null = null) =>
+  Gate.of({ admits: () => Effect.succeed({ person }), signOut });
 
-/** The dashboard's answer to `request` over `state`, behind `gate`. */
+/** A `UiState` in memory, which forgets everything when the process ends. */
+export const memoryUiState = () => {
+  const boxes = new Map<string, StackBoxChanges>();
+  const folded = new Map<string, FoldedGroups>();
+  return UiState.of({
+    read: (person) =>
+      Effect.sync(() => ({
+        boxes: Object.fromEntries(boxes),
+        foldedGroups: person === null ? null : (folded.get(person) ?? null),
+      })),
+    setBoxes: (stack, changes) =>
+      Effect.sync(() => {
+        if (Object.keys(changes).length === 0) {
+          boxes.delete(stack);
+        } else {
+          boxes.set(stack, changes);
+        }
+      }),
+    setFoldedGroups: (person, groups) =>
+      Effect.sync(() => {
+        folded.set(person, groups);
+      }),
+  });
+};
+
+/** The dashboard's answer to `request` over `state`, behind `gate`, with `uiState` when given. */
 export const serveDashboard = (
   request: Request,
   state: AlchemyState["Service"],
   gate: Gate["Service"] = openGate(),
-) =>
-  Effect.runPromise(
-    alchemyDashboard().pipe(
-      Effect.flatMap(({ fetch }) => fetch),
-      Effect.provideService(
-        HttpServerRequest.HttpServerRequest,
-        HttpServerRequest.fromWeb(request),
-      ),
-      Effect.provideService(AlchemyState, state),
-      Effect.provideService(Gate, gate),
-    ),
+  uiState?: UiState["Service"],
+) => {
+  const dashboard = alchemyDashboard().pipe(
+    Effect.flatMap(({ fetch }) => fetch),
+    Effect.provideService(HttpServerRequest.HttpServerRequest, HttpServerRequest.fromWeb(request)),
+    Effect.provideService(AlchemyState, state),
+    Effect.provideService(Gate, gate),
+  );
+  return Effect.runPromise(
+    uiState === undefined ? dashboard : Effect.provideService(dashboard, UiState, uiState),
   ).then((response) => HttpServerResponse.toWeb(response));
+};
 
 const LEGACY_BOOTSTRAP_STACK = "CloudflareStateStore";
 

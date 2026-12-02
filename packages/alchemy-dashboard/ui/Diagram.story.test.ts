@@ -1,10 +1,10 @@
-import { Component } from "@effect/ui";
 import { Story } from "@effect/ui/testing";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import { fleetStage } from "../dev/fixtures.ts";
 import { assembleStagePayload, parseWithoutSecretValues, rowRecord } from "../src/sanitize.ts";
-import { DiagramEvents, DiagramMessage, DiagramNoDeps, SaveBoxChanges } from "./Diagram.ts";
+import type { StackBoxChanges } from "../src/uiStateSchema.ts";
+import { DiagramEvents, DiagramMessage, DiagramNoDeps } from "./Diagram.ts";
 
 const stageOf = (rows: ReadonlyArray<{ fqn: string }>) =>
   assembleStagePayload({
@@ -27,7 +27,7 @@ describe("Diagram", () => {
         stage: "prod",
         selected: null,
         live: true,
-        initialBoxChanges: {},
+        boxChanges: null,
       });
       s.loaded("stage", payload).send(DiagramMessage.ResizedCanvas({ width: 400, height: 600 }));
       assert.deepStrictEqual(s.model.changed, []);
@@ -50,7 +50,7 @@ describe("Diagram", () => {
         stage: "prod",
         selected: "Worker 00",
         live: false,
-        initialBoxChanges: {},
+        boxChanges: null,
       });
       s.loaded("stage", payload).send(DiagramMessage.ResizedCanvas({ width: 400, height: 600 }));
       const fitted = s.model.view;
@@ -85,78 +85,77 @@ describe("Diagram", () => {
     }),
   );
 
-  it.effect("moves and resizes a box by its handles, saves that for the stack, and resets it", () =>
-    Effect.gen(function* () {
-      const other = { "acme/web": { "Worker 00": { dx: 5, dy: 5, width: null, height: null } } };
-      const s = yield* Story.make(DiagramNoDeps, {
-        stack: "acme/fleet",
-        stage: "prod",
-        selected: null,
-        live: false,
-        initialBoxChanges: other,
-      });
-      s.loaded("stage", payload).send(DiagramMessage.ResizedCanvas({ width: 400, height: 600 }));
-      const fitted = s.model.view;
-      s.send(DiagramMessage.ClickedZoomIn());
-      const { scale } = s.model.view;
+  it.effect(
+    "moves and resizes a box by its handles, asks to save that for the stack, and resets it",
+    () =>
+      Effect.gen(function* () {
+        const make = (boxChanges: StackBoxChanges | null) =>
+          Effect.map(
+            Story.make(DiagramNoDeps, {
+              stack: "acme/fleet",
+              stage: "prod",
+              selected: null,
+              live: false,
+              boxChanges,
+            }),
+            (s) =>
+              s
+                .loaded("stage", payload)
+                .send(DiagramMessage.ResizedCanvas({ width: 400, height: 600 })),
+          );
+        const s = yield* make(null);
+        const fitted = s.model.view;
+        s.send(DiagramMessage.ClickedZoomIn());
+        const { scale } = s.model.view;
 
-      // A drag of the move bar moves the box by the drag at the diagram's zoom, in whole pixels.
-      s.send(
-        DiagramMessage.PressedBoxHandle({
-          box: "Worker 00",
-          handle: "move",
-          pointerId: 1,
-          x: 100,
-          y: 100,
-        }),
-      )
-        .send(DiagramMessage.MovedBoxHandle({ x: 140, y: 80 }))
-        .send(DiagramMessage.ReleasedBoxHandle())
-        .expectExact(SaveBoxChanges);
-      const moved = {
-        dx: Math.round(40 / scale),
-        dy: Math.round(-20 / scale),
-        width: null,
-        height: null,
-      };
-      const afterMove = { ...other, "acme/fleet": { "Worker 00": moved } };
-      assert.deepStrictEqual(s.pending[0]?.command.args, { changes: afterMove });
-      s.emitted(DiagramEvents.ChangedBoxes({ changes: afterMove })).resolve(
-        SaveBoxChanges,
-        Component.noop,
-      );
+        // A drag of the move bar moves the box by the drag at the diagram's zoom, in whole pixels.
+        s.send(
+          DiagramMessage.PressedBoxHandle({
+            box: "Worker 00",
+            handle: "move",
+            pointerId: 1,
+            x: 100,
+            y: 100,
+          }),
+        )
+          .send(DiagramMessage.MovedBoxHandle({ x: 140, y: 80 }))
+          .send(DiagramMessage.ReleasedBoxHandle());
+        const moved = {
+          dx: Math.round(40 / scale),
+          dy: Math.round(-20 / scale),
+          width: null,
+          height: null,
+        };
+        s.emitted(
+          DiagramEvents.ChangedBoxes({ stack: "acme/fleet", changes: { "Worker 00": moved } }),
+        );
 
-      // A drag of the grip sizes the box, within 160 to 640 wide and 72 to 800 high.
-      s.send(
-        DiagramMessage.PressedBoxHandle({
-          box: "Worker 00",
-          handle: "resize",
-          pointerId: 2,
-          x: 0,
-          y: 0,
-        }),
-      )
-        .send(DiagramMessage.MovedBoxHandle({ x: 5000, y: -5000 }))
-        .send(DiagramMessage.ReleasedBoxHandle())
-        .expectExact(SaveBoxChanges);
-      const afterResize = {
-        ...other,
-        "acme/fleet": { "Worker 00": { ...moved, width: 640, height: 72 } },
-      };
-      assert.deepStrictEqual(s.pending[0]?.command.args, { changes: afterResize });
-      s.emitted(DiagramEvents.ChangedBoxes({ changes: afterResize })).resolve(
-        SaveBoxChanges,
-        Component.noop,
-      );
+        // A drag of the grip sizes the box, within 160 to 640 wide and 72 to 800 high.
+        const saved = yield* make({ "Worker 00": moved });
+        saved
+          .send(
+            DiagramMessage.PressedBoxHandle({
+              box: "Worker 00",
+              handle: "resize",
+              pointerId: 2,
+              x: 0,
+              y: 0,
+            }),
+          )
+          .send(DiagramMessage.MovedBoxHandle({ x: 5000, y: -5000 }))
+          .send(DiagramMessage.ReleasedBoxHandle())
+          .emitted(
+            DiagramEvents.ChangedBoxes({
+              stack: "acme/fleet",
+              changes: { "Worker 00": { ...moved, width: 640, height: 72 } },
+            }),
+          );
 
-      // Reset layout removes the stack's changes and fits the diagram again.
-      s.send(DiagramMessage.ClickedResetLayout()).expectExact(SaveBoxChanges);
-      assert.deepStrictEqual(s.pending[0]?.command.args, { changes: other });
-      s.emitted(DiagramEvents.ChangedBoxes({ changes: other })).resolve(
-        SaveBoxChanges,
-        Component.noop,
-      );
-      assert.deepStrictEqual(s.model.view, fitted);
-    }),
+        // Reset layout asks for no changes and fits the diagram without them.
+        saved
+          .send(DiagramMessage.ClickedResetLayout())
+          .emitted(DiagramEvents.ChangedBoxes({ stack: "acme/fleet", changes: {} }));
+        assert.deepStrictEqual(saved.model.view, fitted);
+      }),
   );
 });

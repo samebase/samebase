@@ -4,7 +4,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { assembleStagePayload } from "../src/sanitize.ts";
 import {
   Session,
@@ -14,6 +16,7 @@ import {
   Stages,
   type StagePayload,
 } from "../src/schema.ts";
+import { type FoldedGroups, type StackBoxChanges, UiStateAnswer } from "../src/uiStateSchema.ts";
 
 /** A failed answer of the dashboard API, with what to do about it. */
 export class ApiError extends Schema.TaggedError<ApiError>()("ApiError", {
@@ -98,6 +101,23 @@ const getJson = <S extends Schema.ConstraintDecoder<unknown>>(
   urlParams: Record<string, string> = {},
 ) => Effect.map(getAnswer(client, path, schema, urlParams, undefined), ({ value }) => value);
 
+/** Puts `body` as JSON at `path`. Any answer but a success fails. */
+const putJson = (
+  client: HttpClient.HttpClient,
+  path: string,
+  body: unknown,
+  urlParams: Record<string, string> = {},
+) =>
+  client
+    .put(path, { urlParams, body: HttpBody.text(JSON.stringify(body), "application/json") })
+    .pipe(
+      Effect.flatMap(HttpClientResponse.filterStatusOk),
+      Effect.asVoid,
+      Effect.catchTag(["HttpClientError"], (error) =>
+        Effect.fail(new ApiError({ message: error.message })),
+      ),
+    );
+
 /** Asks for `path` with the last answer of these `urlParams` in `answers`, and keeps the new one. */
 const getRemembered = <S extends Schema.ConstraintDecoder<unknown>>(
   client: HttpClient.HttpClient,
@@ -127,6 +147,10 @@ export class DashboardApi extends Context.Service<
       stack: string,
       stage: string,
     ) => Effect.Effect<{ payload: StagePayload; changed: boolean }, ApiError>;
+    /** The UI state on the server. It fails with 404 when the dashboard keeps none. */
+    readonly uiState: Effect.Effect<UiStateAnswer, ApiError>;
+    readonly putBoxes: (stack: string, changes: StackBoxChanges) => Effect.Effect<void, ApiError>;
+    readonly putFoldedGroups: (groups: FoldedGroups) => Effect.Effect<void, ApiError>;
   }
 >()("alchemy-dashboard/DashboardApi") {
   static readonly layerHttp = Layer.effect(
@@ -141,6 +165,9 @@ export class DashboardApi extends Context.Service<
         session: getJson(client, "/api/session", Session),
         stacks: getJson(client, "/api/stacks", Stacks),
         stages: (stack) => getJson(client, "/api/stages", Stages, { stack }),
+        uiState: getJson(client, "/api/ui-state", UiStateAnswer),
+        putBoxes: (stack, changes) => putJson(client, "/api/ui-state/boxes", changes, { stack }),
+        putFoldedGroups: (groups) => putJson(client, "/api/ui-state/folded-groups", groups),
         stage: (stack, stage) =>
           Effect.gen(function* () {
             const first = yield* getRemembered(client, firsts, "/api/stage", StageAnswer, {

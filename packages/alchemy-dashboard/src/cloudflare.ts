@@ -6,8 +6,11 @@ import * as Output from "alchemy/Output";
 import { RuntimeContext } from "alchemy/RuntimeContext";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { accessTokenGate } from "./accessJwt.ts";
-import { AlchemyState, Gate } from "./services.ts";
+import { AlchemyState, Gate, MAX_BOX_STACKS, UiState, UiStateError } from "./services.ts";
+import { FoldedGroups, StackBoxChanges } from "./uiStateSchema.ts";
 import {
   DEFAULT_STATE_STORE_WORKER,
   stateStoreClient,
@@ -72,10 +75,107 @@ export const AccessGate = Layer.effect(
 );
 
 /**
-A `Gate` that lets everyone in: anyone with the dashboard's URL sees every stack, stage and resource
-name of the store. Use it only for a dashboard that no one else can reach.
+A `Gate` that lets everyone in, as no person: anyone with the dashboard's URL sees every stack, stage
+and resource name of the store, and can change the shared layout of the diagrams. Use it only for a
+dashboard that no one else can reach.
 */
-export const PublicGate = Layer.succeed(Gate, Gate.of({ allows: () => Effect.succeed(true) }));
+export const PublicGate = Layer.succeed(
+  Gate,
+  Gate.of({ admits: () => Effect.succeed({ person: null }) }),
+);
+
+/**
+The address of the UI state: with the Worker's script name, the class name and the instance name
+are where the data lives. Renaming one of them starts from an empty state.
+*/
+const UI_STATE_CLASS = "DashboardUiState";
+const UI_STATE_INSTANCE = "ui-state";
+
+const BOXES_PREFIX = "boxes:";
+const FOLDED_PREFIX = "folded:";
+
+const readStackBoxChanges = Schema.decodeUnknownOption(StackBoxChanges);
+const readFoldedGroups = Schema.decodeUnknownOption(FoldedGroups);
+
+/**
+The one object that keeps the UI state, in the synchronous key-value storage of its SQLite store:
+`boxes:<stack>` holds the box changes of a stack, and `folded:<person>` the folded groups of a
+person.
+*/
+export class DashboardUiStateObject extends Cloudflare.DurableObject<DashboardUiStateObject>()(
+  UI_STATE_CLASS,
+  Effect.gen(function* () {
+    const state = yield* Cloudflare.DurableObjectState;
+    return Effect.sync(() => {
+      const kv = state.raw.storage.kv;
+      return {
+        read: (person: string | null) =>
+          Effect.sync(() => {
+            // From entries, so a stack named `__proto__` is an own key.
+            const boxes = Object.fromEntries(
+              [...kv.list({ prefix: BOXES_PREFIX })].flatMap(([key, value]) => {
+                const changes = readStackBoxChanges(value);
+                return Option.isSome(changes)
+                  ? [[key.slice(BOXES_PREFIX.length), changes.value] as const]
+                  : [];
+              }),
+            );
+            const folded =
+              person === null
+                ? Option.none()
+                : readFoldedGroups(kv.get(`${FOLDED_PREFIX}${person}`));
+            return { boxes, foldedGroups: Option.getOrNull(folded) };
+          }),
+        /** False when it would add a stack past `MAX_BOX_STACKS`, and stores nothing then. */
+        setBoxes: (stack: string, changes: StackBoxChanges) =>
+          Effect.sync(() => {
+            const key = `${BOXES_PREFIX}${stack}`;
+            if (Object.keys(changes).length === 0) {
+              kv.delete(key);
+              return true;
+            }
+            if (
+              kv.get(key) === undefined &&
+              [...kv.list({ prefix: BOXES_PREFIX, limit: MAX_BOX_STACKS })].length >= MAX_BOX_STACKS
+            ) {
+              return false;
+            }
+            kv.put(key, changes);
+            return true;
+          }),
+        setFoldedGroups: (person: string, groups: FoldedGroups) =>
+          Effect.sync(() => kv.put(`${FOLDED_PREFIX}${person}`, groups)),
+      };
+    });
+  }),
+) {}
+
+/**
+`UiState` in `DashboardUiStateObject`, by RPC to its one instance. Any failure is `UiStateError`
+with no text: an RPC error can carry a message of the object. The layer yields the object's class,
+so a Worker that is given it binds and hosts the object.
+*/
+export const DurableObjectUiState = Layer.effect(
+  UiState,
+  Effect.gen(function* () {
+    const objects = yield* DashboardUiStateObject;
+    // A stub per call: a stub made in one request refuses I/O in the next one.
+    const call = <A>(
+      use: (object: ReturnType<typeof objects.getByName>) => Effect.Effect<A, unknown>,
+    ) =>
+      Effect.suspend(() => use(objects.getByName(UI_STATE_INSTANCE))).pipe(
+        Effect.catchCause(() => Effect.fail(new UiStateError())),
+      );
+    return UiState.of({
+      read: (person) => call((object) => object.read(person)),
+      setBoxes: (stack, changes) =>
+        call((object) => object.setBoxes(stack, changes)).pipe(
+          Effect.flatMap((stored) => (stored ? Effect.void : Effect.fail(new UiStateError()))),
+        ),
+      setFoldedGroups: (person, groups) => call((object) => object.setFoldedGroups(person, groups)),
+    });
+  }),
+);
 
 /** The props of the dashboard's Worker, for the app's own Worker class to spread. */
 export const dashboardWorkerProps = {
@@ -89,4 +189,6 @@ export const dashboardWorkerProps = {
   // No invocation logs: a request URL names stacks and stages. The Worker logs only the operation
   // and status of a failed store request.
   observability: { enabled: true, logs: { enabled: true, invocationLogs: false } },
+  // The UI state's object runs the new code right after a deploy, as the Worker does.
+  codeUpdateStrategy: { mode: "immediate" as const },
 };

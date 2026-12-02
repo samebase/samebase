@@ -119,7 +119,7 @@ describe("App as a Play", () => {
         // Live reads only the stage.
         assert.deepStrictEqual(
           answers.filter((answer) => !answer.startsWith("/api/stage ")).sort(),
-          ["/api/session 200", "/api/stacks 200", "/api/stages 200"],
+          ["/api/session 200", "/api/stacks 200", "/api/stages 200", "/api/ui-state 404"],
         );
       }).pipe(Effect.provide(TestHost.layer())),
   );
