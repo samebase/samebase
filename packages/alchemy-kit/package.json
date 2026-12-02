@@ -1,6 +1,6 @@
 {
   "name": "@samebase/alchemy-kit",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "A kit of parts for Alchemy v2: a self-hosted dashboard for the stacks in a Cloudflare state store, a state store on a branch of a GitHub repository with sealed secrets, a run record in each stage output, and a name and icon for each resource type",
   "keywords": [
     "alchemy",
@@ -39,6 +39,7 @@
   "exports": {
     "./dashboard": "./dashboard/src/index.ts",
     "./dashboard/cloudflare": "./dashboard/src/cloudflare.ts",
+    "./dashboard/worker": "./dashboard/src/worker.ts",
     "./github-state": "./src/github-state/GitHubState.ts",
     "./deployment-run": "./src/run-record/DeploymentRun.ts",
     "./run-record": "./src/run-record/RunRecord.ts",
@@ -58,6 +59,10 @@
       "./dashboard/cloudflare": {
         "types": "./lib/dashboard/cloudflare.d.ts",
         "import": "./lib/dashboard/cloudflare.js"
+      },
+      "./dashboard/worker": {
+        "types": "./lib/dashboard/worker.d.ts",
+        "import": "./lib/dashboard/worker.js"
       },
       "./github-state": {
         "types": "./lib/github-state.d.ts",
@@ -96,7 +101,7 @@
     "test": "pnpm --dir ../.. exec vp test run --project alchemy-kit --project alchemy-kit-dashboard",
     "test:live": "vp test run test/github-state/live",
     "lint": "pnpm --dir ../.. exec vp lint --tsconfig packages/alchemy-kit/tsconfig.json --report-unused-disable-directives packages/alchemy-kit",
-    "build": "pnpm run dashboard:build && vp pack",
+    "build": "pnpm run dashboard:build && vp pack && node scripts/dashboard/check-built-ui.ts",
     "prepack": "pnpm run build"
   },
   "devDependencies": {

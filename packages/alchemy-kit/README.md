@@ -39,11 +39,40 @@ URLs of a stage output, and the [run record](#run-record).
 pnpm add -D @samebase/alchemy-kit @alchemy.run/cloudflare@2.0.0-beta.87 alchemy@2.0.0-beta.87 effect @effect/platform-node
 ```
 
-`@samebase/alchemy-kit/dashboard` gives an Effect, `alchemyDashboard()`, which needs two services:
-`AlchemyState`, which reads the stacks, and `Gate`, which says who may read them. A third,
-`UiState`, is optional: it keeps the UI state on the server (see
-[UI state](#the-dashboards-ui-state)). Your own Worker class completes it with layers from
-`@samebase/alchemy-kit/dashboard/cloudflare`:
+`@samebase/alchemy-kit/dashboard/worker` is the dashboard as a ready Worker, so the stack is the
+whole setup:
+
+```ts
+// alchemy.run.ts
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import Dashboard from "@samebase/alchemy-kit/dashboard/worker";
+import * as Alchemy from "alchemy";
+import * as Effect from "effect/Effect";
+
+export default Alchemy.Stack(
+  "alchemy-dashboard",
+  { providers: Cloudflare.providers(), state: Cloudflare.state() },
+  Effect.gen(function* () {
+    const dashboard = yield* Dashboard;
+    return { url: dashboard.url };
+  }),
+);
+```
+
+The Worker's name is `alchemy-dashboard`. It lets in the members of the Cloudflare account that the
+stack deploys to, and they sign in with their own Cloudflare account. It reads the account's state
+store, and it keeps the UI state in a Durable Object (see [UI state](#the-dashboards-ui-state)).
+[samebase/alchemy-dashboard](https://github.com/samebase/alchemy-dashboard) is a repository with
+this stack and a deploy on each push.
+
+### Your own Worker class
+
+For another name, access rule or state store, write the Worker yourself. Alchemy bundles the file
+that default-exports a Worker as its script, so the class is in a file of its own, not in
+`alchemy.run.ts`. `@samebase/alchemy-kit/dashboard` gives an Effect, `alchemyDashboard()`, which
+needs two services: `AlchemyState`, which reads the stacks, and `Gate`, which says who may read
+them. A third, `UiState`, is optional: it keeps the UI state on the server. Your class completes it
+with layers from `@samebase/alchemy-kit/dashboard/cloudflare`. This one is the ready Worker:
 
 ```ts
 // src/dashboard.ts
@@ -83,21 +112,8 @@ export default class Dashboard extends Cloudflare.Worker<Dashboard>()(
 ) {}
 ```
 
-```ts
-// alchemy.run.ts
-export default Alchemy.Stack(
-  "alchemy-dashboard",
-  { providers: Cloudflare.providers(), state: Cloudflare.state() },
-  Effect.gen(function* () {
-    const dashboard = yield* Dashboard;
-    return { url: dashboard.url };
-  }),
-);
-```
-
-This class lets in the members of the Cloudflare account that the stack deploys to, and they sign in
-with their own Cloudflare account. Another rule or login method goes in your own `access`, such as
-everyone with an email address of one domain:
+The stack imports this class in place of the ready one. Another rule or login method goes in your
+own `access`, such as everyone with an email address of one domain:
 
 ```ts
 access: { policies: [{ decision: "allow", include: [{ emailDomain: "example.com" }] }] },
