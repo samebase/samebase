@@ -1,11 +1,5 @@
 # Changelog
 
-## 0.11.0
-
-- New entry `@samebase/alchemy-kit/dashboard/worker`: the dashboard as a ready Worker,
-  `alchemy-dashboard`, behind Cloudflare Access for the members of the account. A stack yields it,
-  and needs no Worker class of its own.
-
 ## 0.10.0
 
 - New entries `@samebase/alchemy-kit/dashboard` and `@samebase/alchemy-kit/dashboard/cloudflare`: a

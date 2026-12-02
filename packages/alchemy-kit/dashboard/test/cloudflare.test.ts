@@ -18,7 +18,7 @@ describe("dashboardWorkerProps", () => {
 });
 
 describe("the modules that the Worker bundles", () => {
-  it.each(["../src/index.ts", "../src/cloudflare.ts", "../src/worker.ts"])(
+  it.each(["../src/index.ts", "../src/cloudflare.ts"])(
     "%s imports no Node module",
     async (entry) => {
       // An SSR build keeps each Node built-in as an import, so a `node:` import of any module it

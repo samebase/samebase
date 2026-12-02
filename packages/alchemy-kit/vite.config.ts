@@ -15,7 +15,6 @@ export default defineConfig({
       // two below the root too. scripts/dashboard/check-built-ui.ts checks it after a build.
       "dashboard/index": "dashboard/src/index.ts",
       "dashboard/cloudflare": "dashboard/src/cloudflare.ts",
-      "dashboard/worker": "dashboard/src/worker.ts",
     },
     outDir: "lib",
     outputOptions: { chunkFileNames: "chunks/[name]-[hash].js" },

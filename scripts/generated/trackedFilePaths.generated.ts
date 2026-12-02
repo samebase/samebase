@@ -1928,6 +1928,7 @@ export const trackedFilePaths = [
   "packages/alchemy-kit/docs/github-state-dark.svg",
   "packages/alchemy-kit/docs/github-state-light.svg",
   "packages/alchemy-kit/package.json",
+  "packages/alchemy-kit/scripts/dashboard/check-built-ui.ts",
   "packages/alchemy-kit/scripts/ui/alchemySource.ts",
   "packages/alchemy-kit/scripts/ui/check.ts",
   "packages/alchemy-kit/scripts/ui/generate.ts",
