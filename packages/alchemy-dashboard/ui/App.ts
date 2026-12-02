@@ -29,7 +29,7 @@ import {
   sideBounds,
 } from "./panes.ts";
 import { GetStage, GetStacks } from "./queries.ts";
-import { DashboardRoute, stageOf, stageRoute } from "./routes.ts";
+import { boxOf, DashboardRoute, stageOf, stageRoute } from "./routes.ts";
 import {
   BoxChanges,
   StackBoxChanges,
@@ -49,11 +49,11 @@ import { Selection, StackList } from "./StackList.ts";
 import { SummaryBar } from "./SummaryBar.ts";
 
 export const AppMessage = UiSchema.TaggedEnum({
-  ChangedRoute: { route: DashboardRoute },
+  /** `entry` is the history entry's index; `pushed` is true for a new entry. */
+  ChangedRoute: { route: DashboardRoute, entry: Schema.Number, pushed: Schema.Boolean },
   PickedStackList: Selection.fields,
   RequestedCloseStackList: {},
   RequestedSelectDiagram: { box: Schema.NullOr(Schema.String) },
-  PickedInspector: { box: Schema.String },
   RequestedCloseInspector: {},
   RequestedRefreshSummaryBar: {},
   RequestedThemeSummaryBar: { dark: Schema.Boolean },
@@ -245,7 +245,10 @@ const paneRef = Html.ref("Pane", "section");
 
 const AppModel = Schema.Struct({
   route: DashboardRoute,
-  selectedBox: Schema.NullOr(Schema.String),
+  /** The history entry of the address, as the Router counts it. */
+  entry: Schema.Number,
+  /** The entries that opening a box's details pushed: closing them goes Back. */
+  boxPushes: Schema.Array(Schema.Number),
   /** The saved theme; without one, the system's. */
   theme: Schema.NullOr(Theme),
   systemDark: Schema.NullOr(Schema.Boolean),
@@ -356,11 +359,40 @@ const movedTo = (pane: Pane) =>
     $.model.phone ? $.combine(phonePane(pane)).run(showPane(pane, "smooth")) : $.model,
   );
 
-/** Selecting a box shows its details on a phone; closing them shows the diagram. */
-const selectedBox = (box: string | null) =>
+/**
+The person opens a box's details: a new history entry. A phone shows the details pane once the
+address has the box.
+*/
+const opened = (box: string) =>
   AppDef.update(($) =>
-    $.combine(($) => $.evolve({ selectedBox: box }), movedTo(box === null ? "main" : "right")),
+    $.combine(
+      ($) =>
+        $.run(
+          Router.patchSearch(DashboardRoute, $.model.route, { box }, { history: "push" }).pipe(
+            Command.asNoop,
+          ),
+        ),
+      ($) => ($.model.phone ? $.combine(phonePane("right")) : $.model),
+    ),
   );
+
+/**
+The person closes the details: Back when opening them pushed this entry, else the same address
+without the box in its place, as after a reload or a shared link. A phone shows the diagram.
+*/
+const closed = AppDef.update(($) =>
+  $.combine(
+    ($) =>
+      $.run(
+        $.model.boxPushes.includes($.model.entry)
+          ? Router.Back.make({}).pipe(Command.asNoop)
+          : Router.patchSearch(DashboardRoute, $.model.route, { box: undefined }).pipe(
+              Command.asNoop,
+            ),
+      ),
+    movedTo("main"),
+  ),
+);
 
 /** The desktop list opens or closes, and the panes are saved. */
 const leftOpened = (open: boolean) =>
@@ -373,7 +405,7 @@ const leftOpened = (open: boolean) =>
 const shownWidths = (model: AppModel) =>
   desktopWidths({
     left: model.panes.leftDesktopOpen ? model.panes.leftDesktopWidthPx : null,
-    right: model.selectedBox === null ? null : model.panes.rightDesktopWidthPx,
+    right: boxOf(model.route) === null ? null : model.panes.rightDesktopWidthPx,
     width: model.width,
   });
 
@@ -434,11 +466,12 @@ const ResizeHandle = AppDef.fragment(
 
 export const AppNoDeps = AppDef.make({
   init: ($) => {
-    // No box is selected on start, so saved details open on the stage.
-    const pane = availablePane($.props.initialPanes.mobilePane, false);
+    // The details pane is there from the first render when the address has a box.
+    const pane = availablePane($.props.initialPanes.mobilePane, boxOf($.props.route) !== null);
     const model = {
       route: $.props.route,
-      selectedBox: null,
+      entry: 0,
+      boxPushes: [],
       theme: $.props.initialTheme,
       systemDark: null,
       panes: { ...$.props.initialPanes, mobilePane: pane },
@@ -459,22 +492,43 @@ export const AppNoDeps = AppDef.make({
     return $.props.initialPhone ? started.run(showPane(pane, "instant")) : started;
   },
   update: {
-    // A new stage in the address, by a link, Back, Forward or the start's pick, is fetched again,
-    // and the details close.
-    ChangedRoute: ($, { route }) => {
+    // A new stage in the address, by a link, Back, Forward or the start's pick, is fetched again.
+    ChangedRoute: ($, { route, entry, pushed }) => {
       const before = stageOf($.model.route);
       const after = stageOf(route);
+      const boxBefore = boxOf($.model.route);
+      const boxAfter = boxOf(route);
+      const sameStage = after?.stack === before?.stack && after?.stage === before?.stage;
+      // A push drops the entries after it; one that opened the details on the same stage is kept.
+      const boxPushes = pushed
+        ? [
+            ...$.model.boxPushes.filter((pushedAt) => pushedAt < entry),
+            ...(boxBefore === null && boxAfter !== null && sameStage ? [entry] : []),
+          ]
+        : $.model.boxPushes;
       const routed = AppDef.update(($) =>
         $.evolve({
           route,
+          entry,
+          boxPushes,
           // Live that turns on reads without the longer wait of earlier failures.
           live: (live) =>
             route.search.live && !$.model.route.search.live ? { ...live, failures: 0 } : live,
         }),
       );
-      return after === null || (after.stack === before?.stack && after.stage === before.stage)
-        ? $.combine(routed)
-        : $.combine(routed, selectedBox(null), ($) => $.evolve({ awaitingStage: true })).run(
+      // Only the person moves a phone's pane: the details pane that a tap chose shows once the
+      // address has its box, and a details pane that is gone falls back to the diagram.
+      const pane = AppDef.update(($) => {
+        if (!$.model.phone || $.model.panes.mobilePane !== "right" || boxAfter === boxBefore) {
+          return $.model;
+        }
+        return boxAfter === null
+          ? $.combine(phonePane("main")).run(showPane("main", "instant"))
+          : $.run(showPane("right", "smooth"));
+      });
+      return after === null || sameStage
+        ? $.combine(routed, pane)
+        : $.combine(routed, pane, ($) => $.evolve({ awaitingStage: true })).run(
             ReloadStage.make(after),
           );
     },
@@ -485,9 +539,13 @@ export const AppNoDeps = AppDef.make({
       $.model.phone ? $.combine(movedTo("main")) : $.combine(leftOpened(false)),
     RequestedStacksSummaryBar: ($) =>
       $.model.phone ? $.combine(movedTo("left")) : $.combine(leftOpened(true)),
-    RequestedSelectDiagram: ($, { box }) => $.combine(selectedBox(box)),
-    PickedInspector: ($, { box }) => $.combine(selectedBox(box)),
-    RequestedCloseInspector: ($) => $.combine(selectedBox(null)),
+    RequestedSelectDiagram: ($, { box }) =>
+      box !== null
+        ? $.combine(opened(box))
+        : boxOf($.model.route) === null
+          ? $.model
+          : $.combine(closed),
+    RequestedCloseInspector: ($) => $.combine(closed),
     RequestedRefreshSummaryBar: ($) => {
       const selection = stageOf($.model.route);
       return selection === null
@@ -495,15 +553,15 @@ export const AppNoDeps = AppDef.make({
         : $.evolve({ awaitingStage: true }).run(ReloadStage.make(selection));
     },
     RequestedLiveSummaryBar: ($, { live }) => $.combine(liveTurned(live)),
-    // An answer that opens the stage turns live on for a row in progress. The details of a box that
-    // is gone close.
+    // An answer that opens the stage turns live on for a row in progress. An answer holds the whole
+    // stage, so a box of the address that it does not have is gone: the address drops it.
     LoadedStage: ($) => {
       const stage = $.queries.stage;
       if (!AsyncResult.isSuccess(stage)) {
         return $.model;
       }
       const { resources, diagram } = stage.value;
-      const selected = $.model.selectedBox;
+      const selected = boxOf($.model.route);
       const turnsLive =
         $.model.awaitingStage &&
         !$.model.route.search.live &&
@@ -512,7 +570,12 @@ export const AppNoDeps = AppDef.make({
         ($) => $.evolve({ awaitingStage: false }),
         selected === null || diagram.boxes.some((box) => box.id === selected)
           ? ($) => $.model
-          : selectedBox(null),
+          : ($) =>
+              $.run(
+                Router.patchSearch(DashboardRoute, $.model.route, { box: undefined }).pipe(
+                  Command.asNoop,
+                ),
+              ),
         turnsLive ? liveTurned(true) : ($) => $.model,
       );
     },
@@ -547,7 +610,7 @@ export const AppNoDeps = AppDef.make({
       if (!phone || $.model.phone) {
         return $.evolve({ phone });
       }
-      const pane = availablePane($.model.panes.mobilePane, $.model.selectedBox !== null);
+      const pane = availablePane($.model.panes.mobilePane, boxOf($.model.route) !== null);
       return $.evolve({ phone, panes: (panes) => ({ ...panes, mobilePane: pane }) }).run(
         showPane(pane, "instant"),
       );
@@ -558,7 +621,7 @@ export const AppNoDeps = AppDef.make({
     ScrolledCarousel: ($, { left }) =>
       !$.model.phone || $.model.width === 0
         ? $.model
-        : $.combine(phonePane(paneAt(left, $.model.width, $.model.selectedBox !== null))),
+        : $.combine(phonePane(paneAt(left, $.model.width, boxOf($.model.route) !== null))),
     ResizedLayout: ($, { width }) => $.evolve({ width }),
     PressedHandle: ($, { side, x }) => {
       const shown = shownWidths($.model);
@@ -642,8 +705,12 @@ export const AppNoDeps = AppDef.make({
   subscriptions: ({ model }) => {
     const live = model.route.search.live === true && stageOf(model.route) !== null && !model.hidden;
     return [
-      Router.subscription(DashboardRoute, model.route, (route) =>
-        AppMessage.ChangedRoute({ route }),
+      Router.subscription(DashboardRoute, model.route, (route, location) =>
+        AppMessage.ChangedRoute({
+          route,
+          entry: location.index,
+          pushed: location.action === "push",
+        }),
       ),
       HtmlSubscription.onMediaQuery(PHONE, (phone) => AppMessage.ChangedViewport({ phone })),
       HtmlSubscription.onMediaQuery("(prefers-color-scheme: dark)", (dark) =>
@@ -674,7 +741,8 @@ export const AppNoDeps = AppDef.make({
     const live = model.route.search.live === true;
     const dark = darkOf(model) === true;
     const shown = shownWidths(model);
-    const details = selection !== null && model.selectedBox !== null;
+    const box = boxOf(model.route);
+    const details = selection !== null && box !== null;
     const stacks = h.queries.stacks;
     const pane = (name: Pane) =>
       h.section.key(name).ref(paneRef.at(name)).attr("id", `pane-${name}`);
@@ -755,7 +823,7 @@ export const AppNoDeps = AppDef.make({
                         key: JSON.stringify([selection.stack, selection.stage]),
                         props: {
                           ...selection,
-                          selected: model.selectedBox,
+                          selected: box,
                           live,
                           boxChanges: stackChanges(model.boxChanges, selection.stack),
                         },
@@ -784,9 +852,8 @@ export const AppNoDeps = AppDef.make({
             )
             .children(
               Inspector(h, {
-                props: { ...selection, box: model.selectedBox },
+                props: { ...selection, live, box },
                 onEmit: {
-                  Picked: ({ box }) => AppMessage.PickedInspector({ box }),
                   RequestedClose: () => AppMessage.RequestedCloseInspector(),
                 },
               }),

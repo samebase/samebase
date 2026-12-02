@@ -135,6 +135,36 @@ describe("App as a Play", () => {
       }).pipe(Effect.provide(TestHost.layer())),
   );
 
+  it.effect("a box's details have an address: opening pushes it, and Close goes Back", () =>
+    Effect.gen(function* () {
+      const state = storeClient(mockStateStore({ "acme/web": { prod: { rows: fleetStage(1) } } }));
+      const { play, history } = yield* playAt(stageRoute("acme/web", "prod"), routerClient(state));
+      const details = HtmlLocator.role("complementary", { name: "Worker 00 details" });
+      const open = () =>
+        Effect.andThen(play.click(HtmlLocator.role("button", { name: "Worker 00" })), () =>
+          play.expect(details).toExist(),
+        );
+      const close = () =>
+        Effect.andThen(play.click(HtmlLocator.role("button", { name: "Close" })), () =>
+          play.expect(details).toBeAbsent(),
+        );
+      yield* open();
+      assert.deepStrictEqual(history.entries(), [
+        "/stack/acme/web/prod",
+        "/stack/acme/web/prod?box=Worker+00",
+      ]);
+      yield* close();
+      assert.strictEqual(history.index(), 0);
+      // Forward opens them again, and Close still goes Back.
+      history.go(1);
+      yield* TestHost.settle;
+      yield* play.expect(details).toExist();
+      yield* close();
+      assert.strictEqual(history.index(), 0);
+      assert.strictEqual(history.entries().length, 2);
+    }).pipe(Effect.provide(TestHost.layer())),
+  );
+
   it.effect("the first stage picked on a bare address takes its place in history", () =>
     Effect.gen(function* () {
       const state = storeClient(
