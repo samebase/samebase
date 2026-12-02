@@ -1,6 +1,8 @@
 // The UI state that the dashboard keeps on the server (`UiState` in src/services.ts) and in the
-// browser (ui/settings.ts). It imports only Schema, so the Worker and the UI each take it without the other.
+// browser (ui/settings.ts). It imports only Schema and Struct, so the Worker and the UI each take
+// it without the other.
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 /** The sizes a box can take, in diagram pixels. */
 export const BOX_WIDTHS = { minimum: 160, maximum: 640 };
@@ -38,14 +40,50 @@ export const StackListState = Schema.Struct({
 });
 export type StackListState = typeof StackListState.Type;
 
+/** The width of a desktop side pane, in CSS pixels. */
+const PANE_WIDTHS = { minimum: 160, maximum: 10_000 };
+
+/** The desktop side panes: whether the stack list is open, and the widths of both. */
+export const DesktopPanes = Schema.Struct({
+  leftDesktopOpen: Schema.Boolean,
+  leftDesktopWidthPx: within(PANE_WIDTHS),
+  rightDesktopWidthPx: within(PANE_WIDTHS),
+});
+export type DesktopPanes = typeof DesktopPanes.Type;
+
+/** The panes of the layout: on a phone, the one that it shows. */
+export const Pane = Schema.Literals(["left", "main", "right"]);
+export type Pane = typeof Pane.Type;
+
+export const Theme = Schema.Literals(["dark", "light"]);
+export type Theme = typeof Theme.Type;
+
+/** The names of the parts of a person's state. */
+export const PartName = Schema.Literals(["stackList", "desktopPanes", "mobilePane", "theme"]);
+export type PartName = typeof PartName.Type;
+export const isPartName = Schema.is(PartName);
+
 /**
-`GET /api/ui-state`: the box changes of every stack, which all callers share, and the stack list of
-the caller, or null when the gate named no person or the person saved none. `personal` is true when
-the gate named a person.
+The parts of the state of one person, each written whole on its own: a phone that writes the pane
+it shows leaves the desktop widths as they are. A new part is its name above and its schema here.
+*/
+export const PersonalParts = {
+  stackList: StackListState,
+  desktopPanes: DesktopPanes,
+  mobilePane: Pane,
+  theme: Theme,
+} satisfies Record<PartName, Schema.Top>;
+
+/** The parts that a person saved; a part never saved is missing. */
+export const Personal = Schema.Struct(PersonalParts).mapFields(Struct.map(Schema.optionalKey));
+export type Personal = typeof Personal.Type;
+
+/**
+`GET /api/ui-state`: the box changes of every stack, which all callers share, and the parts of the
+caller's own state, or null when the gate named no person.
 */
 export const UiStateAnswer = Schema.Struct({
   boxes: BoxChanges,
-  stackList: Schema.NullOr(StackListState),
-  personal: Schema.Boolean,
+  personal: Schema.NullOr(Personal),
 });
 export type UiStateAnswer = typeof UiStateAnswer.Type;

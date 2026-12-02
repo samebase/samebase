@@ -4,7 +4,7 @@ import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import type * as Effect from "effect/Effect";
 import type * as HttpServerRequest from "effect/http/HttpServerRequest";
-import type { BoxChanges, StackBoxChanges, StackListState } from "./uiStateSchema.ts";
+import type { BoxChanges, Personal, StackBoxChanges } from "./uiStateSchema.ts";
 
 /**
 A failed read of the state. It holds the operation and the HTTP status only: never a token, and
@@ -77,16 +77,16 @@ export class UiStateError extends Data.TaggedError("UiStateError") {}
 /**
 The UI state that the dashboard keeps on the server, an optional service: without it the UI keeps
 its state in the browser only. The box changes of the diagrams are one state for every caller, and
-the stack list (folded groups and open stacks) one state for each person.
+the parts of `Personal` (stack list, panes, theme) one state for each person.
 */
 export class UiState extends Context.Service<
   UiState,
   {
-    /** `stackList` is null without a person, or when the person saved none. */
+    /** `personal` is null without a person, and holds the parts that the person saved. */
     readonly read: (person: string | null) => Effect.Effect<
       {
         readonly boxes: BoxChanges;
-        readonly stackList: StackListState | null;
+        readonly personal: Personal | null;
       },
       UiStateError
     >;
@@ -98,9 +98,7 @@ export class UiState extends Context.Service<
       stack: string,
       changes: StackBoxChanges,
     ) => Effect.Effect<void, UiStateError>;
-    readonly setStackList: (
-      person: string,
-      state: StackListState,
-    ) => Effect.Effect<void, UiStateError>;
+    /** Replaces each part that `parts` holds, and leaves the others as they are. */
+    readonly setPersonal: (person: string, parts: Personal) => Effect.Effect<void, UiStateError>;
   }
 >()("@samebase/alchemy-dashboard/UiState") {}

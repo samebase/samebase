@@ -11,11 +11,12 @@ import {
   CheckStage,
   LoadUiState,
   PutBoxChanges,
-  PutStackList,
+  PutPersonal,
   ReloadStage,
   SaveBoxChanges,
   SaveStackList,
   SavePanes,
+  SaveTheme,
 } from "./App.ts";
 import { DashboardRoute } from "./routes.ts";
 import { DEFAULT_PANES } from "./settings.ts";
@@ -195,6 +196,11 @@ describe("App", () => {
       const local = { dx: 1, dy: 1, width: null, height: null };
       const shared = { dx: 40, dy: 0, width: 300, height: null };
       const saved = { foldedGroups: ["acme"], openStacks: ["acme/web"] };
+      const desktopPanes = {
+        leftDesktopOpen: false,
+        leftDesktopWidthPx: 300,
+        rightDesktopWidthPx: 400,
+      };
       const s = yield* Story.make(AppNoDeps, {
         ...props(false),
         initialStackList: { foldedGroups: ["tools"], openStacks: [] },
@@ -211,19 +217,29 @@ describe("App", () => {
           AppMessage.SucceededLoadUiState({
             state: {
               boxes: { "acme/fleet": { "Worker 00": shared } },
-              stackList: saved,
-              personal: true,
+              personal: { stackList: saved, desktopPanes, mobilePane: "left", theme: "dark" },
             },
           }),
         )
-        .expectExact(SaveBoxChanges, SaveStackList);
+        .expectExact(SaveBoxChanges, SaveStackList, SavePanes, SaveTheme);
+      const panes = { ...desktopPanes, mobilePane: "left" };
       assert.deepStrictEqual(
         s.pending.map(({ command }) => command.args),
-        [{ changes: { "acme/fleet": { "Worker 00": shared } } }, { state: saved }],
+        [
+          { changes: { "acme/fleet": { "Worker 00": shared } } },
+          { state: saved },
+          { panes },
+          { theme: "dark" },
+        ],
       );
       assert.deepStrictEqual(s.model.boxChanges, { "acme/fleet": { "Worker 00": shared } });
       assert.deepStrictEqual(s.model.stackList, saved);
-      s.resolve(SaveBoxChanges, Component.noop).resolve(SaveStackList, Component.noop);
+      assert.deepStrictEqual(s.model.panes, panes);
+      assert.strictEqual(s.model.theme, "dark");
+      s.resolve(SaveBoxChanges, Component.noop)
+        .resolve(SaveStackList, Component.noop)
+        .resolve(SavePanes, Component.noop)
+        .resolve(SaveTheme, Component.noop);
 
       // Reset layout removes the stack's entry here and on the server.
       s.send(AppMessage.ChangedBoxesDiagram({ stack: "acme/fleet", changes: {} })).expectExact(
@@ -234,46 +250,75 @@ describe("App", () => {
         s.pending.map(({ command }) => command.args),
         [{ changes: {} }, { stack: "acme/fleet", changes: {} }],
       );
+      // One write of a part at a time; a change during it waits, and only the newest one goes.
+      const open = (openStacks: Array<string>) =>
+        AppMessage.RequestedStateStackList({ state: { foldedGroups: [], openStacks } });
       s.resolve(SaveBoxChanges, Component.noop)
         .resolve(PutBoxChanges, Component.noop)
-        .send(AppMessage.RequestedStateStackList({ state: { foldedGroups: [], openStacks: [] } }))
-        .expectExact(SaveStackList, PutStackList)
+        .send(open([]))
+        .expectExact(SaveStackList, PutPersonal)
         .resolve(SaveStackList, Component.noop)
-        .resolve(PutStackList, Component.noop);
-      assert.deepStrictEqual(s.model.stackList, { foldedGroups: [], openStacks: [] });
+        .keepPending(PutPersonal)
+        .send(open(["a"]))
+        .resolve(SaveStackList, Component.noop)
+        .send(open(["b"]))
+        .resolve(SaveStackList, Component.noop)
+        .resolve(PutPersonal, AppMessage.WrotePersonal({ part: "stackList" }))
+        .expectExact(PutPersonal);
+      assert.deepInclude(s.pending[0]?.command.args, {
+        part: "stackList",
+        personal: {
+          stackList: { foldedGroups: [], openStacks: ["b"] },
+          desktopPanes,
+          mobilePane: "left",
+          theme: "dark",
+        },
+      });
+      s.resolve(PutPersonal, AppMessage.WrotePersonal({ part: "stackList" }));
+      assert.deepStrictEqual(s.model.writes, { sending: [], waiting: [] });
     }),
   );
 
-  it.effect("a box change made before the server answers is kept and sent after it", () =>
-    Effect.gen(function* () {
-      const mine = { dx: 8, dy: 0, width: null, height: null };
-      const theirs = { dx: 40, dy: 0, width: 300, height: null };
-      const s = yield* Story.make(AppNoDeps, props(false));
-      s.loaded("stacks", { stacks: [] })
-        .keepPending(LoadUiState)
-        .send(
-          AppMessage.ChangedBoxesDiagram({ stack: "acme/fleet", changes: { "Worker 00": mine } }),
-        )
-        .resolve(SaveBoxChanges, Component.noop)
-        .resolve(
-          LoadUiState,
-          AppMessage.SucceededLoadUiState({
-            state: {
-              boxes: { "acme/fleet": { "Worker 00": theirs }, "acme/web": { "Worker 00": theirs } },
-              stackList: null,
-              personal: true,
-            },
-          }),
-        )
-        .expectExact(SaveBoxChanges, PutBoxChanges);
-      const boxes = { "acme/web": { "Worker 00": theirs }, "acme/fleet": { "Worker 00": mine } };
-      assert.deepStrictEqual(
-        s.pending.map(({ command }) => command.args),
-        [{ changes: boxes }, { stack: "acme/fleet", changes: { "Worker 00": mine } }],
-      );
-      assert.deepStrictEqual(s.model.boxChanges, boxes);
-      s.resolve(SaveBoxChanges, Component.noop).resolve(PutBoxChanges, Component.noop);
-    }),
+  it.effect(
+    "a box change and a theme made before the server answers are kept and sent after it",
+    () =>
+      Effect.gen(function* () {
+        const mine = { dx: 8, dy: 0, width: null, height: null };
+        const theirs = { dx: 40, dy: 0, width: 300, height: null };
+        const s = yield* Story.make(AppNoDeps, props(false));
+        s.loaded("stacks", { stacks: [] })
+          .keepPending(LoadUiState)
+          .send(
+            AppMessage.ChangedBoxesDiagram({ stack: "acme/fleet", changes: { "Worker 00": mine } }),
+          )
+          .resolve(SaveBoxChanges, Component.noop)
+          .send(AppMessage.RequestedThemeSummaryBar({ dark: false }))
+          .resolve(SaveTheme, Component.noop)
+          .resolve(
+            LoadUiState,
+            AppMessage.SucceededLoadUiState({
+              state: {
+                boxes: {
+                  "acme/fleet": { "Worker 00": theirs },
+                  "acme/web": { "Worker 00": theirs },
+                },
+                personal: { theme: "dark" },
+              },
+            }),
+          )
+          .expectExact(SaveBoxChanges, PutBoxChanges, PutPersonal);
+        const boxes = { "acme/web": { "Worker 00": theirs }, "acme/fleet": { "Worker 00": mine } };
+        assert.deepStrictEqual(s.pending.map(({ command }) => command.args).slice(0, 2), [
+          { changes: boxes },
+          { stack: "acme/fleet", changes: { "Worker 00": mine } },
+        ]);
+        assert.deepInclude(s.pending[2]?.command.args, { part: "theme" });
+        assert.deepStrictEqual(s.model.boxChanges, boxes);
+        assert.strictEqual(s.model.theme, "light");
+        s.resolve(SaveBoxChanges, Component.noop)
+          .resolve(PutBoxChanges, Component.noop)
+          .resolve(PutPersonal, AppMessage.WrotePersonal({ part: "theme" }));
+      }),
   );
 
   /** The args of the Command that writes `live` into the address of `from`. */

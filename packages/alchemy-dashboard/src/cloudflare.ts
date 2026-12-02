@@ -10,7 +10,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { accessTokenGate } from "./accessJwt.ts";
 import { AlchemyState, Gate, MAX_BOX_STACKS, UiState, UiStateError } from "./services.ts";
-import { StackBoxChanges, StackListState } from "./uiStateSchema.ts";
+import { Personal, PersonalParts, StackBoxChanges } from "./uiStateSchema.ts";
 import {
   DEFAULT_STATE_STORE_WORKER,
   stateStoreClient,
@@ -92,15 +92,21 @@ const UI_STATE_CLASS = "DashboardUiState";
 const UI_STATE_INSTANCE = "ui-state";
 
 const BOXES_PREFIX = "boxes:";
-const STACK_LIST_PREFIX = "stackList:";
 
 const readStackBoxChanges = Schema.decodeUnknownOption(StackBoxChanges);
-const readStackList = Schema.decodeUnknownOption(StackListState);
+const readPersonal = Schema.decodeUnknownOption(Personal);
+
+/** The parts of `person` that are stored and still read with their schema. */
+const storedParts = (get: (key: string) => unknown, person: string) =>
+  Object.entries(PersonalParts).flatMap(([name, schema]) => {
+    const value = get(`${name}:${person}`);
+    return Option.isSome(Schema.decodeUnknownOption(schema)(value)) ? [[name, value] as const] : [];
+  });
 
 /**
 The one object that keeps the UI state, in the synchronous key-value storage of its SQLite store:
-`boxes:<stack>` holds the box changes of a stack, and `stackList:<person>` the stack list of a
-person.
+`boxes:<stack>` holds the box changes of a stack, and `<part>:<person>` a part of a person's state,
+such as `stackList:<person>`.
 */
 export class DashboardUiStateObject extends Cloudflare.DurableObject<DashboardUiStateObject>()(
   UI_STATE_CLASS,
@@ -120,11 +126,14 @@ export class DashboardUiStateObject extends Cloudflare.DurableObject<DashboardUi
                   : [];
               }),
             );
-            const stackList =
+            const personal =
               person === null
-                ? Option.none()
-                : readStackList(kv.get(`${STACK_LIST_PREFIX}${person}`));
-            return { boxes, stackList: Option.getOrNull(stackList) };
+                ? null
+                : Option.getOrElse(
+                    readPersonal(Object.fromEntries(storedParts((key) => kv.get(key), person))),
+                    () => ({}),
+                  );
+            return { boxes, personal };
           }),
         /** False when it would add a stack past `MAX_BOX_STACKS`, and stores nothing then. */
         setBoxes: (stack: string, changes: StackBoxChanges) =>
@@ -143,8 +152,12 @@ export class DashboardUiStateObject extends Cloudflare.DurableObject<DashboardUi
             kv.put(key, changes);
             return true;
           }),
-        setStackList: (person: string, stackList: StackListState) =>
-          Effect.sync(() => kv.put(`${STACK_LIST_PREFIX}${person}`, stackList)),
+        setPersonal: (person: string, parts: Personal) =>
+          Effect.sync(() => {
+            for (const [name, value] of Object.entries(parts)) {
+              kv.put(`${name}:${person}`, value);
+            }
+          }),
       };
     });
   }),
@@ -172,7 +185,7 @@ export const DurableObjectUiState = Layer.effect(
         call((object) => object.setBoxes(stack, changes)).pipe(
           Effect.flatMap((stored) => (stored ? Effect.void : Effect.fail(new UiStateError()))),
         ),
-      setStackList: (person, stackList) => call((object) => object.setStackList(person, stackList)),
+      setPersonal: (person, parts) => call((object) => object.setPersonal(person, parts)),
     });
   }),
 );

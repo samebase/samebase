@@ -36,10 +36,11 @@ By default Cloudflare Access lets in only the members of the Cloudflare account 
 deploys to, and only through the "Cloudflare" login method: the address goes straight to the
 Cloudflare sign-in. For another rule or login method, write it in the `access` of your own class.
 
-The Worker keeps the layout of the diagrams, shared by everyone, and each person's folded groups and
-open stacks of the stack list in a Durable Object of its own (`DurableObjectUiState`): each Worker
-name, such as a pull request's preview, starts with an empty one. With `DASHBOARD_ALLOW_PUBLIC`,
-anyone with the URL can change the layout, and the stack list stays in each browser.
+The Worker keeps the layout of the diagrams, shared by everyone, and each person's own state (the
+stack list, the panes and the theme) in a Durable Object of its own (`DurableObjectUiState`): each
+Worker name, such as a pull request's preview, starts with an empty one. The browser keeps a copy
+for the first paint. With `DASHBOARD_ALLOW_PUBLIC`, anyone with the URL can change the layout, and
+each person's own state stays in their browser.
 
 These variables are optional:
 

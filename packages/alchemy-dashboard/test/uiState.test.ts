@@ -38,48 +38,52 @@ const caller = (person: string | null, uiState: UiState["Service"] | undefined) 
 });
 
 const moved = { "Worker 00": { dx: 10, dy: -4, width: null, height: 120 } };
-const STACK_LIST = "/api/ui-state/stack-list";
+const part = (name: string) => `/api/ui-state/personal/${name}`;
+const STACK_LIST = part("stackList");
 const emptyList = JSON.stringify({ foldedGroups: [], openStacks: [] });
 
 describe("/api/ui-state", () => {
-  it("keeps the box changes for everyone and the stack list for each person", async () => {
+  it("keeps the box changes for everyone and each part of a person's state for that person", async () => {
     const uiState = memoryUiState();
     const ada = caller("ada", uiState);
     const grace = caller("grace", uiState);
-    expect(await ada.get()).toEqual({
-      status: 200,
-      body: { boxes: {}, stackList: null, personal: true },
-    });
+    expect(await ada.get()).toEqual({ status: 200, body: { boxes: {}, personal: {} } });
 
     expect(await ada.put("/api/ui-state/boxes?stack=acme%2Ffleet", JSON.stringify(moved))).toBe(
       204,
     );
-    const adaList = { foldedGroups: ["acme"], openStacks: ["tools/nightly"] };
-    expect(await ada.put(STACK_LIST, JSON.stringify(adaList))).toBe(204);
+    const stackList = { foldedGroups: ["acme"], openStacks: ["tools/nightly"] };
+    const desktopPanes = {
+      leftDesktopOpen: false,
+      leftDesktopWidthPx: 300,
+      rightDesktopWidthPx: 420,
+    };
+    expect(await ada.put(STACK_LIST, JSON.stringify(stackList))).toBe(204);
+    expect(await ada.put(part("desktopPanes"), JSON.stringify(desktopPanes))).toBe(204);
+    expect(await ada.put(part("mobilePane"), JSON.stringify("left"))).toBe(204);
+    expect(await ada.put(part("theme"), JSON.stringify("dark"))).toBe(204);
+    // A part is written whole and alone: the others stay.
+    expect(await ada.put(part("mobilePane"), JSON.stringify("right"))).toBe(204);
     expect((await ada.get()).body).toEqual({
       boxes: { "acme/fleet": moved },
-      stackList: adaList,
-      personal: true,
+      personal: { stackList, desktopPanes, mobilePane: "right", theme: "dark" },
     });
-    expect((await grace.get()).body).toEqual({
-      boxes: { "acme/fleet": moved },
-      stackList: null,
-      personal: true,
-    });
+    expect((await grace.get()).body).toEqual({ boxes: { "acme/fleet": moved }, personal: {} });
 
     // Reset layout writes no changes, which removes the stack's entry.
     expect(await grace.put("/api/ui-state/boxes?stack=acme%2Ffleet", "{}")).toBe(204);
     expect((await ada.get()).body).toMatchObject({ boxes: {} });
   });
 
-  it("keeps no stack list for a caller that the gate names no person", async () => {
+  it("keeps nothing personal for a caller that the gate names no person", async () => {
     const uiState = memoryUiState();
     const anyone = caller(null, uiState);
     expect(await anyone.put(STACK_LIST, emptyList)).toBe(409);
+    expect(await anyone.put(part("theme"), JSON.stringify("dark"))).toBe(409);
     expect(await anyone.put("/api/ui-state/boxes?stack=web", JSON.stringify(moved))).toBe(204);
     expect(await anyone.get()).toEqual({
       status: 200,
-      body: { boxes: { web: moved }, stackList: null, personal: false },
+      body: { boxes: { web: moved }, personal: null },
     });
   });
 
@@ -93,12 +97,20 @@ describe("/api/ui-state", () => {
     expect(await ada.put(STACK_LIST, JSON.stringify(["acme"]))).toBe(400);
     expect(
       await ada.put(
+        part("desktopPanes"),
+        `{"leftDesktopOpen":true,"leftDesktopWidthPx":-5,"rightDesktopWidthPx":384}`,
+      ),
+    ).toBe(400);
+    expect(await ada.put(part("theme"), JSON.stringify("blue"))).toBe(400);
+    expect(await ada.put(part("nothing"), JSON.stringify("x"))).toBe(404);
+    expect(
+      await ada.put(
         STACK_LIST,
         JSON.stringify({ foldedGroups: ["x".repeat(70_000)], openStacks: [] }),
       ),
     ).toBe(413);
     expect(await ada.put("/api/ui-state/boxes", "{}")).toBe(400);
-    expect((await ada.get()).body).toMatchObject({ boxes: {}, stackList: null });
+    expect((await ada.get()).body).toEqual({ boxes: {}, personal: {} });
   });
 
   it("refuses a write from another site, of another type, or by another method", async () => {
@@ -112,7 +124,7 @@ describe("/api/ui-state", () => {
       memoryUiState(),
     );
     expect(post.status).toBe(405);
-    expect((await ada.get()).body).toMatchObject({ stackList: null });
+    expect((await ada.get()).body).toMatchObject({ personal: {} });
   });
 
   it("answers 404 when the app gives no UiState", async () => {

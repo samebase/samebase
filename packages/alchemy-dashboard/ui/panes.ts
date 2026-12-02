@@ -5,8 +5,9 @@ import * as Schema from "effect/Schema";
 /** The layout's breakpoint: narrower than this, the panes are a carousel. */
 export const PHONE = "(max-width: 767px)";
 
-export const Pane = Schema.Literals(["left", "main", "right"]);
-export type Pane = typeof Pane.Type;
+import { Pane } from "../src/uiStateSchema.ts";
+
+export { Pane };
 export const Side = Schema.Literals(["left", "right"]);
 export type Side = typeof Side.Type;
 
