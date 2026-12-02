@@ -120,10 +120,11 @@ Access on a Worker refuses WebSocket connections; the dashboard uses none.
 
 ## UI state
 
-The browser keeps the theme and the panes in its local storage, for that device. It keeps the stack
-list (its folded groups and open stacks) and the moved and resized boxes of the diagrams there too,
-and draws from them at once. With a `UiState`, the server keeps those two as well, and its answer
-replaces the browser's copy on each load:
+The browser keeps the theme and the panes in its local storage, for that device. The panes include
+the one that a phone shows, so a reload opens on it again; the details open on the stage, since a
+reload selects no box. It keeps the stack list (its folded groups and open stacks) and the moved and
+resized boxes of the diagrams there too, and draws from them at once. With a `UiState`, the server
+keeps those two as well, and its answer replaces the browser's copy on each load:
 
 - The box changes are one state for everyone. The last write of a stack wins; other people's changes
   show on the next load.

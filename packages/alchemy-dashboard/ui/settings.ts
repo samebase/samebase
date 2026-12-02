@@ -7,6 +7,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as KeyValueStore from "effect/persistence/KeyValueStore";
 import { BoxChanges, StackListState } from "../src/uiStateSchema.ts";
+import { Pane } from "./panes.ts";
 
 /** The key of index.html's script, which sets the theme before the first paint. */
 export const THEME_KEY = "alchemy-dashboard-theme";
@@ -18,11 +19,13 @@ export const BOX_CHANGES_KEY = "alchemy-dashboard-boxes";
 export const Theme = Schema.Literals(["dark", "light"]);
 export type Theme = typeof Theme.Type;
 
-/** The desktop panes. */
+/** The desktop panes, and the pane that a phone shows. */
 export const Panes = Schema.Struct({
   leftDesktopOpen: Schema.Boolean,
   leftDesktopWidthPx: Schema.Number,
   rightDesktopWidthPx: Schema.Number,
+  // Panes saved before this field read as on the stage.
+  mobilePane: Pane.pipe(Schema.withDecodingDefaultKey(Effect.succeed("main" as const))),
 });
 export type Panes = typeof Panes.Type;
 
@@ -30,6 +33,7 @@ export const DEFAULT_PANES: Panes = {
   leftDesktopOpen: true,
   leftDesktopWidthPx: 288,
   rightDesktopWidthPx: 384,
+  mobilePane: "main",
 };
 
 export const Settings = Schema.Struct({

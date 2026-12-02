@@ -267,8 +267,7 @@ const AppModel = Schema.Struct({
     Schema.Struct({ stacks: Schema.Array(Schema.String), stackList: Schema.Boolean }),
   ),
   phone: Schema.Boolean,
-  /** The pane a phone shows. */
-  pane: Pane,
+  /** The layout's width, 0 until it is measured. */
   width: Schema.Number,
   resizing: Schema.NullOr(Schema.Struct({ side: Side, x: Schema.Number, width: Schema.Number })),
   /** The reads of the live view, which is on while the address says `live`. */
@@ -341,10 +340,24 @@ const showPane = (pane: Pane, behavior: "smooth" | "instant") =>
     },
   }).pipe(Command.asNoop);
 
+/** `pane`, or the stage when `pane` is the details and none are open. */
+const availablePane = (pane: Pane, details: boolean): Pane =>
+  pane === "right" && !details ? "main" : pane;
+
+/** The pane a phone shows is `pane`, saved at once when it changed. */
+const phonePane = (pane: Pane) =>
+  AppDef.update(($) => {
+    if (pane === $.model.panes.mobilePane) {
+      return $.model;
+    }
+    const panes = { ...$.model.panes, mobilePane: pane };
+    return $.evolve({ panes }).run(SavePanes.make({ panes }));
+  });
+
 /** On a phone, moves to `pane`. */
 const movedTo = (pane: Pane) =>
   AppDef.update(($) =>
-    $.model.phone ? $.evolve({ pane }).run(showPane(pane, "smooth")) : $.model,
+    $.model.phone ? $.combine(phonePane(pane)).run(showPane(pane, "smooth")) : $.model,
   );
 
 /** Selecting a box shows its details on a phone; closing them shows the diagram. */
@@ -425,18 +438,19 @@ const ResizeHandle = AppDef.fragment(
 
 export const AppNoDeps = AppDef.make({
   init: ($) => {
+    // No box is selected on start, so saved details open on the stage.
+    const pane = availablePane($.props.initialPanes.mobilePane, false);
     const model = {
       route: $.props.route,
       selectedBox: null,
       theme: $.props.initialTheme,
       systemDark: null,
-      panes: $.props.initialPanes,
+      panes: { ...$.props.initialPanes, mobilePane: pane },
       boxChanges: $.props.initialBoxChanges,
       stackList: $.props.initialStackList,
       uiStore: null,
       editedBeforeLoad: { stacks: [], stackList: false },
       phone: $.props.initialPhone,
-      pane: "main" as const,
       width: 0,
       resizing: null,
       live: { reading: false, failures: 0, changes: 0 },
@@ -445,8 +459,8 @@ export const AppNoDeps = AppDef.make({
     };
     // The page draws from this device's state at once; the server's replaces it when it answers.
     const started = $.set(model).run(LoadUiState.make());
-    // A page opens on the stage: a phone would otherwise show the first pane, the list.
-    return $.props.initialPhone ? started.run(showPane("main", "instant")) : started;
+    // A phone opens on the saved pane: the carousel would otherwise show the first one, the list.
+    return $.props.initialPhone ? started.run(showPane(pane, "instant")) : started;
   },
   update: {
     ChangedRoute: ($, { route }) => {
@@ -534,18 +548,23 @@ export const AppNoDeps = AppDef.make({
       const theme = dark ? "dark" : "light";
       return $.evolve({ theme }).run(SaveTheme.make({ theme }));
     },
-    ChangedViewport: ($, { phone }) =>
-      phone && !$.model.phone
-        ? $.evolve({ phone, pane: "main" }).run(showPane("main", "instant"))
-        : $.evolve({ phone }),
-    ChangedColorScheme: ($, { dark }) => $.evolve({ systemDark: dark }),
-    ScrolledCarousel: ($, { left }) => {
-      if (!$.model.phone) {
-        return $.model;
+    // A layout that becomes a phone's shows the pane that the phone showed last.
+    ChangedViewport: ($, { phone }) => {
+      if (!phone || $.model.phone) {
+        return $.evolve({ phone });
       }
-      const pane = paneAt(left, $.model.width, $.model.selectedBox !== null);
-      return pane === $.model.pane ? $.model : $.evolve({ pane });
+      const pane = availablePane($.model.panes.mobilePane, $.model.selectedBox !== null);
+      return $.evolve({ phone, panes: (panes) => ({ ...panes, mobilePane: pane }) }).run(
+        showPane(pane, "instant"),
+      );
     },
+    ChangedColorScheme: ($, { dark }) => $.evolve({ systemDark: dark }),
+    // The scroll position is the pane. Before the width is known it tells no pane: the first
+    // alignment can scroll before the layout is measured.
+    ScrolledCarousel: ($, { left }) =>
+      !$.model.phone || $.model.width === 0
+        ? $.model
+        : $.combine(phonePane(paneAt(left, $.model.width, $.model.selectedBox !== null))),
     ResizedLayout: ($, { width }) => $.evolve({ width }),
     PressedHandle: ($, { side, x }) => {
       const shown = shownWidths($.model);
@@ -689,7 +708,7 @@ export const AppNoDeps = AppDef.make({
               props: {
                 selection,
                 state: model.stackList,
-                diagramButton: !model.phone || model.pane !== "main",
+                diagramButton: !model.phone || model.panes.mobilePane !== "main",
               },
               onEmit: {
                 Picked: ({ stack, stage }) => AppMessage.PickedStackList({ stack, stage }),
