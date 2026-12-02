@@ -194,8 +194,9 @@ export const DurableObjectUiState = Layer.effect(
 export const dashboardWorkerProps = {
   compatibility: { date: "2026-10-28" },
   assets: {
-    // The built UI, beside `src` in the repository and beside `lib` in the package.
-    directory: `${import.meta.dirname}/../dist/ui`,
+    // The built UI. This module is `dashboard/src/cloudflare.ts` in the repository and
+    // `lib/dashboard/cloudflare.js` in the package: both two folders below the package's root.
+    directory: `${import.meta.dirname}/../../dist/dashboard-ui`,
     notFoundHandling: "single-page-application" as const,
     runWorkerFirst: ["/api/*"],
   },

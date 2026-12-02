@@ -1,4 +1,4 @@
-import type { IconNode, ResourceCategory } from "@samebase/alchemy-kit/ui";
+import type { IconNode, ResourceCategory } from "../../src/ui/ResourceTypeUI.ts";
 import type { Html } from "@effect/ui/html";
 import { Shapes } from "./Icon.ts";
 

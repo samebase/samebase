@@ -238,7 +238,7 @@ jobs:
       pull-requests: write
     with:
       adopt: ${{ inputs.adopt == true }}
-      build: pnpm --filter @samebase/alchemy-dashboard run build:ui
+      build: pnpm --filter @samebase/alchemy-kit run dashboard:build
       directory: apps/alchemy-dashboard-example
     secrets:
       ALCHEMY_ENV: |

@@ -349,19 +349,18 @@ export default defineConfig({
             "packages/identity-broker/**",
             "packages/alchemy-convex/**",
             "packages/alchemy-kit/**",
-            "packages/alchemy-dashboard/**",
           ],
         },
       },
       {
         extends: true,
         test: {
-          name: "alchemy-dashboard",
+          name: "alchemy-kit-dashboard",
           environment: "node",
           // The UI's Stories and Scenes sit next to their components, as Effect UI's guide does it.
           include: [
-            "packages/alchemy-dashboard/test/**/*.test.ts",
-            "packages/alchemy-dashboard/ui/**/*.test.ts",
+            "packages/alchemy-kit/dashboard/test/**/*.test.ts",
+            "packages/alchemy-kit/dashboard/ui/**/*.test.ts",
           ],
           exclude: ["**/node_modules/**"],
           // @effect/vitest resolves a vitest of its own peers, so the tests run through Vite here,

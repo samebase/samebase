@@ -1,4 +1,4 @@
-// A stack with one Worker: the dashboard of @samebase/alchemy-dashboard (src/dashboard.ts) for the
+// A stack with one Worker: the dashboard of @samebase/alchemy-kit (src/dashboard.ts) for the
 // account's Alchemy state store, which also holds this stack's state. .github/workflows/alchemy.yml
 // runs it from this folder through the shared alchemy-deploy.yml: the stage `prod` on each push to
 // main, and the stage `pr-<number>` on each pull request that changes the dashboard, a Worker of

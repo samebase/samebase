@@ -8,6 +8,11 @@ adapted: icon names are updated to current Lucide names, and entries are added. 
 in scripts/ui/resourceTypes.input.ts and scripts/ui/resourceTypes.haiku.input.ts are not from that
 pull request; the second file holds entries that Claude Haiku picked.
 
+The built dashboard UI in dist/dashboard-ui bundles third-party code under its own licences:
+@dagrejs/dagre (MIT), @effect/ui (MIT), effect (MIT) and lucide (ISC, with portions from Feather
+under MIT). dist/dashboard-ui/THIRD-PARTY-NOTICES.txt, which the UI build writes, holds the licence
+and notice files of each bundled package.
+
 The Workers and R2 icons in assets/stack-comment are by Cloudflare, under CC BY 4.0
 (https://creativecommons.org/licenses/by/4.0/), with Cloudflare orange fill.
 

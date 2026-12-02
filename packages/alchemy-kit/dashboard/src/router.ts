@@ -1,5 +1,5 @@
 // The dashboard API. A stack name can hold `/`, so stacks and stages are query parameters.
-import type { StateRow } from "@samebase/alchemy-kit/stack";
+import type { StateRow } from "../../src/stack/StackDiagram.ts";
 import * as Effect from "effect/Effect";
 import { Base64Url } from "effect/encoding";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";

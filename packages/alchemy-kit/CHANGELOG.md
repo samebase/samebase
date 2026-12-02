@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0
+
+- New entries `@samebase/alchemy-kit/dashboard` and `@samebase/alchemy-kit/dashboard/cloudflare`: a
+  dashboard for the stacks of an Alchemy v2 Cloudflare state store, which a stack deploys as a
+  Worker behind Cloudflare Access. The package holds the built UI. The code was the unpublished
+  package `@samebase/alchemy-dashboard`.
+- `@alchemy.run/cloudflare` is an optional peer dependency. Only the dashboard needs it.
+
 ## 0.9.1
 
 - The icons of the pull request comment are in `assets/stack-comment` of this package, and the

@@ -64,7 +64,7 @@ function mockApi(): Plugin {
   };
 }
 
-const PACKAGE_DIR = fileURLToPath(new URL(".", import.meta.url)).replace(/\/$/, "");
+const PACKAGE_DIR = fileURLToPath(new URL("..", import.meta.url)).replace(/\/$/, "");
 
 const readManifest = Schema.decodeUnknownSync(
   Schema.Struct({ name: Schema.String, version: Schema.String, license: Schema.String }),
@@ -74,7 +74,7 @@ const readManifest = Schema.decodeUnknownSync(
 const NOTICE_FILE = /^(licen[cs]e|notice|third[-_]party[-_]notices)(\.(md|txt))?$/i;
 
 /**
-`THIRD-PARTY-NOTICES.txt` in dist/ui: the name, version, licence and the licence and notice files
+`THIRD-PARTY-NOTICES.txt` in dist/dashboard-ui: the name, version, licence and the licence and notice files
 of each package that the build bundles. A bundled package without a licence file fails the build.
 */
 function thirdPartyNotices(): Plugin {
@@ -127,10 +127,11 @@ function thirdPartyNotices(): Plugin {
 }
 
 export default defineConfig({
-  root: "ui",
+  // Absolute: the kit's scripts run this config from the package's root.
+  root: path.join(PACKAGE_DIR, "dashboard/ui"),
   plugins: [tailwindcss(), mockApi(), thirdPartyNotices()],
   build: {
-    outDir: "../dist/ui",
+    outDir: path.join(PACKAGE_DIR, "dist/dashboard-ui"),
     emptyOutDir: true,
   },
   server: {

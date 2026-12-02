@@ -10,9 +10,9 @@ import {
   type DiagramBox,
   type DiagramRow,
   type StateRow,
-} from "@samebase/alchemy-kit/stack";
-import { deploymentRunOf, RUN_RECORD_KEYS } from "@samebase/alchemy-kit/deployment-run";
-import { resourceTypeUI } from "@samebase/alchemy-kit/ui";
+} from "../../src/stack/StackDiagram.ts";
+import { deploymentRunOf, RUN_RECORD_KEYS } from "../../src/run-record/DeploymentRun.ts";
+import { resourceTypeUI } from "../../src/ui/ResourceTypeUI.ts";
 import * as Schema from "effect/Schema";
 import type { RowRecord, RunMeta, StagePayload } from "./schema.ts";
 

@@ -66,11 +66,13 @@ jobs:
         if: steps.version.outputs.publish == 'true'
         run: pnpm --filter @samebase/alchemy-kit run check
 
-      # pnpm pack replaces catalog: versions with real ones, and prepack builds.
+      # pnpm pack replaces catalog: versions with real ones, and prepack builds. The dashboard is
+      # of no use without its built UI, which git does not hold.
       - name: Publish the release
         if: steps.version.outputs.publish == 'true'
         run: |
           tarball=$(cd "$PACKAGE_DIR" && pnpm pack --pack-destination "$RUNNER_TEMP" | tail -n 1)
+          tar -tzf "$tarball" | grep -Fxq package/dist/dashboard-ui/index.html
           pnpm --filter @samebase/alchemy-kit exec publint "$tarball"
           npx --yes npm@11.21.0 publish "$tarball" --access public --provenance
 
