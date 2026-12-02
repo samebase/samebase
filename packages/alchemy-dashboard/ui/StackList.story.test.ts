@@ -86,4 +86,23 @@ describe("StackList", () => {
           .toExist();
       }),
   );
+
+  it.effect("shows a group of the second level with the rest of each name, and folds it", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(StackList, {
+        ...props,
+        selection: { stack: "acme/web", stage: "x" },
+      });
+      s.loaded("stacks", { stacks: ["acme/platform/api", "acme/platform/apps/docs", "acme/web"] })
+        .loaded("stages", { stack: "acme/web" }, { stack: "acme/web", stages: ["x"] })
+        .expect(HtmlLocator.role("button", { name: "apps/docs" }))
+        .toExist()
+        .click(HtmlLocator.role("button", { name: "platform" }))
+        .resolve(SaveFoldedGroups, Component.noop)
+        .expect(Locator.text("apps/docs"))
+        .toBeAbsent()
+        .expect(HtmlLocator.role("button", { name: "web" }))
+        .toExist();
+    }),
+  );
 });
