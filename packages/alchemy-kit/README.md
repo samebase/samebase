@@ -95,6 +95,9 @@ export default Alchemy.Stack(
 );
 ```
 
+[samebase/alchemy-dashboard](https://github.com/samebase/alchemy-dashboard) is a repository with
+these two files and a deploy on each push.
+
 This class lets in the members of the Cloudflare account that the stack deploys to, and they sign in
 with their own Cloudflare account. Another rule or login method goes in your own `access`, such as
 everyone with an email address of one domain:
