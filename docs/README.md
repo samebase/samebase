@@ -26,7 +26,8 @@ Current key docs:
   host to Cloudflare Workers with branch validation, cutover, monitoring, and rollback
 - `apps/samebase/alchemy.run.ts` for the Samebase stack: the Convex project, its production
   deployment and pull request previews, and the `samebase-posthog-proxy` Worker with its route, and
-  `apps/sidebars-example/alchemy.run.ts` for the sidebars example Worker, both deployed by
+  `apps/sidebars-example/alchemy.run.ts` for the sidebars example Worker, and
+  `apps/alchemy-dashboard-example/alchemy.run.ts` for the Alchemy dashboard Worker, all deployed by
   `.github/workflows/alchemy.yml`
 - `docs/compliance/` for compliance artifacts
 

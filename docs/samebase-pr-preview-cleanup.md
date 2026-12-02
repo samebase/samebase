@@ -116,6 +116,7 @@ repository pages of Samebase no longer list the stage:
 ```bash
 (cd apps/samebase && pnpm exec alchemy destroy --stage "$stage" --yes --no-input)
 (cd apps/sidebars-example && pnpm exec alchemy destroy --stage "$stage" --yes --no-input)
+(cd apps/alchemy-dashboard-example && pnpm exec alchemy destroy --stage "$stage" --yes --no-input)
 ```
 
 For a preview that the stage state does not hold, such as one named after the branch, delete only
