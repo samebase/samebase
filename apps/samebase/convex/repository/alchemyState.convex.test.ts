@@ -40,6 +40,7 @@ const storeProject = {
   slug: "alchemy-state-store",
   teamId: 38516,
   teamSlug: "nicu",
+  tags: [],
 };
 const appProject = {
   createTime: 1710000000000,
@@ -48,6 +49,7 @@ const appProject = {
   slug: "base-alchemy",
   teamId: 38516,
   teamSlug: "nicu",
+  tags: [],
 };
 const [, , prod] = observedAlchemyStackReply.value.stages;
 /** The inspection target that `readTarget` gives for the API key of the seeded organization. */
@@ -245,7 +247,11 @@ function installAlchemyStateFetchStub(args: {
     jsonResponse({ status: "success", value: observedBaseAlchemyRepositoryReply });
   // The live reads of the production deployment `ideal-dolphin-15` of samebase/base-alchemy.
   const liveReplies = new Map([
-    ["https://api.convex.dev/v1/projects/3245938", () => jsonResponse(observedBaseAlchemyProject)],
+    // The API's schema requires `tags` since 2026-12-01. The captured reply is older.
+    [
+      "https://api.convex.dev/v1/projects/3245938",
+      () => jsonResponse({ ...observedBaseAlchemyProject, tags: [] }),
+    ],
     [
       "https://api.convex.dev/v1/projects/3245938/deployment?defaultProd=true",
       () => jsonResponse(observedBaseAlchemyProductionDeployment),

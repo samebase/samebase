@@ -16,7 +16,7 @@ export type ConvexDeployment = management.PlatformDeploymentResponse;
 export type ConvexCloudDeployment = Extract<ConvexDeployment, { kind: "cloud" }>;
 
 /*
-The schemas that distilled 1.0.0-rc.20 generates for these union answers accept any value. These
+The schemas that distilled 1.0.0-rc.23 generates for these union answers accept any value. These
 check the members that each answer case requires, as the old OpenAPI client did.
 */
 const vConvexTokenDetails = Schema.Union([
