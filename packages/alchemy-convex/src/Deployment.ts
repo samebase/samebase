@@ -268,7 +268,7 @@ export const siteUrlOf = (url: string): string => url.replace(/\.convex\.cloud$/
 
 /**
  * One row of list_deployments, GET /deployments/{name}, and create_deployment.
- * Only the fields the provider uses. distilled 1.0.0-rc.20 accepts any value
+ * Only the fields the provider uses. distilled 1.0.0-rc.23 accepts any value
  * for these answers, which are unions.
  */
 export const DeploymentRow = Schema.Struct({
@@ -288,7 +288,7 @@ const DeploymentRows = Schema.Array(DeploymentRow);
 
 /**
  * GET https://<deployment>/api/v1/deployment_info, for a cloud deployment.
- * Only the fields the provider uses. distilled 1.0.0-rc.20 accepts any value
+ * Only the fields the provider uses. distilled 1.0.0-rc.23 accepts any value
  * for this answer, which is a union.
  */
 const DeploymentInfo = Schema.Struct({

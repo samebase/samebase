@@ -141,7 +141,7 @@ export class ProjectSlugChange extends Schema.TaggedError<ProjectSlugChange>()(
 }
 
 /**
- * A row of list_deployments. distilled 1.0.0-rc.20 accepts any value for
+ * A row of list_deployments. distilled 1.0.0-rc.23 accepts any value for
  * these rows, which are unions.
  */
 const DeploymentRow = Schema.Struct({

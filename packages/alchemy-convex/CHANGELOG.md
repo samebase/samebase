@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.52.0
+
+- Breaking: needs `alchemy` 2.0.0-beta.88 and Effect 4.2. The peers are `alchemy` 2.0.0-beta.88,
+  `effect` ^4.2.0, and `@effect/platform-node` ^4.2.0. The provider calls Convex with
+  `@distilled.cloud/convex` 1.0.0-rc.23.
+- A project answer of the Management API must now hold `tags`, as the schema of the API requires
+  since 2026-12-01. Without it, the call fails with `ConvexApiError` and `status` 0.
+- To upgrade, move `alchemy`, each `@alchemy.run/*` package, `effect`, and each `@effect/*` package
+  in one change. With `Cloudflare.state()`, the first run of Alchemy 2.0.0-beta.88 raises the
+  Cloudflare store to version 9, and Alchemy 2.0.0-beta.87 can no longer use that store. The Convex
+  store and its `STORE_VERSION` do not change.
+
 ## 0.51.0
 
 - Breaking: `Convex.withRunRecord`, `Convex.runRecord`, `Convex.DEPLOYMENT_RUN_KEY`, the type
