@@ -699,8 +699,8 @@ importers:
         specifier: 0.52.0
         version: 0.52.0(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(alchemy@2.0.0-beta.88(@arethetypeswrong/core@0.18.5)(@effect/platform-bun@4.2.0(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/node@24.19.2)(@types/react@19.3.0)(@typescript/native-preview@7.0.0-dev.20260707.2)(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(terser@5.51.4)(typescript@6.0.3)(ws@8.23.0))(convex@1.48.0(react@19.3.0))(effect@4.2.0)
       '@samebase/identity-broker':
-        specifier: workspace:*
-        version: link:../../packages/identity-broker
+        specifier: 0.52.0
+        version: 0.52.0(a3f0ad07b22a2e03503a77b35c7dcb8b)
       '@tailwindcss/vite':
         specifier: ^4.3.3
         version: 4.3.3(@voidzero-dev/vite-plus-core@1.5.1(@arethetypeswrong/core@0.18.5)(@types/node@24.19.2)(@typescript/native-preview@7.0.0-dev.20260707.2)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(terser@5.51.4)(typescript@6.0.3)(yaml@2.9.1))
@@ -3580,6 +3580,25 @@ packages:
     hasBin: true
     peerDependencies:
       convex: ^1.46.0
+
+  '@samebase/identity-broker@0.52.0':
+    resolution: {integrity: sha512-kEZvHorGhJDx8M4CAK7VIn0jLne2abF6My/JSRHHGdDKZ6JBHSNPMgcvEjtjGpCbDZKV5EigAO663TAadoXvyQ==}
+    engines: {node: '>=24.11.0'}
+    peerDependencies:
+      '@alchemy.run/cloudflare': 2.0.0-beta.88
+      alchemy: 2.0.0-beta.88
+      convex: ^1.48.0
+      effect: ^4.2.0
+      fast-check: ^4.10.2
+    peerDependenciesMeta:
+      '@alchemy.run/cloudflare':
+        optional: true
+      alchemy:
+        optional: true
+      convex:
+        optional: true
+      fast-check:
+        optional: true
 
   '@scure/bip39@2.4.0':
     resolution: {integrity: sha512-82dxFbZUYboyOf0AXiydsQrFQ5Q4h9mX+O2UkE91ROYmsc0BKMGZLwDmy96Jpa2+vrtoxomjUhy1RPIgH/r2nA==}
@@ -10976,6 +10995,18 @@ snapshots:
       ignore: 7.0.12
       mime: 4.1.1
       zod: 4.6.7
+
+  '@samebase/identity-broker@0.52.0(a3f0ad07b22a2e03503a77b35c7dcb8b)':
+    dependencies:
+      effect: 4.2.0
+      jose: 6.2.13
+      oauth4webapi: 3.8.8
+      tldts: 7.5.5
+    optionalDependencies:
+      '@alchemy.run/cloudflare': 2.0.0-beta.88(@arethetypeswrong/core@0.18.5)(@cloudflare/workers-types@5.20261128.1)(@effect/platform-bun@4.2.0(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/node@24.19.2)(@typescript/native-preview@7.0.0-dev.20260707.2)(alchemy@2.0.0-beta.88(@arethetypeswrong/core@0.18.5)(@effect/platform-bun@4.2.0(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/node@24.19.2)(@types/react@19.3.0)(@typescript/native-preview@7.0.0-dev.20260707.2)(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(terser@5.51.4)(typescript@6.0.3)(ws@8.23.0))(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(terser@5.51.4)(typescript@6.0.3)(yaml@2.9.1)
+      alchemy: 2.0.0-beta.88(@arethetypeswrong/core@0.18.5)(@effect/platform-bun@4.2.0(effect@4.2.0))(@effect/platform-node@4.2.0(effect@4.2.0)(redis@6.3.0(@opentelemetry/api@1.9.1)))(@types/node@24.19.2)(@types/react@19.3.0)(@typescript/native-preview@7.0.0-dev.20260707.2)(effect@4.2.0)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(terser@5.51.4)(typescript@6.0.3)(ws@8.23.0)
+      convex: 1.48.0(react@19.3.0)
+      fast-check: 4.10.2
 
   '@scure/bip39@2.4.0':
     dependencies:
