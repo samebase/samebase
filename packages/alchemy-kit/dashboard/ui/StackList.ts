@@ -1,13 +1,23 @@
 // The stacks of the store as a tree of groups by the parts of their names (see stackGroups.ts),
-// each with its stages under it when it is open. The folded groups and the open
-// stacks are the parent's state, which a click asks to change.
+// each with its stages under it when it is open, under the page's Refresh and theme buttons. The
+// folded groups and the open stacks are the parent's state, which a click asks to change.
 import { Component, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { ChevronDown, ChevronRight, GitPullRequest, Layers, PanelLeftClose, Rocket } from "lucide";
+import {
+  ChevronDown,
+  ChevronRight,
+  GitPullRequest,
+  Layers,
+  Moon,
+  PanelLeftClose,
+  RefreshCw,
+  Rocket,
+  Sun,
+} from "lucide";
 import { DashboardApi } from "./DashboardApi.ts";
 import { Icon } from "./Icon.ts";
 import { GetHealth, GetStacks, GetStages } from "./queries.ts";
@@ -24,6 +34,8 @@ export const StackListMessage = UiSchema.TaggedEnum({
   ClickedStack: { stack: Schema.String },
   ClickedStage: {},
   ClickedDiagram: {},
+  ClickedRefresh: {},
+  ClickedTheme: {},
   LoadedStacks: { stacks: Schema.Array(Schema.String) },
   LoadedStages: { stack: Schema.String, stages: Schema.Array(Schema.String) },
 });
@@ -32,11 +44,19 @@ export const StackListEvents = UiSchema.TaggedEnum({
   /** The first stage of the stack opened on start, which takes the place of the bare address. */
   Picked: Selection.fields,
   RequestedClose: {},
+  RequestedRefresh: {},
+  RequestedTheme: { dark: Schema.Boolean },
   /** The person folded a group or opened a stack: the whole next state. */
   RequestedState: { state: StackListState },
   /** The stack opened on start when the address names none of the store: a default, not an edit. */
   Revealed: { stack: Schema.String },
 });
+
+const ControlButton = <M>(h: Html.H<M>, label: string, message: M) =>
+  h.button
+    .attrs({ type: "button", "aria-label": label, title: label })
+    .class("p-1.5 hover:bg-muted")
+    .on("click", message);
 
 const toggle = (list: ReadonlyArray<string>, item: string) =>
   list.includes(item) ? list.filter((other) => other !== item) : [...list, item];
@@ -48,6 +68,9 @@ const StackListDef = Html.component({
     state: StackListState,
     /** On a phone, the way from the stack list back to the diagram. */
     diagramButton: Schema.Boolean,
+    dark: Schema.Boolean,
+    /** The open stage is being read. */
+    reading: Schema.Boolean,
   }),
   model: Schema.Struct({
     /** The stack opened on start whose first stage is picked when its stages arrive. */
@@ -240,6 +263,8 @@ export const StackListNoDeps = StackListDef.make({
     },
     ClickedStage: ($) => $.evolve({ opening: null }),
     ClickedDiagram: ($) => $.emit(StackListEvents.RequestedClose()),
+    ClickedRefresh: ($) => $.emit(StackListEvents.RequestedRefresh()),
+    ClickedTheme: ($) => $.emit(StackListEvents.RequestedTheme({ dark: !$.props.dark })),
     // On start, a stack of the address that the store has leaves the open stacks as they are saved.
     // Otherwise the first stack opens and its first stage is picked when its stages arrive.
     LoadedStacks: ($, { stacks }) => {
@@ -268,18 +293,25 @@ export const StackListNoDeps = StackListDef.make({
     const stacks = AsyncResult.isSuccess(result) ? result.value.stacks : null;
     const health = h.queries.health;
     const version = AsyncResult.isSuccess(health) ? health.value.stateStoreVersion : null;
+    const loading = h.props.reading || AsyncResult.isInitial(result) || result.waiting;
+    const theme = h.props.dark ? "Light theme" : "Dark theme";
     return h.nav
       .attr("aria-label", "Stacks")
       .class("pb-1")
       .children(
-        h.props.diagramButton &&
-          h.div.class("sticky top-0 z-10 mb-1 flex justify-end border-b bg-background").children(
-            h.button
-              .attrs({ type: "button", "aria-label": "Diagram", title: "Diagram" })
-              .class("p-1.5 hover:bg-muted")
-              .on("click", StackListMessage.ClickedDiagram())
-              .children(Icon(h, PanelLeftClose, "size-4")),
+        h.div.class("sticky top-0 z-10 mb-1 flex items-center border-b bg-background").children(
+          ControlButton(h, "Refresh", StackListMessage.ClickedRefresh())
+            .class("disabled:opacity-50")
+            .disabled(loading)
+            .children(Icon(h, RefreshCw, loading ? "size-4 animate-spin" : "size-4")),
+          ControlButton(h, theme, StackListMessage.ClickedTheme()).children(
+            Icon(h, h.props.dark ? Sun : Moon, "size-4"),
           ),
+          h.props.diagramButton &&
+            ControlButton(h, "Diagram", StackListMessage.ClickedDiagram())
+              .class("ml-auto")
+              .children(Icon(h, PanelLeftClose, "size-4")),
+        ),
         AsyncResult.isFailure(result) &&
           h.p
             .attr("role", "alert")

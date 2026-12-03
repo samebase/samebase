@@ -5,7 +5,7 @@ import { Html } from "@effect/ui/html";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { ExternalLink, LogOut, Moon, PanelLeftOpen, RefreshCw, Sun } from "lucide";
+import { ExternalLink, LogOut, PanelLeftOpen } from "lucide";
 import { isSettled } from "../../src/stack/StackDiagram.ts";
 import type { RunMeta } from "../src/schema.ts";
 import { DashboardApi } from "./DashboardApi.ts";
@@ -14,15 +14,11 @@ import { GetSession, GetStage } from "./queries.ts";
 
 export const SummaryBarMessage = UiSchema.TaggedEnum({
   ClickedLive: {},
-  ClickedRefresh: {},
-  ClickedTheme: {},
   ClickedStacks: {},
 });
 
 export const SummaryBarEvents = UiSchema.TaggedEnum({
   RequestedLive: { live: Schema.Boolean },
-  RequestedRefresh: {},
-  RequestedTheme: { dark: Schema.Boolean },
   RequestedStacks: {},
 });
 
@@ -31,7 +27,6 @@ const SummaryBarDef = Html.component({
   props: Schema.Struct({
     stack: Schema.String,
     stage: Schema.String,
-    dark: Schema.Boolean,
     live: Schema.Boolean,
     /** The way to the stack list: on a phone, or while the list is closed. */
     stacksButton: Schema.Boolean,
@@ -98,21 +93,16 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
   init: () => ({}),
   update: {
     ClickedLive: ($) => $.emit(SummaryBarEvents.RequestedLive({ live: !$.props.live })),
-    ClickedRefresh: ($) => $.emit(SummaryBarEvents.RequestedRefresh()),
-    ClickedTheme: ($) => $.emit(SummaryBarEvents.RequestedTheme({ dark: !$.props.dark })),
     ClickedStacks: ($) => $.emit(SummaryBarEvents.RequestedStacks()),
   },
   view: (h) => {
-    const { stack, stage, dark, live } = h.props;
+    const { stack, stage, live } = h.props;
     const result = h.queries.stage;
     const payload = AsyncResult.isSuccess(result) ? result.value : null;
-    // A refresh keeps the diagram of the stage until the new answer arrives.
-    const loading = AsyncResult.isInitial(result) || result.waiting;
     const run = payload?.run ?? null;
     const unfinished = (payload?.resources ?? []).filter(({ status }) => !isSettled(status));
     const session = h.queries.session;
     const signOut = AsyncResult.isSuccess(session) ? session.value.signOut : null;
-    const theme = dark ? "Light theme" : "Dark theme";
     return h.header
       .class("flex flex-wrap items-start gap-x-6 gap-y-2 border-b px-4 py-3 text-sm")
       .children(
@@ -169,13 +159,6 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
             ),
         h.div.class("flex items-center gap-1").children(
           LiveButton(h, live, SummaryBarMessage.ClickedLive()),
-          ControlButton(h, "Refresh", SummaryBarMessage.ClickedRefresh())
-            .class("disabled:opacity-50")
-            .disabled(loading)
-            .children(Icon(h, RefreshCw, loading ? "size-4 animate-spin" : "size-4")),
-          ControlButton(h, theme, SummaryBarMessage.ClickedTheme()).children(
-            Icon(h, dark ? Sun : Moon, "size-4"),
-          ),
           signOut !== null &&
             h.a
               .attrs({ href: signOut, "aria-label": "Sign out", title: "Sign out" })

@@ -7,7 +7,7 @@ import { StackList, StackListEvents, StackListMessage } from "./StackList.ts";
 
 const stacks = ["acme/fleet", "acme/web", "empty", "tools/nightly"];
 const closed = { foldedGroups: [], openStacks: [] };
-const props = { selection: null, state: closed, diagramButton: false };
+const props = { selection: null, state: closed, diagramButton: false, dark: false, reading: false };
 
 describe("StackList", () => {
   it.effect("reveals the first stack on start and picks its first stage once it is open", () =>

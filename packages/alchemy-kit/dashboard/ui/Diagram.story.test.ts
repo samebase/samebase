@@ -108,7 +108,6 @@ describe("what a stage shows", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SummaryBarNoDeps, {
         ...stageProps,
-        dark: false,
         stacksButton: false,
       });
       s.loaded("session", { signOut: null })

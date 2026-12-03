@@ -2,7 +2,9 @@
 
 ## 0.13.1
 
-- The list of stacks of the dashboard has no filter field.
+- The list of stacks of the dashboard has no filter field. Its top bar holds the Refresh and theme
+  buttons, which were in the header of the stage. Refresh now also reads the list of stacks, the
+  stages of the open stacks and the version of the store again, with or without an open stage.
 
 ## 0.13.0
 
