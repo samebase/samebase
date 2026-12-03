@@ -28,6 +28,11 @@ Cloudflare account. It lists every stack and stage of the store and draws each s
 every resource shows by name, as a box or in the boxes it belongs to, with its addresses, schedules
 and status, and a line from each box to the boxes it uses.
 
+The page reads again by itself while its tab is visible: the lists of stacks and stages every 10
+seconds, and the open stage every 2 seconds while it changes and every 10 seconds otherwise. The
+header of a stage shows the time of its last read. A read of a stage is one request to the store for
+each of its rows.
+
 The dashboard reads the store through a service binding to the store's Worker, with the store's
 bearer token from the account's Secrets Store. Alchemy state holds secrets in clear text, so the
 dashboard's API never returns a whole resource state or stage output: it returns only listed fields,

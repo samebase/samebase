@@ -1,11 +1,12 @@
 // The stack list on the left, the stage in the middle, and the selected box's details on the right.
 // On a desktop the side panes resize by a drag or the arrow keys on a handle, and the list closes and
-// opens. On a phone the panes are a horizontal carousel that snaps to each pane. While the stage is
-// live, it is read again a while after each answer. The stack list's state (folded groups and open
-// stacks) and the box changes of the diagrams live here, saved on this device and, when the
-// dashboard keeps a UI state, on the server.
+// opens. On a phone the panes are a horizontal carousel that snaps to each pane. While the page is
+// visible, the open stage is read again a while after each answer. The stack list's state (folded
+// groups and open stacks) and the box changes of the diagrams live here, saved on this device and,
+// when the dashboard keeps a UI state, on the server.
 import { Command, Component, Mount, Router, Subscription, UiSchema } from "@effect/ui";
 import { Html, HtmlCommand, HtmlHead, HtmlSubscription } from "@effect/ui/html";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -62,12 +63,11 @@ export const AppMessage = UiSchema.TaggedEnum({
   RequestedRefreshStackList: {},
   RequestedThemeStackList: { dark: Schema.Boolean },
   RequestedStacksSummaryBar: {},
-  RequestedLiveSummaryBar: { live: Schema.Boolean },
   LoadedStage: {},
   ChangedVisibility: { visible: Schema.Boolean },
-  TickedLive: {},
-  TimedOutLive: {},
-  SucceededCheckStage: { stage: StagePayload, changed: Schema.Boolean },
+  TickedStage: {},
+  /** `at` is the time of the answer. */
+  SucceededCheckStage: { stage: StagePayload, changed: Schema.Boolean, at: Schema.Number },
   /** `stage` is the one that the page shows, which stays. */
   FailedCheckStage: { stage: Schema.NullOr(StagePayload) },
   ChangedViewport: { phone: Schema.Boolean },
@@ -213,9 +213,9 @@ export class Refresh extends Command.Service<Refresh>()("dashboard/Refresh", {
 }
 
 /**
-Reads a stage for the live view. Each run writes `GetStage`, so the entry that it invalidates is
-never fetched again: the new stage, the same object when no answer changed, which renders nothing,
-or after a failed read the stage that the page shows.
+Reads the open stage again. Each run writes `GetStage`, so the entry that it invalidates is never
+fetched again: the new stage, the same object when no answer changed, which renders nothing, or
+after a failed read the stage that the page shows.
 */
 export class CheckStage extends Command.Service<CheckStage>()("dashboard/CheckStage", {
   args: Selection.fields,
@@ -232,8 +232,9 @@ export class CheckStage extends Command.Service<CheckStage>()("dashboard/CheckSt
       const api = yield* DashboardApi;
       return (selection) =>
         api.stage(selection.stack, selection.stage).pipe(
-          Effect.map(({ payload, changed }) =>
-            AppMessage.SucceededCheckStage({ stage: payload, changed }),
+          Effect.zip(Clock.currentTimeMillis),
+          Effect.map(([{ payload, changed }, at]) =>
+            AppMessage.SucceededCheckStage({ stage: payload, changed, at }),
           ),
           Effect.catchTag("ApiError", () =>
             Effect.map(GetStage.peek(selection), (shown) =>
@@ -247,8 +248,15 @@ export class CheckStage extends Command.Service<CheckStage>()("dashboard/CheckSt
   );
 }
 
-/** The wait after an answer before the next read, doubled after each failed read up to 30 s. */
-const liveWait = (failures: number) => Math.min(2000 * 2 ** failures, 30_000);
+/** The answers in a row without a change after which the stage counts as quiet: a minute of them. */
+const QUIET_READS = 30;
+
+/**
+The wait after an answer before the next read: 2 s while the stage changes, 10 s once it is quiet,
+and after failed reads twice as long each time, up to 30 s.
+*/
+const readWait = ({ failures, quiet }: { failures: number; quiet: number }) =>
+  failures > 0 ? Math.min(2000 * 2 ** failures, 30_000) : quiet < QUIET_READS ? 2000 : 10_000;
 
 /** The width of the layout: the carousel's scroll position tells a pane only with it. */
 export const TrackWidth = Mount.makeStream("TrackWidth", {}, (node: HTMLDivElement) =>
@@ -301,17 +309,19 @@ const AppModel = Schema.Struct({
   /** The layout's width, 0 until it is measured. */
   width: Schema.Number,
   resizing: Schema.NullOr(Schema.Struct({ side: Side, x: Schema.Number, width: Schema.Number })),
-  /** The reads of the live view, which is on while the address says `live`. */
-  live: Schema.Struct({
+  /** The reads of the open stage that the page makes by itself. */
+  reads: Schema.Struct({
     /** A read is under way: the next one waits for its answer. */
     reading: Schema.Boolean,
     /** The reads in a row that failed. */
     failures: Schema.Number,
-    /** The answers that changed the stage: each starts again the 3 minutes until live turns off. */
-    changes: Schema.Number,
+    /** The answers in a row that changed nothing. */
+    quiet: Schema.Number,
   }),
+  /** The time of the last answer for the open stage. */
+  readAt: Schema.NullOr(Schema.Number),
   hidden: Schema.Boolean,
-  /** The stage was opened or refreshed: its next answer turns live on when a row is in progress. */
+  /** The stage was opened or refreshed: a row in progress in its next answer starts the 2 s reads. */
   awaitingStage: Schema.Boolean,
 });
 type AppModel = typeof AppModel.Type;
@@ -339,15 +349,13 @@ const AppDef = Html.component({
   },
 });
 
-/** Turns live on or off, in the address. */
-const liveTurned = (live: boolean) =>
-  AppDef.update(($) =>
-    $.run(
-      Router.patchSearch(DashboardRoute, $.model.route, { live: live || undefined }).pipe(
-        Command.asNoop,
-      ),
-    ),
-  );
+/** Reads the open stage now, unless a read is under way. */
+const stageRead = AppDef.update(($) => {
+  const selection = stageOf($.model.route);
+  return selection === null || $.model.reads.reading
+    ? $.model
+    : $.evolve({ reads: (reads) => ({ ...reads, reading: true }) }).run(CheckStage.make(selection));
+});
 
 /** The changes of `stack`, an own key only, such as `__proto__`; null when it has none. */
 const stackChanges = (all: BoxChanges, stack: string) =>
@@ -599,7 +607,8 @@ export const AppNoDeps = AppDef.make({
       phone: $.props.initialPhone,
       width: 0,
       resizing: null,
-      live: { reading: false, failures: 0, changes: 0 },
+      reads: { reading: false, failures: 0, quiet: QUIET_READS },
+      readAt: null,
       hidden: false,
       awaitingStage: true,
     };
@@ -623,16 +632,7 @@ export const AppNoDeps = AppDef.make({
             ...(boxBefore === null && boxAfter !== null && sameStage ? [entry] : []),
           ]
         : $.model.boxPushes;
-      const routed = AppDef.update(($) =>
-        $.evolve({
-          route,
-          entry,
-          boxPushes,
-          // Live that turns on reads without the longer wait of earlier failures.
-          live: (live) =>
-            route.search.live && !$.model.route.search.live ? { ...live, failures: 0 } : live,
-        }),
-      );
+      const routed = AppDef.update(($) => $.evolve({ route, entry, boxPushes }));
       // Only the person moves a phone's pane: the details pane that a tap chose shows once the
       // address has its box, and a details pane that is gone falls back to the diagram.
       const pane = AppDef.update(($) => {
@@ -645,9 +645,13 @@ export const AppNoDeps = AppDef.make({
       });
       return after === null || sameStage
         ? $.combine(routed, pane)
-        : $.combine(routed, pane, ($) => $.evolve({ awaitingStage: true })).run(
-            ReloadStage.make(after),
-          );
+        : $.combine(routed, pane, ($) =>
+            $.evolve({
+              awaitingStage: true,
+              readAt: null,
+              reads: (reads) => ({ ...reads, failures: 0, quiet: QUIET_READS }),
+            }),
+          ).run(ReloadStage.make(after));
     },
     // The start's pick takes the place of the bare address, so Back does not come back to it.
     PickedStackList: ($, { stack, stage }) =>
@@ -667,9 +671,8 @@ export const AppNoDeps = AppDef.make({
       const selection = stageOf($.model.route);
       return $.evolve({ awaitingStage: selection !== null }).run(Refresh.make({ selection }));
     },
-    RequestedLiveSummaryBar: ($, { live }) => $.combine(liveTurned(live)),
-    // An answer that opens the stage turns live on for a row in progress. An answer holds the whole
-    // stage, so a box of the address that it does not have is gone: the address drops it.
+    // An answer that opens the stage starts the 2 s reads for a row in progress. An answer holds the
+    // whole stage, so a box of the address that it does not have is gone: the address drops it.
     LoadedStage: ($) => {
       const stage = $.queries.stage;
       if (!AsyncResult.isSuccess(stage)) {
@@ -677,12 +680,15 @@ export const AppNoDeps = AppDef.make({
       }
       const { resources, diagram } = stage.value;
       const selected = boxOf($.model.route);
-      const turnsLive =
-        $.model.awaitingStage &&
-        !$.model.route.search.live &&
-        resources.some((resource) => IN_PROGRESS.has(resource.status));
+      const busy =
+        $.model.awaitingStage && resources.some((resource) => IN_PROGRESS.has(resource.status));
       return $.combine(
-        ($) => $.evolve({ awaitingStage: false }),
+        ($) =>
+          $.evolve({
+            awaitingStage: false,
+            readAt: stage.timestamp,
+            reads: (reads) => (busy ? { ...reads, quiet: 0 } : reads),
+          }),
         selected === null || diagram.boxes.some((box) => box.id === selected)
           ? ($) => $.model
           : ($) =>
@@ -691,30 +697,23 @@ export const AppNoDeps = AppDef.make({
                   Command.asNoop,
                 ),
               ),
-        turnsLive ? liveTurned(true) : ($) => $.model,
       );
     },
-    ChangedVisibility: ($, { visible }) => $.evolve({ hidden: !visible }),
-    TickedLive: ($) => {
-      const selection = stageOf($.model.route);
-      return selection === null || $.model.live.reading
-        ? $.model
-        : $.evolve({ live: (live) => ({ ...live, reading: true }) }).run(
-            CheckStage.make(selection),
-          );
-    },
-    TimedOutLive: ($) => $.combine(liveTurned(false)),
-    SucceededCheckStage: ($, { changed }) =>
+    // A page that shows again reads at once.
+    ChangedVisibility: ($, { visible }) =>
+      $.combine(
+        ($) => $.evolve({ hidden: !visible }),
+        visible && $.model.hidden ? stageRead : ($) => $.model,
+      ),
+    TickedStage: ($) => $.combine(stageRead),
+    SucceededCheckStage: ($, { changed, at }) =>
       $.evolve({
-        live: ({ changes }) => ({
-          reading: false,
-          failures: 0,
-          changes: changed ? changes + 1 : changes,
-        }),
+        readAt: at,
+        reads: ({ quiet }) => ({ reading: false, failures: 0, quiet: changed ? 0 : quiet + 1 }),
       }),
     FailedCheckStage: ($) =>
       $.evolve({
-        live: (live) => ({ ...live, reading: false, failures: live.failures + 1 }),
+        reads: (reads) => ({ ...reads, reading: false, failures: reads.failures + 1 }),
       }),
     RequestedThemeStackList: ($, { dark }) => {
       const theme = dark ? "dark" : "light";
@@ -839,7 +838,6 @@ export const AppNoDeps = AppDef.make({
     FailedLoadUiState: ($) => $.evolve({ editedBeforeLoad: null }),
   },
   subscriptions: ({ model }) => {
-    const live = model.route.search.live === true && stageOf(model.route) !== null && !model.hidden;
     return [
       Router.subscription(DashboardRoute, model.route, (route, location) =>
         AppMessage.ChangedRoute({
@@ -854,15 +852,11 @@ export const AppNoDeps = AppDef.make({
       ),
       HtmlSubscription.onVisibility((visible) => AppMessage.ChangedVisibility({ visible })),
       // The next read waits for the last answer, and none starts while the page is hidden.
-      live &&
-        !model.live.reading &&
-        Subscription.make("live", liveWait(model.live.failures), (wait) =>
-          Stream.fromEffect(Effect.as(Effect.sleep(wait), AppMessage.TickedLive())),
-        ),
-      // Live turns off after 3 minutes without an answer that changed the stage.
-      live &&
-        Subscription.make("liveQuiet", model.live.changes, () =>
-          Stream.fromEffect(Effect.as(Effect.sleep("3 minutes"), AppMessage.TimedOutLive())),
+      stageOf(model.route) !== null &&
+        !model.hidden &&
+        !model.reads.reading &&
+        Subscription.make("stage", readWait(model.reads), (wait) =>
+          Stream.fromEffect(Effect.as(Effect.sleep(wait), AppMessage.TickedStage())),
         ),
     ];
   },
@@ -874,7 +868,6 @@ export const AppNoDeps = AppDef.make({
   },
   view: (h, model) => {
     const selection = stageOf(model.route);
-    const live = model.route.search.live === true;
     const dark = darkOf(model) === true;
     const shown = shownWidths(model);
     const box = boxOf(model.route);
@@ -946,11 +939,10 @@ export const AppNoDeps = AppDef.make({
                       props: {
                         stack: selection.stack,
                         stage: selection.stage,
-                        live,
+                        readAt: model.readAt,
                         stacksButton: !model.phone && !model.panes.leftDesktopOpen,
                       },
                       onEmit: {
-                        RequestedLive: ({ live }) => AppMessage.RequestedLiveSummaryBar({ live }),
                         RequestedStacks: () => AppMessage.RequestedStacksSummaryBar(),
                       },
                     }),
@@ -961,7 +953,6 @@ export const AppNoDeps = AppDef.make({
                         props: {
                           ...selection,
                           selected: box,
-                          live,
                           boxChanges: stackChanges(model.boxChanges, selection.stack),
                         },
                         onEmit: {
@@ -989,7 +980,7 @@ export const AppNoDeps = AppDef.make({
             )
             .children(
               Inspector(h, {
-                props: { ...selection, live, box },
+                props: { ...selection, box },
                 onEmit: {
                   RequestedClose: () => AppMessage.RequestedCloseInspector(),
                 },

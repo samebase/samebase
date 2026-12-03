@@ -28,8 +28,6 @@ const InspectorDef = Html.component({
   props: Schema.Struct({
     stack: Schema.String,
     stage: Schema.String,
-    /** Whether the stage is live, which a link to another box keeps. */
-    live: Schema.Boolean,
     box: Schema.String,
   }),
   model: Schema.Struct({}),
@@ -135,7 +133,7 @@ export const InspectorNoDeps = InspectorDef.make({
     const originOf = new Map(box.urlVariables.map(({ name, origin }) => [name, origin]));
     const BoxLink = (other: string, className: string) =>
       h.a
-        .attr("href", boxHref(h.props.stack, h.props.stage, h.props.live, other))
+        .attr("href", boxHref(h.props.stack, h.props.stage, other))
         .class(className)
         .children(nameOf.get(other) ?? "");
     return h.aside.attr("aria-label", `${box.name} details`).children(

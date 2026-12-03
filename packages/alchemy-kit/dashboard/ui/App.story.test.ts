@@ -21,20 +21,10 @@ import {
 import { DashboardRoute } from "./routes.ts";
 import { DEFAULT_PANES } from "./settings.ts";
 
-const route = ({
-  stack,
-  stage,
-  live,
-  box,
-}: {
-  stack?: string;
-  stage?: string;
-  live?: true;
-  box?: string;
-}) =>
+const route = ({ stack, stage, box }: { stack?: string; stage?: string; box?: string }) =>
   DashboardRoute.Dashboard({
     params: { "*": stack === undefined || stage === undefined ? "" : `stack/${stack}/${stage}` },
-    search: { ...(live ? { live } : {}), ...(box === undefined ? {} : { box }) },
+    search: box === undefined ? {} : { box },
   });
 
 const stageOf = (rows: ReadonlyArray<{ fqn: string }>) =>
@@ -321,134 +311,94 @@ describe("App", () => {
       }),
   );
 
-  /** The args of the Command that writes `live` into the address of `from`. */
-  const liveSearch = (from: DashboardRoute, live: true | undefined) => ({
-    route: from,
-    patch: { live },
-    history: "replace",
-    scroll: false,
-  });
+  /** The Subscription that waits for the next read of the stage. */
+  const readKeys = (s: { subscriptions: ReadonlyArray<string> }) =>
+    s.subscriptions.filter((key) => key.startsWith("stage:"));
 
-  /** The Subscriptions of the live view: the next read and the end of the quiet time. */
-  const liveKeys = (s: { subscriptions: ReadonlyArray<string> }) =>
-    s.subscriptions.filter((key) => key.startsWith("live"));
+  const visibility = (visible: boolean) => AppMessage.ChangedVisibility({ visible });
 
   it.effect(
-    "live: a row in progress turns it on in the address, and each read waits for the last answer",
-    () =>
-      Effect.gen(function* () {
-        const s = yield* Story.make(AppNoDeps, { ...props(false), route: route(fleet) });
-        s.resolve(LoadUiState, AppMessage.FailedLoadUiState())
-          .loaded("stacks", { stacks: ["acme/fleet"] })
-          .loaded("stage", creating)
-          .expectExact(Router.PatchSearch);
-        assert.deepStrictEqual(s.pending[0]?.command.args, liveSearch(route(fleet), true));
-        s.resolve(Router.PatchSearch, "navigated").send(
-          AppMessage.ChangedRoute({
-            route: route({ ...fleet, live: true }),
-            entry: 0,
-            pushed: false,
-          }),
-        );
-        assert.deepStrictEqual(liveKeys(s), ["live:2000", "liveQuiet:0"]);
-
-        // One read at a time: the next waits for this one's answer.
-        s.subscription("live:2000", AppMessage.TickedLive()).expectExact(CheckStage);
-        assert.deepStrictEqual(s.pending[0]?.command.args, fleet);
-        assert.deepStrictEqual(liveKeys(s), ["liveQuiet:0"]);
-        // An unchanged answer keeps the quiet time; a changed one starts it again.
-        s.resolve(CheckStage, AppMessage.SucceededCheckStage({ stage: creating, changed: false }));
-        assert.deepStrictEqual(liveKeys(s), ["live:2000", "liveQuiet:0"]);
-        s.subscription("live:2000", AppMessage.TickedLive()).resolve(
-          CheckStage,
-          AppMessage.SucceededCheckStage({ stage: settled, changed: true }),
-        );
-        assert.deepStrictEqual(liveKeys(s), ["live:2000", "liveQuiet:1"]);
-
-        // A hidden page reads nothing, and its quiet time stops.
-        s.subscription(
-          "@effect/ui/html/visibility",
-          AppMessage.ChangedVisibility({ visible: false }),
-        );
-        assert.deepStrictEqual(liveKeys(s), []);
-        s.subscription(
-          "@effect/ui/html/visibility",
-          AppMessage.ChangedVisibility({ visible: true }),
-        );
-
-        // A failed read keeps live on and waits longer, up to 30 s; an answer ends the wait.
-        for (const wait of [2000, 4000, 8000, 16000, 30000]) {
-          s.subscription(`live:${wait}`, AppMessage.TickedLive()).resolve(
-            CheckStage,
-            AppMessage.FailedCheckStage({ stage: settled }),
-          );
-        }
-        assert.deepStrictEqual(liveKeys(s), ["live:30000", "liveQuiet:1"]);
-        s.subscription("live:30000", AppMessage.TickedLive()).resolve(
-          CheckStage,
-          AppMessage.SucceededCheckStage({ stage: settled, changed: false }),
-        );
-        assert.deepStrictEqual(liveKeys(s), ["live:2000", "liveQuiet:1"]);
-
-        // 3 minutes without a change turn live off, though the row is still in progress.
-        s.subscription("liveQuiet:1", AppMessage.TimedOutLive()).expectExact(Router.PatchSearch);
-        assert.deepStrictEqual(
-          s.pending[0]?.command.args,
-          liveSearch(route({ ...fleet, live: true }), undefined),
-        );
-        s.resolve(Router.PatchSearch, "navigated").send(
-          AppMessage.ChangedRoute({ route: route(fleet), entry: 0, pushed: false }),
-        );
-        assert.deepStrictEqual(liveKeys(s), []);
-      }),
-  );
-
-  it.effect(
-    "live: the button turns it on and off, and a box that the stage no longer has leaves the address",
+    "reads the stage by itself: every 2 s while it changes, every 10 s once it is quiet, and not while hidden",
     () =>
       Effect.gen(function* () {
         const s = yield* Story.make(AppNoDeps, { ...props(false), route: route(fleet) });
         s.resolve(LoadUiState, AppMessage.FailedLoadUiState())
           .loaded("stacks", { stacks: ["acme/fleet"] })
           .loaded("stage", settled);
-        assert.deepStrictEqual(liveKeys(s), []);
-        s.send(AppMessage.RequestedLiveSummaryBar({ live: true })).expectExact(Router.PatchSearch);
-        assert.deepStrictEqual(s.pending[0]?.command.args, liveSearch(route(fleet), true));
-        const live = route({ ...fleet, live: true });
-        const worker = route({ ...fleet, live: true, box: "Worker 01" });
-        s.resolve(Router.PatchSearch, "navigated")
-          .send(AppMessage.ChangedRoute({ route: live, entry: 0, pushed: false }))
-          .send(AppMessage.RequestedSelectDiagram({ box: "Worker 01" }))
-          .expectExact(Router.PatchSearch);
-        assert.deepStrictEqual(s.pending[0]?.command.args, {
-          route: live,
-          patch: { box: "Worker 01" },
-          history: "push",
-          scroll: false,
-        });
-        s.resolve(Router.PatchSearch, "navigated")
-          .send(AppMessage.ChangedRoute({ route: worker, entry: 1, pushed: true }))
-          .subscription("live:2000", AppMessage.TickedLive())
+        assert.deepStrictEqual(readKeys(s), ["stage:10000"]);
+
+        // One read at a time: the next waits for this one's answer.
+        s.subscription("stage:10000", AppMessage.TickedStage()).expectExact(CheckStage);
+        assert.deepStrictEqual(s.pending[0]?.command.args, fleet);
+        assert.deepStrictEqual(readKeys(s), []);
+        // An answer that changed the stage starts the 2 s reads, and is the time of the last read.
+        s.resolve(
+          CheckStage,
+          AppMessage.SucceededCheckStage({ stage: creating, changed: true, at: 1000 }),
+        );
+        assert.deepStrictEqual(readKeys(s), ["stage:2000"]);
+        assert.strictEqual(s.model.readAt, 1000);
+
+        // A minute of answers without a change, and the reads are 10 s apart again.
+        for (let read = 1; read <= 30; read++) {
+          assert.deepStrictEqual(readKeys(s), ["stage:2000"]);
+          s.subscription("stage:2000", AppMessage.TickedStage()).resolve(
+            CheckStage,
+            AppMessage.SucceededCheckStage({ stage: creating, changed: false, at: 1000 + read }),
+          );
+        }
+        assert.deepStrictEqual(readKeys(s), ["stage:10000"]);
+        assert.strictEqual(s.model.readAt, 1030);
+
+        // A hidden page reads nothing. A page that shows again reads at once.
+        s.subscription("@effect/ui/html/visibility", visibility(false));
+        assert.deepStrictEqual(readKeys(s), []);
+        s.subscription("@effect/ui/html/visibility", visibility(true))
+          .expectExact(CheckStage)
           .resolve(
             CheckStage,
-            AppMessage.SucceededCheckStage({ stage: stageOf(fleetStage(1)), changed: true }),
-          )
-          // The runtime writes the answer into the query: the whole stage, without Worker 01.
-          .loaded("stage", stageOf(fleetStage(1)))
-          .expectExact(Router.PatchSearch);
-        assert.deepStrictEqual(s.pending[0]?.command.args, {
-          route: worker,
-          patch: { box: undefined },
-          history: "replace",
-          scroll: false,
-        });
-        s.resolve(Router.PatchSearch, "navigated").send(
-          AppMessage.ChangedRoute({ route: live, entry: 1, pushed: false }),
-        );
+            AppMessage.SucceededCheckStage({ stage: settled, changed: true, at: 2000 }),
+          );
 
-        s.send(AppMessage.RequestedLiveSummaryBar({ live: false })).expectExact(Router.PatchSearch);
-        assert.deepStrictEqual(s.pending[0]?.command.args, liveSearch(live, undefined));
-        s.resolve(Router.PatchSearch, "navigated");
+        // A failed read waits longer, up to 30 s, and keeps the time; an answer ends the wait.
+        for (const wait of [2000, 4000, 8000, 16000, 30000]) {
+          s.subscription(`stage:${wait}`, AppMessage.TickedStage()).resolve(
+            CheckStage,
+            AppMessage.FailedCheckStage({ stage: settled }),
+          );
+        }
+        assert.deepStrictEqual(readKeys(s), ["stage:30000"]);
+        assert.strictEqual(s.model.readAt, 2000);
+        s.subscription("stage:30000", AppMessage.TickedStage()).resolve(
+          CheckStage,
+          AppMessage.SucceededCheckStage({ stage: settled, changed: false, at: 3000 }),
+        );
+        assert.deepStrictEqual(readKeys(s), ["stage:2000"]);
       }),
+  );
+
+  it.effect("a box that the stage no longer has leaves the address", () =>
+    Effect.gen(function* () {
+      const worker = route({ ...fleet, box: "Worker 01" });
+      const s = yield* Story.make(AppNoDeps, { ...props(false), route: worker });
+      s.resolve(LoadUiState, AppMessage.FailedLoadUiState())
+        .loaded("stacks", { stacks: ["acme/fleet"] })
+        .loaded("stage", settled)
+        .subscription("stage:10000", AppMessage.TickedStage())
+        .resolve(
+          CheckStage,
+          AppMessage.SucceededCheckStage({ stage: stageOf(fleetStage(1)), changed: true, at: 0 }),
+        )
+        // The runtime writes the answer into the query: the whole stage, without Worker 01.
+        .loaded("stage", stageOf(fleetStage(1)))
+        .expectExact(Router.PatchSearch);
+      assert.deepStrictEqual(s.pending[0]?.command.args, {
+        route: worker,
+        patch: { box: undefined },
+        history: "replace",
+        scroll: false,
+      });
+      s.resolve(Router.PatchSearch, "navigated");
+    }),
   );
 });

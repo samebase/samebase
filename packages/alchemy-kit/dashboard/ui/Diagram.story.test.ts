@@ -28,7 +28,7 @@ const stageOf = (rows: ReadonlyArray<{ fqn: string }>) =>
   });
 
 const payload = stageOf(fleetStage(2));
-const stageProps = { stack: "acme/fleet", stage: "prod", live: false };
+const stageProps = { stack: "acme/fleet", stage: "prod" };
 
 describe("what a stage shows", () => {
   it.effect(
@@ -108,6 +108,7 @@ describe("what a stage shows", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SummaryBarNoDeps, {
         ...stageProps,
+        readAt: null,
         stacksButton: false,
       });
       s.loaded("stage", stageOf(accountsPreviewStage()))
@@ -125,13 +126,12 @@ describe("what a stage shows", () => {
 });
 
 describe("Diagram", () => {
-  it.effect("while live, an answer keeps the pan and zoom and flashes the boxes it changed", () =>
+  it.effect("a later answer keeps the pan and zoom and flashes the boxes it changed", () =>
     Effect.gen(function* () {
       const s = yield* Story.make(DiagramNoDeps, {
         stack: "acme/fleet",
         stage: "prod",
         selected: null,
-        live: true,
         boxChanges: null,
       });
       s.loaded("stage", payload).send(DiagramMessage.ResizedCanvas({ width: 400, height: 600 }));
@@ -154,7 +154,6 @@ describe("Diagram", () => {
         stack: "acme/fleet",
         stage: "prod",
         selected: "Worker 00",
-        live: false,
         boxChanges: null,
       });
       s.loaded("stage", payload).send(DiagramMessage.ResizedCanvas({ width: 400, height: 600 }));
@@ -200,7 +199,6 @@ describe("Diagram", () => {
               stack: "acme/fleet",
               stage: "prod",
               selected: null,
-              live: false,
               boxChanges,
             }),
             (s) =>

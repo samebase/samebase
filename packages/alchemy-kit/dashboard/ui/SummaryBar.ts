@@ -1,5 +1,5 @@
-// The stage: its name, the last run, each row that is not finished, output URLs, and the page
-// controls.
+// The stage: its name, the last run, each row that is not finished, output URLs, and the time of
+// the last read.
 import { Component, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import * as Layer from "effect/Layer";
@@ -13,12 +13,10 @@ import { Icon } from "./Icon.ts";
 import { GetStage } from "./queries.ts";
 
 export const SummaryBarMessage = UiSchema.TaggedEnum({
-  ClickedLive: {},
   ClickedStacks: {},
 });
 
 export const SummaryBarEvents = UiSchema.TaggedEnum({
-  RequestedLive: { live: Schema.Boolean },
   RequestedStacks: {},
 });
 
@@ -27,7 +25,8 @@ const SummaryBarDef = Html.component({
   props: Schema.Struct({
     stack: Schema.String,
     stage: Schema.String,
-    live: Schema.Boolean,
+    /** The time of the last answer for the stage. It stays while reads fail. */
+    readAt: Schema.NullOr(Schema.Number),
     /** The way to the stack list while it is closed on a desktop. A phone swipes to it. */
     stacksButton: Schema.Boolean,
   }),
@@ -44,23 +43,6 @@ const ControlButton = <M>(h: Html.H<M>, label: string, message: M) =>
     .attrs({ type: "button", "aria-label": label, title: label })
     .class("p-1.5 hover:bg-muted")
     .on("click", message);
-
-/** Turns the live view on and off. Its dot pulses while it is on. */
-const LiveButton = <M>(h: Html.H<M>, live: boolean, message: M) =>
-  h.button
-    .attrs({ type: "button", "aria-pressed": live ? "true" : "false" })
-    .class("flex items-center gap-1.5 px-2 py-1 text-xs hover:bg-muted", live && "bg-muted")
-    .on("click", message)
-    .children(
-      h.span
-        .attr("aria-hidden", "true")
-        .class(
-          live
-            ? "size-2 animate-pulse rounded-full bg-red-500 motion-reduce:animate-none"
-            : "size-2 rounded-full bg-muted-foreground",
-        ),
-      "Live",
-    );
 
 const ExternalAnchor = <M>(h: Html.H<M>, href: string, text: string) =>
   h.a.attrs({ href, target: "_blank", rel: "noreferrer" }).class("underline").children(text);
@@ -90,17 +72,16 @@ const RunLine = <M>(h: Html.H<M>, run: RunMeta) => {
 export const SummaryBarNoDeps = SummaryBarDef.make({
   init: () => ({}),
   update: {
-    ClickedLive: ($) => $.emit(SummaryBarEvents.RequestedLive({ live: !$.props.live })),
     ClickedStacks: ($) => $.emit(SummaryBarEvents.RequestedStacks()),
   },
   view: (h) => {
-    const { stack, stage, live } = h.props;
+    const { stack, stage, readAt } = h.props;
     const result = h.queries.stage;
     const payload = AsyncResult.isSuccess(result) ? result.value : null;
     const run = payload?.run ?? null;
     const unfinished = (payload?.resources ?? []).filter(({ status }) => !isSettled(status));
     return h.header.class("flex items-start gap-4 border-b px-4 py-3 text-sm").children(
-      // The controls stay in the top right corner; the rest wraps beside them.
+      // The time of the last read stays in the top right corner; the rest wraps beside it.
       h.div.class("flex min-w-0 flex-1 flex-wrap items-start gap-x-6 gap-y-2").children(
         // At least 16rem wide, so on a phone the output URLs wrap below it.
         h.div.class("min-w-[min(100%,16rem)] flex-1").children(
@@ -157,7 +138,15 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
       h.div
         .class("flex shrink-0 items-center gap-1")
         .children(
-          LiveButton(h, live, SummaryBarMessage.ClickedLive()),
+          readAt !== null &&
+            h.p
+              .class("text-xs whitespace-nowrap text-muted-foreground tabular-nums")
+              .children(
+                "Last read ",
+                h.time
+                  .attr("datetime", new Date(readAt).toISOString())
+                  .children(new Date(readAt).toLocaleTimeString()),
+              ),
           h.props.stacksButton &&
             ControlButton(h, "Stacks", SummaryBarMessage.ClickedStacks()).children(
               Icon(h, PanelLeftOpen, "size-4"),

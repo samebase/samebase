@@ -184,79 +184,62 @@ describe("App as a Play", () => {
   );
 
   it.effect(
-    "live: reads with 304s, shows a change, reads nothing while hidden, and turns off after 3 quiet minutes",
+    "reads by itself: shows a change of the stage and a new stage of the list, and reads nothing while hidden",
     () =>
       Effect.gen(function* () {
-        let rows = fleetStage(2).map((row) =>
-          row.fqn === "Worker 01" ? { ...row, status: "creating" } : row,
-        );
-        const state = storeClient(
-          mockStateStore({
-            "acme/fleet": {
-              prod: {
-                get rows() {
-                  return rows;
-                },
-              },
+        let rows = fleetStage(2);
+        const stages: Record<string, { readonly rows: ReturnType<typeof fleetStage> }> = {
+          prod: {
+            get rows() {
+              return rows;
             },
-          }),
-        );
+          },
+        };
+        const state = storeClient(mockStateStore({ "acme/fleet": stages }));
         const answers: string[] = [];
-        const stageReads = () => answers.filter((answer) => answer.startsWith("/api/stage "));
-        const { play, history } = yield* playAt(
+        const reads = (path: string) => answers.filter((answer) => answer.startsWith(`${path} `));
+        const { play } = yield* playAt(
           stageRoute("acme/fleet", "prod"),
           routerClient(state, answers),
+          ["acme/fleet"],
         );
-        const live = HtmlLocator.role("button", { name: "Live" });
         /** Moves the clock, then lets the reads that it started answer. */
         const wait = (duration: `${number} seconds`) =>
           Effect.andThen(TestClock.adjust(duration), TestHost.settle);
 
-        // The row in progress turns live on, in the address too.
-        yield* play.expect(live).toHaveAttribute("aria-pressed", "true");
-        assert.strictEqual(history.entries().at(-1), "/stack/acme/fleet/prod?live=true");
-        assert.deepStrictEqual(stageReads(), ["/api/stage 200"]);
+        yield* play.expect(HtmlLocator.role("link", { name: "prod" })).toExist();
+        yield* play.expect(Locator.text("Last read", { exact: false })).toExist();
+        assert.deepStrictEqual(reads("/api/stage"), ["/api/stage 200"]);
 
-        // Each read 2 s after the last answer; an unchanged stage answers 304.
+        // A quiet stage is read every 10 s, and so are the lists; an unchanged stage answers 304.
+        yield* wait("9 seconds");
+        assert.strictEqual(reads("/api/stage").length, 1);
         yield* wait("1 seconds");
-        assert.strictEqual(stageReads().length, 1);
-        yield* wait("1 seconds");
-        yield* wait("2 seconds");
-        assert.deepStrictEqual(stageReads(), [
-          "/api/stage 200",
-          "/api/stage 304",
-          "/api/stage 304",
-        ]);
+        assert.deepStrictEqual(reads("/api/stage"), ["/api/stage 200", "/api/stage 304"]);
+        assert.strictEqual(reads("/api/stacks").length, 2);
+        assert.strictEqual(reads("/api/stages").length, 2);
+
+        // A deploy starts a row and makes a stage: both show, and the next reads are 2 s apart.
+        rows = rows.map((row) => (row.fqn === "Worker 01" ? { ...row, status: "creating" } : row));
+        stages.dev = { rows: fleetStage(1) };
+        yield* wait("10 seconds");
         yield* play.expect(Locator.text("creating")).toExist();
-
-        rows = fleetStage(2);
+        yield* play.expect(HtmlLocator.role("link", { name: "dev" })).toExist();
+        const changed = reads("/api/stage").length;
         yield* wait("2 seconds");
-        yield* play.expect(Locator.text("creating")).toBeAbsent();
-        assert.strictEqual(stageReads().at(-1), "/api/stage 200");
+        assert.strictEqual(reads("/api/stage").length, changed + 1);
 
-        // A hidden page reads nothing.
-        const before = stageReads().length;
+        // A hidden page reads nothing. A page that shows again reads at once.
         yield* TestHost.setVisible(false).pipe(Effect.andThen(TestHost.settle));
+        const hidden = answers.length;
         yield* wait("60 seconds");
-        assert.strictEqual(stageReads().length, before);
+        assert.strictEqual(answers.length, hidden);
         yield* TestHost.setVisible(true).pipe(Effect.andThen(TestHost.settle));
-        yield* wait("2 seconds");
-        assert.deepStrictEqual(stageReads().slice(before), ["/api/stage 304"]);
-
-        // 3 minutes after the page came back with no change, live turns off and reads stop.
-        yield* wait("176 seconds");
-        yield* play.expect(live).toHaveAttribute("aria-pressed", "true");
-        yield* wait("2 seconds");
-        yield* play.expect(live).toHaveAttribute("aria-pressed", "false");
-        assert.strictEqual(history.entries().at(-1), "/stack/acme/fleet/prod");
-        const after = stageReads().length;
-        yield* wait("60 seconds");
-        assert.strictEqual(stageReads().length, after);
-        // Live reads only the stage.
-        assert.deepStrictEqual(
-          answers.filter((answer) => !answer.startsWith("/api/stage ")).sort(),
-          ["/api/health 200", "/api/session 200", "/api/stacks 200", "/api/ui-state 404"],
-        );
+        assert.deepStrictEqual(answers.slice(hidden).sort(), [
+          "/api/stacks 200",
+          "/api/stage 304",
+          "/api/stages 200",
+        ]);
       }).pipe(Effect.provide(TestHost.layer())),
   );
 });

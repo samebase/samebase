@@ -21,7 +21,7 @@ import {
 } from "lucide";
 import { DashboardApi } from "./DashboardApi.ts";
 import { Icon } from "./Icon.ts";
-import { GetHealth, GetSession, GetStacks, GetStages } from "./queries.ts";
+import { answerOf, GetHealth, GetSession, GetStacks, GetStages } from "./queries.ts";
 import { DashboardRoute, stageRoute } from "./routes.ts";
 import { StackListState } from "../src/uiStateSchema.ts";
 import { type StackNode, stackTree } from "./stackGroups.ts";
@@ -99,7 +99,7 @@ const StackListDef = Html.component({
       // Only the open stacks that the store has: a saved name can be of a stack that is gone. And
       // the stack opened on start, which the server's state can close before its stages arrive.
       args: ({ model, props, queries }) => {
-        const known = AsyncResult.isSuccess(queries.stacks) ? queries.stacks.value.stacks : [];
+        const known = answerOf(queries.stacks)?.stacks ?? [];
         const open = props.state.openStacks.filter((stack) => known.includes(stack));
         const wanted =
           model.opening === null || open.includes(model.opening) ? open : [...open, model.opening];
@@ -143,46 +143,48 @@ const StageList = StackListDef.fragment((h, stack: string, depth: number) => {
     return null;
   }
   const selection = h.props.selection;
-  return AsyncResult.match(entry.value.result, {
-    onInitial: () => null,
-    onFailure: (failure) =>
-      h.p
-        .class("py-1 pr-8 text-xs text-destructive")
-        .style(indent(depth + 1))
-        .children(failureText(failure)),
-    onSuccess: ({ value }) =>
-      h.ul
-        .class("pb-1", GUIDE)
-        .style(guide(depth))
-        .children(
-          value.stages.length === 0 &&
-            h.li
-              .class("py-1 pr-8 text-xs text-muted-foreground")
-              .style(indent(depth + 1))
-              .children("No stages"),
-          value.stages.map((stage) => {
-            const current = selection?.stack === stack && selection.stage === stage;
-            return h.li.key(stage).children(
-              // A link that the router follows in the page; the click only ends the start's pick.
-              h.a
-                .attrs({
-                  href: DashboardRoute.print(stageRoute(stack, stage)),
-                  "aria-current": current ? "page" : undefined,
-                })
-                .class(
-                  "flex w-full items-start gap-1 py-1 pr-2 text-left font-mono text-sm hover:bg-muted",
-                  current ? "bg-muted font-medium" : "text-muted-foreground",
-                )
-                .style(indent(depth + 1))
-                .on("click", StackListMessage.ClickedStage())
-                .children(
-                  Icon(h, PULL_REQUEST_STAGE.test(stage) ? GitPullRequest : Rocket, ICON),
-                  h.span.class("max-lines-3").children(stage),
-                ),
-            );
-          }),
-        ),
-  });
+  const { result } = entry.value;
+  const value = answerOf(result);
+  // A failed read shows only when the page has no earlier answer to keep.
+  if (value === null) {
+    return AsyncResult.isFailure(result)
+      ? h.p
+          .class("py-1 pr-8 text-xs text-destructive")
+          .style(indent(depth + 1))
+          .children(failureText(result))
+      : null;
+  }
+  return h.ul
+    .class("pb-1", GUIDE)
+    .style(guide(depth))
+    .children(
+      value.stages.length === 0 &&
+        h.li
+          .class("py-1 pr-8 text-xs text-muted-foreground")
+          .style(indent(depth + 1))
+          .children("No stages"),
+      value.stages.map((stage) => {
+        const current = selection?.stack === stack && selection.stage === stage;
+        return h.li.key(stage).children(
+          // A link that the router follows in the page; the click only ends the start's pick.
+          h.a
+            .attrs({
+              href: DashboardRoute.print(stageRoute(stack, stage)),
+              "aria-current": current ? "page" : undefined,
+            })
+            .class(
+              "flex w-full items-start gap-1 py-1 pr-2 text-left font-mono text-sm hover:bg-muted",
+              current ? "bg-muted font-medium" : "text-muted-foreground",
+            )
+            .style(indent(depth + 1))
+            .on("click", StackListMessage.ClickedStage())
+            .children(
+              Icon(h, PULL_REQUEST_STAGE.test(stage) ? GitPullRequest : Rocket, ICON),
+              h.span.class("max-lines-3").children(stage),
+            ),
+        );
+      }),
+    );
 });
 
 /** A stack with its stages under it when it is open. Closed, it shows the selection in it. */
@@ -293,10 +295,11 @@ export const StackListNoDeps = StackListDef.make({
   },
   view: (h) => {
     const result = h.queries.stacks;
-    const stacks = AsyncResult.isSuccess(result) ? result.value.stacks : null;
+    const stacks = answerOf(result)?.stacks ?? null;
     const health = h.queries.health;
     const version = AsyncResult.isSuccess(health) ? health.value.stateStoreVersion : null;
-    const loading = h.props.reading || AsyncResult.isInitial(result) || result.waiting;
+    // The reads that the page makes by itself do not turn the icon.
+    const loading = h.props.reading || AsyncResult.isInitial(result);
     const theme = h.props.dark ? "Light theme" : "Dark theme";
     const session = h.queries.session;
     const signOut = AsyncResult.isSuccess(session) ? session.value.signOut : null;
@@ -323,7 +326,8 @@ export const StackListNoDeps = StackListDef.make({
               .class(signOut === null && "ml-auto")
               .children(Icon(h, PanelLeftClose, "size-4")),
         ),
-        AsyncResult.isFailure(result) &&
+        stacks === null &&
+          AsyncResult.isFailure(result) &&
           h.p
             .attr("role", "alert")
             .class("px-3 py-2 text-sm text-destructive")

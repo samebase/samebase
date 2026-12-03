@@ -312,8 +312,6 @@ const DiagramDef = Html.component({
     stack: Schema.String,
     stage: Schema.String,
     selected: Schema.NullOr(Schema.String),
-    /** The stage is live: an answer keeps the pan and zoom. */
-    live: Schema.Boolean,
     /** The saved changes of the stack's boxes, or null when it has none. */
     boxChanges: Schema.NullOr(StackBoxChanges),
   }),
@@ -893,8 +891,8 @@ export const DiagramNoDeps = DiagramDef.make({
             }),
           );
     },
-    // The first answer for the stage fits its diagram, and so does each later one, such as a
-    // refresh's, while the stage is not live. The boxes that an answer adds or changes flash.
+    // The first answer for the stage fits its diagram. A later one keeps the pan and zoom, and the
+    // boxes that it adds or changes flash.
     LoadedStage: ($) => {
       const stage = $.queries.stage;
       if (!AsyncResult.isSuccess(stage)) {
@@ -906,10 +904,7 @@ export const DiagramNoDeps = DiagramDef.make({
         stage.value.diagram.boxes.map((box) => [box.id, boxHash(box)]),
       );
       const changed = first ? [] : Object.keys(shown).filter((id) => before[id] !== shown[id]);
-      return $.combine(
-        ($) => $.evolve({ shown, changed }),
-        first || !$.props.live ? fitted : ($) => $.model,
-      );
+      return $.combine(($) => $.evolve({ shown, changed }), first ? fitted : ($) => $.model);
     },
   },
   view: (h, model) => {
