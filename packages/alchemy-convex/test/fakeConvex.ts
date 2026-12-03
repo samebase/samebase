@@ -211,6 +211,8 @@ export class FakeConvex {
       teamId: fields.teamId,
       prodDeploymentName,
       devDeploymentName: null,
+      // The API's schema requires `tags` since 2026-12-01. The recording is older.
+      tags: [],
     });
     this.deployments.push(
       this.deploymentRow({

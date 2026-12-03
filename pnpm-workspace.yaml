@@ -42,6 +42,38 @@ minimumReleaseAgeExclude:
   # header decoding), published 2026-10-17 15:06 UTC with npm provenance. Remove after 2026-10-24
   # 15:07 UTC.
   - "postal-mime@4.0.8"
+  # Reviewed release: Effect 4.2.0, which Alchemy 2.0.0-beta.88 needs (peer ~4.2.0). Published
+  # 2026-12-02 04:15 to 04:38 UTC. Remove after 2026-12-09 04:39 UTC.
+  - "effect@4.2.0"
+  - "@effect/platform-bun@4.2.0"
+  - "@effect/platform-node@4.2.0"
+  - "@effect/platform-node-shared@4.2.0"
+  - "@effect/sql-d1@4.2.0"
+  - "@effect/vitest@4.2.0"
+  # The oldest release that @effect/sql-d1 4.2.0 accepts (^5.20261128.1). Type declarations only, no
+  # install script. Published 2026-11-28 01:07 UTC. Remove after 2026-12-05 01:08 UTC.
+  - "@cloudflare/workers-types@5.20261128.1"
+  # Reviewed release: the distilled clients 1.0.0-rc.23, which Alchemy 2.0.0-beta.88 pins and
+  # @samebase/alchemy-convex 0.52.0 calls Convex with. Published 2026-12-03 00:35 to 00:44 UTC.
+  # Remove after 2026-12-10 00:45 UTC.
+  - "@distilled.cloud/acme@1.0.0-rc.23"
+  - "@distilled.cloud/aws@1.0.0-rc.23"
+  - "@distilled.cloud/aws4signer@1.0.0-rc.23"
+  - "@distilled.cloud/cloudflare@1.0.0-rc.23"
+  - "@distilled.cloud/convex@1.0.0-rc.23"
+  - "@distilled.cloud/core@1.0.0-rc.23"
+  - "@distilled.cloud/iceberg@1.0.0-rc.23"
+  - "@distilled.cloud/s3@1.0.0-rc.23"
+  # Reviewed release: Alchemy 2.0.0-beta.88, which @samebase/alchemy-convex 0.52.0 pins (peer
+  # 2.0.0-beta.88). Published 2026-12-03 01:45 to 01:54 UTC. Remove after 2026-12-10 01:55 UTC.
+  - "alchemy@2.0.0-beta.88"
+  - "@alchemy.run/acme@2.0.0-beta.88"
+  - "@alchemy.run/cloudflare@2.0.0-beta.88"
+  - "@alchemy.run/cloudflare-runtime@2.0.0-beta.88"
+  - "@alchemy.run/docker@2.0.0-beta.88"
+  - "@alchemy.run/node-utils@2.0.0-beta.88"
+  - "@alchemy.run/sql@2.0.0-beta.88"
+  - "@alchemy.run/test@2.0.0-beta.88"
 minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 # Blocks transitive git/tarball dependencies, including the remote GitHub
@@ -99,7 +131,7 @@ overrides:
   # GHSA-g5c8-w9fp-h5vm also affects the copy pinned by the mail component.
   convex-helpers: 0.1.128
   cross-spawn: 7.1.2
-  dompurify: 3.4.17
+  dompurify: 3.4.18
   esbuild: 0.28.2
   fast-uri: 4.2.3
   flatted: 3.4.4

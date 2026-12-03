@@ -222,7 +222,7 @@ export const absentAsUndefined = <A, R>(
 
 /**
  * GET /deployments/{name}: the project of the deployment. distilled
- * 1.0.0-rc.20 accepts any value for this answer, which is a union.
+ * 1.0.0-rc.23 accepts any value for this answer, which is a union.
  */
 const DeploymentProject = Schema.Struct({ projectId: Schema.Number });
 
@@ -305,7 +305,7 @@ const selectedDeployment = ():
 
 /**
  * GET /token_details: the team of a team token, or the project of a project
- * token. distilled 1.0.0-rc.20 accepts any value for this answer.
+ * token. distilled 1.0.0-rc.23 accepts any value for this answer.
  */
 const TokenDetails = Schema.Union([
   Schema.Struct({ type: Schema.Literal("teamToken"), teamId: Schema.Number }),
