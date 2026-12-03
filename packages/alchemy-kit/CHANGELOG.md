@@ -1,5 +1,37 @@
 # Changelog
 
+## 0.11.0
+
+- The stage diagram of the dashboard shows every row of the state by name: as a box, as an item of
+  the boxes it belongs to, or as a box of its own. No box says "N more". A box has a fixed order:
+  its name and type, its addresses and schedules, its name at the provider, then what belongs to it.
+  More than three bindings of one kind show as their number, and the details list each one.
+- A fact shows once. A binding that names another box is only the label of the line to that box, a
+  variable that holds the URL of a box is a line to it, and equal names print once.
+- Every line has a direction. Two boxes that only share a row get no line.
+- The header of a stage shows its last run and, in amber, each row that is not finished. The number
+  of resources and the numbers for each type are gone.
+- The details of a box list `Uses` and `Used by` from the lines, each binding with its detail, and
+  the name of each variable, with `secret` after a secret one and the host after one that holds a
+  URL. A value of a variable is never read.
+- A stage with one box, or with no box of the main types, shows on the canvas. The list that such a
+  stage had is gone.
+- Breaking, `@samebase/alchemy-kit/stack`: a line is `{ from, to, labels }`, where `from` uses `to`.
+  `a`, `b` and a null `from` are gone, and so are the label of a row that two boxes share and
+  `shared` of a `stageTree` node.
+- Breaking, `@samebase/alchemy-kit/stack`: a row without a box of its own belongs to the boxes that
+  use it, else to the boxes it depends on, else to the boxes of the rows next to it, and can be in
+  `folded` of several boxes. A row that belongs to no box is a box. The Cloudflare Email rows are no
+  box of their own, and `Cloudflare.Workers.IssueAutomation` is no box.
+- Breaking, `@samebase/alchemy-kit/stack`: a fact has no `clock`, and a row has no `deploymentUrl`.
+  A box has `schedules`, and a row has `identity`. `boxSubtitle` holds the qualifier of the box.
+- New on a row and a box of `@samebase/alchemy-kit/stack`: `qualifier`, `addresses`, the name at the
+  provider, `schedules`, `removalPolicy`, `variables`, `urlVariables` and `parts`; `detail` on a
+  binding; `isSettled(status)`. A cron such as `17 */6 * * *` reads `Every 6 hours at :17`.
+- Breaking, the dashboard API: `/api/stage` gives the new fields of a box and a row, a line as
+  `{ from, to, labels }`, and `boxes` on a resource in place of `box`. `resourceCount`, `subtitle`
+  and `schedule` are gone.
+
 ## 0.10.0
 
 - New entries `@samebase/alchemy-kit/dashboard` and `@samebase/alchemy-kit/dashboard/cloudflare`: a

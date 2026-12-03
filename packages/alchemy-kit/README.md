@@ -13,7 +13,7 @@ the part that it imports.
 | [Run record](#run-record)                     | `@samebase/alchemy-kit/run-record`     | A record of the run in each stage output, over any state layer.                 |
 | [Run record](#run-record)                     | `@samebase/alchemy-kit/deployment-run` | The reader of that record, with no Node import.                                 |
 | [Resource type UI](#resource-type-ui)         | `@samebase/alchemy-kit/ui`             | A name, a Lucide icon, a colour and a category for each resource type.          |
-| [Stack diagram](#stack-diagram)               | `@samebase/alchemy-kit/stack`          | The main resources of a stage as boxes, with the lines between them.            |
+| [Stack diagram](#stack-diagram)               | `@samebase/alchemy-kit/stack`          | The resources of a stage as boxes, with a line from each box to what it uses.   |
 | [Pull request comment](#pull-request-comment) | `@samebase/alchemy-kit/stack-comment`  | One comment on a pull request with the stacks of the repository.                |
 
 > The source is in
@@ -24,8 +24,9 @@ the part that it imports.
 ## Dashboard
 
 A dashboard for the stacks in an Alchemy v2 Cloudflare state store, which you deploy to your own
-Cloudflare account. It lists every stack and stage of the store and draws each stage as a diagram of
-its resources, with their bindings, URLs and status.
+Cloudflare account. It lists every stack and stage of the store and draws each stage as a diagram:
+every resource shows by name, as a box or in the boxes it belongs to, with its addresses, schedules
+and status, and a line from each box to the boxes it uses.
 
 The dashboard reads the store through a service binding to the store's Worker, with the store's
 bearer token from the account's Secrets Store. Alchemy state holds secrets in clear text, so the
@@ -499,17 +500,35 @@ that had no entry before.
 `stageDiagram(rows)` takes the state rows of one stage, each as `{ fqn, state }` with the state
 parsed from JSON, and gives:
 
-- `boxes`: the main resources (compute, storage, databases, queues, email, AI, media and CDN). Each
-  box has its name, type name, category, Lucide icon, link and URLs. Convex deployments with the
-  same URL are one box.
-- `folded` on each box: the other rows that connect to it through `downstream`, such as a
-  `Convex.Project` under its deployment.
+- `boxes`: the main resources (compute, storage, databases, queues, AI, media and CDN). Each box has
+  its name, type name, category, Lucide icon, link and URLs. Convex deployments with the same URL
+  are one box. Every row of the stage shows by name: as a box, or in the boxes it belongs to.
+- `folded` on each box: the rows without a box of their own that belong to it. A row belongs to the
+  boxes that use it (the boxes in its `downstream`), else to the boxes it depends on, else to the
+  boxes of the rows next to it. A row that then belongs to no box is a box of its own.
+- What a box shows, in this order: `qualifier` (such as `production`), `addresses` (the hosts of its
+  URLs and its route patterns), `schedules` (its crons in words), `providerNames` (such as a bucket
+  name), then `parts`. A part is a label with items: a short fact (`Location`), the bindings of one
+  kind that name no other box (their number when more than three), the rows of one type that belong
+  to the box, `Variables` (how many, and how many are secret), `URL variable` (a variable that holds
+  a URL of no box), and `Kept on destroy` or `Protected`.
+- `variables` and `urlVariables` on each box: the names of its variables, each with `secret`, and
+  the variables that hold a URL and are no secret, each with only the origin of the URL. A value is
+  never read.
 - `bindings` on each box: the resource bindings of its Workers, as the Cloudflare dashboard lists
   them: the `env` name, the kind (such as `Durable Object`), a Lucide icon, the target (such as the
-  class `PageStore`), and the other box that the binding names, if one does. Plain text, secret and
-  JSON bindings are left out.
-- `lines`: the boxes that use each other. A line names the Worker bindings between its boxes, and a
-  folded row that connects two boxes, such as an `Alchemy.Random` that both use, is a label on it.
+  class `PageStore`), a detail (such as `SQLite`), and the other box that the binding names, if one
+  does.
+- `lines`: `{ from, to, labels }`, where the box `from` uses the box `to`. A label is a binding that
+  names `to`, or a variable that holds a URL of `to`. A line without a label is a dependency of the
+  rows. Two boxes that only share a row get no line.
+
+A fact shows once: a binding that names another box is only the label of the line to it, and equal
+names print once.
+
+What the model knows of a resource type is one entry of a table (`RESOURCES` in
+`src/stack/ResourceFacts.ts`): its addresses, name at the provider, schedules, summary and facts. A
+type without an entry shows with its rows, bindings, variables and lines.
 
 `stageTree(diagram)` gives the same boxes as a tree: each box under the box that uses it, with the
 labels of their line, from the boxes that no box uses. A list or a comment draws the hierarchy from
@@ -522,9 +541,8 @@ the result never holds a row's whole `attr` or `props`.
 import { stageDiagram } from "@samebase/alchemy-kit/stack";
 
 const { boxes, lines } = stageDiagram(rows.map((row) => ({ fqn: row.fqn, state: row })));
-for (const { a, b, from, labels } of lines) {
-  const other = from === a ? b : a;
-  console.log(from ? `${from.name} uses ${other.name}` : `${a.name} and ${b.name}`, labels);
+for (const { from, to, labels } of lines) {
+  console.log(`${from.name} uses ${to.name}`, labels);
 }
 ```
 
