@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.1
+
+- The dashboard reads a state store of version 9, the version of Alchemy 2.0.0-beta.88. Before, it
+  read no state from such a store. A secret that a `StateEncryption` of Alchemy sealed reads as a
+  secret.
+- The list of stacks shows the version of the state store.
+
 ## 0.11.0
 
 - The stage diagram of the dashboard shows every row of the state by name: as a box, as an item of

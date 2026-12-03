@@ -92,7 +92,7 @@ describe("alchemyDashboard", () => {
     const store: Handler = async (sent) => {
       paths.push(new URL(sent.url).pathname);
       return new URL(sent.url).pathname === "/version"
-        ? Response.json({ version: 9 })
+        ? Response.json({ version: 10 })
         : mockStateStore()(sent);
     };
     for (const path of ["/api/stacks", "/api/stage?stack=acme%2Fweb&stage=prod"]) {
@@ -143,7 +143,9 @@ describe("the dashboard API", () => {
       throw new TypeError("down");
     });
     expect(down).toMatchObject({ status: 503, body: { ok: false, stateStoreVersion: null } });
-    const newer = await call("/api/health", async () => Response.json({ version: 9 }));
+    const latest = await call("/api/health", async () => Response.json({ version: 9 }));
+    expect(latest).toMatchObject({ status: 200, body: { ok: true, stateStoreVersion: 9 } });
+    const newer = await call("/api/health", async () => Response.json({ version: 10 }));
     expect(newer).toMatchObject({ status: 503, body: { ok: false, stateStoreVersion: null } });
   });
 

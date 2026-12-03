@@ -14,6 +14,7 @@ describe("StackList", () => {
     Effect.gen(function* () {
       const s = yield* Story.make(StackList, props);
       s.loaded("stacks", { stacks })
+        .keepPending("health")
         .emitted(StackListEvents.Revealed({ stack: "acme/fleet" }))
         .props((p) => ({ ...p, state: { ...closed, openStacks: ["acme/fleet"] } }))
         .loaded("stages", { stack: "acme/fleet" }, { stack: "acme/fleet", stages: ["prod", "dev"] })
@@ -31,8 +32,11 @@ describe("StackList", () => {
           state: { foldedGroups: [], openStacks: ["gone"] },
         });
         s.loaded("stacks", { stacks })
+          .loaded("health", { ok: true, stateStoreVersion: 9 })
           .expect(HtmlLocator.role("button", { name: "web" }))
-          .toHaveAttribute("aria-expanded", "false");
+          .toHaveAttribute("aria-expanded", "false")
+          .expect(Locator.text("State store version 9"))
+          .toExist();
         assert.deepStrictEqual(s.current.emitted, []);
       }),
   );
@@ -45,6 +49,7 @@ describe("StackList", () => {
         state: { foldedGroups: ["tools"], openStacks: ["acme/fleet"] },
       });
       s.loaded("stacks", { stacks })
+        .keepPending("health")
         .loadFailed(
           "stages",
           { stack: "acme/fleet" },
@@ -77,6 +82,7 @@ describe("StackList", () => {
           state: { ...closed, foldedGroups: ["acme"] },
         });
         s.loaded("stacks", { stacks })
+          .keepPending("health")
           .expect(HtmlLocator.role("button", { name: "acme" }))
           .toExist()
           .expect(Locator.text("web"))
@@ -103,6 +109,7 @@ describe("StackList", () => {
         selection: { stack: "acme/web", stage: "x" },
       });
       s.loaded("stacks", tree)
+        .keepPending("health")
         .expect(HtmlLocator.role("button", { name: "apps/docs" }))
         .toExist()
         .click(HtmlLocator.role("button", { name: "platform" }))
@@ -117,6 +124,7 @@ describe("StackList", () => {
       });
       folded
         .loaded("stacks", tree)
+        .keepPending("health")
         .expect(Locator.text("apps/docs"))
         .toBeAbsent()
         .expect(HtmlLocator.role("button", { name: "web" }))

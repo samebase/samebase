@@ -104,7 +104,7 @@ describe("stateStoreClient", () => {
     }
   });
 
-  it("accepts store versions 7 and 8 only", async () => {
+  it("accepts store versions 7 to 9 only", async () => {
     const store = (value: number) =>
       recording(async (request) =>
         new URL(request.url).pathname === "/version"
@@ -112,7 +112,8 @@ describe("stateStoreClient", () => {
           : mockStateStore()(request),
       ).client;
     expect(await run(store(7).getVersion())).toBe(7);
-    expect(await failure(store(9).getVersion())).toMatchObject({
+    expect(await run(store(9).getVersion())).toBe(9);
+    expect(await failure(store(10).getVersion())).toMatchObject({
       operation: "getVersion",
       status: null,
     });
