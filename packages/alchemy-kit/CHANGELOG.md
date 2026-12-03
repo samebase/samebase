@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.0
+
+- New entry `@samebase/alchemy-kit/dashboard/worker`: the predefined dashboard Worker. A stack
+  yields its default export and needs no Worker class of its own. It reads the state store of the
+  Cloudflare account, and Cloudflare Access lets in only the members of that account, through the
+  "Cloudflare" login method.
+- Optional variables of the shell that deploys set it up: `DASHBOARD_NAME` (`alchemy-dashboard` at
+  the stage `prod`, `alchemy-dashboard-<stage>` at each other stage), `DASHBOARD_DOMAIN`,
+  `DASHBOARD_ALLOW_PUBLIC`, `ALCHEMY_STATE_STORE_WORKER`, `ALCHEMY_SECRETS_STORE_NAME` and
+  `ALCHEMY_SECRETS_STORE_ID`.
+- The parts for a Worker class of your own did not change.
+
 ## 0.12.0
 
 - Breaking: needs `alchemy` 2.0.0-beta.88 and Effect 4.2. The peers are `alchemy` 2.0.0-beta.88,

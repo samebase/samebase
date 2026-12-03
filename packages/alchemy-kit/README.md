@@ -40,11 +40,52 @@ URLs of a stage output, and the [run record](#run-record).
 pnpm add -D @samebase/alchemy-kit @alchemy.run/cloudflare@2.0.0-beta.88 alchemy@2.0.0-beta.88 effect @effect/platform-node
 ```
 
+`@samebase/alchemy-kit/dashboard/worker` is the predefined Worker. Yield its default export:
+
+```ts
+// alchemy.run.ts
+import * as Cloudflare from "@alchemy.run/cloudflare";
+import Dashboard from "@samebase/alchemy-kit/dashboard/worker";
+import * as Alchemy from "alchemy";
+import * as Effect from "effect/Effect";
+
+export default Alchemy.Stack(
+  "alchemy-dashboard",
+  { providers: Cloudflare.providers(), state: Cloudflare.state() },
+  Effect.gen(function* () {
+    const dashboard = yield* Dashboard;
+    return { url: dashboard.url };
+  }),
+);
+```
+
+The Worker runs on workers.dev and reads the state store of the Cloudflare account that the stack
+deploys to. Cloudflare Access lets in only the members of that account, and they sign in with their
+own Cloudflare account: the address goes straight to the Cloudflare sign-in. The Worker keeps the
+[UI state](#the-dashboards-ui-state) in a Durable Object.
+
+These variables of the shell that deploys are optional:
+
+| Variable                     | Effect                                                            | Default                                                         |
+| ---------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------- |
+| `DASHBOARD_NAME`             | The name of the Worker and of its Access application              | `alchemy-dashboard` at `prod`, else `alchemy-dashboard-<stage>` |
+| `DASHBOARD_DOMAIN`           | A custom domain in a zone of the account                          | workers.dev                                                     |
+| `DASHBOARD_ALLOW_PUBLIC`     | `true` deploys without Cloudflare Access, for anyone with the URL | `false`                                                         |
+| `ALCHEMY_STATE_STORE_WORKER` | The Worker name of the state store                                | `alchemy-state-store`                                           |
+| `ALCHEMY_SECRETS_STORE_NAME` | The name of the Secrets Store with the store's token              | `default_secrets_store`                                         |
+| `ALCHEMY_SECRETS_STORE_ID`   | The id of that Secrets Store, instead of its name                 |                                                                 |
+
+[samebase/alchemy-dashboard](https://github.com/samebase/alchemy-dashboard) is a small repository
+with a dashboard stack and a deploy on each push.
+
+### Build the Worker yourself
+
+For other needs, such as another Access rule, write the Worker class yourself.
 `@samebase/alchemy-kit/dashboard` gives an Effect, `alchemyDashboard()`, which needs two services:
 `AlchemyState`, which reads the stacks, and `Gate`, which says who may read them. A third,
 `UiState`, is optional: it keeps the UI state on the server (see
-[UI state](#the-dashboards-ui-state)). Your own Worker class completes it with layers from
-`@samebase/alchemy-kit/dashboard/cloudflare`:
+[UI state](#the-dashboards-ui-state)). Your class completes it with layers from
+`@samebase/alchemy-kit/dashboard/cloudflare`, and your stack yields it:
 
 ```ts
 // src/dashboard.ts
@@ -60,52 +101,24 @@ import { Effect, Layer } from "effect";
 
 export default class Dashboard extends Cloudflare.Worker<Dashboard>()(
   "Dashboard",
-  Effect.gen(function* () {
-    const { accountId } = yield* Cloudflare.CloudflareEnvironment.current;
-    return {
-      ...dashboardWorkerProps,
-      main: import.meta.url,
+  {
+    ...dashboardWorkerProps,
+    main: import.meta.url,
+    name: "alchemy-dashboard",
+    access: {
       name: "alchemy-dashboard",
-      access: {
-        name: "alchemy-dashboard",
-        policies: [
-          { decision: "allow" as const, include: [{ cloudflareAccountMember: accountId }] },
-        ],
-        allowedIdps: [
-          Cloudflare.Access.IdentityProvider.lookup({ type: "cloudflare" }).identityProviderId,
-        ],
-        autoRedirectToIdentity: true,
-      },
-    };
-  }),
+      // Everyone with an email address of one domain.
+      policies: [{ decision: "allow", include: [{ emailDomain: "example.com" }] }],
+    },
+  },
   alchemyDashboard().pipe(
     Effect.provide(Layer.mergeAll(CloudflareStateStore(), AccessGate, DurableObjectUiState)),
   ),
 ) {}
 ```
 
-```ts
-// alchemy.run.ts
-export default Alchemy.Stack(
-  "alchemy-dashboard",
-  { providers: Cloudflare.providers(), state: Cloudflare.state() },
-  Effect.gen(function* () {
-    const dashboard = yield* Dashboard;
-    return { url: dashboard.url };
-  }),
-);
-```
-
-[samebase/alchemy-dashboard](https://github.com/samebase/alchemy-dashboard) is a repository with
-these two files and a deploy on each push.
-
-This class lets in the members of the Cloudflare account that the stack deploys to, and they sign in
-with their own Cloudflare account. Another rule or login method goes in your own `access`, such as
-everyone with an email address of one domain:
-
-```ts
-access: { policies: [{ decision: "allow", include: [{ emailDomain: "example.com" }] }] },
-```
+The predefined Worker is such a class: its source is
+[`dashboard/src/worker.ts`](https://github.com/samebase/samebase/blob/main/packages/alchemy-kit/dashboard/src/worker.ts).
 
 `@samebase/alchemy-kit/dashboard/cloudflare` has:
 

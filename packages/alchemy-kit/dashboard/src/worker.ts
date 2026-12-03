@@ -1,6 +1,10 @@
-// The dashboard Worker. Alchemy bundles this module for workerd, so its settings come through Effect's
-// Config, which Alchemy reads from the deploying shell and keeps for the Worker. Cloudflare Access
-// lets in the members of the Cloudflare account that the stack deploys to.
+// The predefined dashboard Worker: the account's Cloudflare state store behind Cloudflare Access for
+// the members of the account. A stack yields the default export. Alchemy bundles this module for
+// workerd, so its settings come through Effect's Config, which Alchemy reads from the deploying
+// shell and keeps for the Worker.
+//
+// The parts come by the package's own name, as in a self-built Worker. The packer keeps such an
+// import, so `cloudflare.ts` stays one built file in the folder from which it names the built UI.
 import * as Cloudflare from "@alchemy.run/cloudflare";
 import { alchemyDashboard } from "@samebase/alchemy-kit/dashboard";
 import {
@@ -10,8 +14,11 @@ import {
   DurableObjectUiState,
   PublicGate,
 } from "@samebase/alchemy-kit/dashboard/cloudflare";
-import * as Alchemy from "alchemy";
-import { Config, Effect, Layer, Option } from "effect";
+import { Stack } from "alchemy/Stack";
+import * as Config from "effect/Config";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 
 /** A variable of the deploying shell, or undefined when it is missing or blank. */
 const optional = (name: string) =>
@@ -26,12 +33,11 @@ export default class Dashboard extends Cloudflare.Worker<Dashboard>()(
   "Dashboard",
   Effect.gen(function* () {
     const domain = yield* optional("DASHBOARD_DOMAIN");
-    // The preview of a pull request is a Worker of its own, with the stage in its name. The name
-    // `alchemy-dashboard` belongs to the stack of github.com/samebase/alchemy-dashboard.
-    const { stage } = yield* Alchemy.Stack;
+    // Each other stage, such as the preview of a pull request, is a Worker of its own.
+    const { stage } = yield* Stack;
     const name =
       (yield* optional("DASHBOARD_NAME")) ??
-      (/^pr-\d+$/.test(stage) ? `alchemy-dashboard-${stage}` : "alchemy-dashboard-main");
+      (stage === "prod" ? "alchemy-dashboard" : `alchemy-dashboard-${stage}`);
     const { accountId } = yield* Cloudflare.CloudflareEnvironment.current;
     return {
       ...dashboardWorkerProps,
@@ -42,7 +48,7 @@ export default class Dashboard extends Cloudflare.Worker<Dashboard>()(
         ? {}
         : {
             access: {
-              // The sign-in page shows this name: "Log in to alchemy-dashboard-main".
+              // The sign-in page shows this name: "Log in to alchemy-dashboard".
               name,
               policies: [
                 { decision: "allow" as const, include: [{ cloudflareAccountMember: accountId }] },
