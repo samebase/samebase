@@ -208,7 +208,7 @@ function diagramFields(row: DiagramRow | undefined, boxes: readonly DiagramBox[]
     urls: row?.urls ?? [],
     link: row?.link ?? null,
     dashboard: row?.dashboard ?? null,
-    // Every row reads as in the jurisdiction `default` unless it names another one.
+    // An R2 bucket reads as in the jurisdiction `default` unless it names another one.
     names: Object.fromEntries(
       [...(row?.targets ?? new Map<string, string>())]
         .filter(([field, value]) => !(field === "jurisdiction" && value === "default"))

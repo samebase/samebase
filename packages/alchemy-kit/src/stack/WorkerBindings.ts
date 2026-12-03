@@ -182,15 +182,21 @@ const DEFAULTS = new Map([["jurisdiction", "default"]]);
 const readField = (record: JsonRecord, field: string) =>
   readString(record, field) ?? DEFAULTS.get(field);
 
-/** The `attr` fields of a row that a binding can name it by, such as the bucket of an R2 bucket. */
-const TARGET_FIELDS = [
-  ...new Set([...KINDS.values()].flatMap((spec) => spec.match?.fields ?? []).map(([, a]) => a)),
-];
+/** The `attr` fields that a binding can name a row of each resource type by, such as `bucketName`. */
+const TARGET_FIELDS = new Map<string, Set<string>>();
+for (const { types, fields } of [...KINDS.values()].flatMap(({ match }) => match ?? [])) {
+  for (const type of types) {
+    TARGET_FIELDS.set(
+      type,
+      new Set([...(TARGET_FIELDS.get(type) ?? []), ...fields.map(([, attr]) => attr)]),
+    );
+  }
+}
 
-/** The values of the `TARGET_FIELDS` of a row's `attr`. */
-export const targetFields = (attr: JsonRecord) =>
+/** The values of the `TARGET_FIELDS` of a row of `resourceType`, from its `attr`. */
+export const targetFields = (resourceType: string, attr: JsonRecord) =>
   new Map(
-    TARGET_FIELDS.flatMap((field) => {
+    [...(TARGET_FIELDS.get(resourceType) ?? [])].flatMap((field) => {
       const value = readField(attr, field);
       return value === undefined ? [] : [[field, value] as const];
     }),

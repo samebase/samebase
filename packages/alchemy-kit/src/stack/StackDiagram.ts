@@ -115,7 +115,7 @@ export function readStateRow({ fqn, state }: StateRow) {
     ],
     bindings: workerBindings(record["bindings"]),
     /** The `attr` values that a Worker binding names this row by, such as its bucket. */
-    targets: targetFields(attr),
+    targets: targetFields(resourceType, attr),
     variables: variables.map(({ name, secret }) => ({ name, secret })),
     /** The variables that hold a URL and are no secret, each with the origin of its URL. */
     urlVariables: variables.flatMap(({ name, origin }) =>

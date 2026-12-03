@@ -349,7 +349,6 @@ const RESOURCES = new Map<string, ResourceSpec>([
       facts: ({ attr, props }) => {
         const storageClass = readString(attr, "storageClass");
         return [
-          ...fact("Bucket name", readString(attr, "bucketName")),
           ...fact("Location", locationOf(readString(attr, "location"))),
           ...jurisdictionFact(attr),
           ...fact("Storage class", storageClass === "Standard" ? undefined : storageClass),
