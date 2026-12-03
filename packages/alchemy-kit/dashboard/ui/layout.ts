@@ -6,60 +6,91 @@ import type { BoxChange } from "../src/uiStateSchema.ts";
 
 type Diagram = StagePayload["diagram"];
 
-export const BOX_WIDTH = 248;
+export const BOX_WIDTH = 280;
 
-/** The bindings that a box lists: a binding to another box is the line to that box instead. */
-export const ownBindings = (box: DiagramBoxPayload) =>
-  box.bindings.filter((binding) => binding.box === null);
-
-/**
-The resources that a box lists, each once: the Cloudflare Email box holds its rows in `rows` and
-again in `folded`.
-*/
+/** The own rows of a box, then the rows that belong to it. */
 export const boxResources = ({ resources }: StagePayload, box: DiagramBoxPayload) => {
   const byFqn = new Map(resources.map((resource) => [resource.fqn, resource]));
-  return [...new Set([...box.rows, ...box.folded])]
+  return [...box.rows, ...box.folded]
     .map((fqn) => byFqn.get(fqn))
     .filter((resource) => resource !== undefined);
 };
 
-/** The text of a binding in a box: its name, its kind, and its target when it has one. */
-export const bindingText = ({ name, kind, target }: DiagramBoxPayload["bindings"][number]) =>
-  [name, kind, target].filter((part) => part !== null).join(" ");
+/** The type name of a box with what follows it, such as `Convex Deployment, production`. */
+export const boxTypeText = ({ typeName, qualifier }: DiagramBoxPayload) =>
+  qualifier === null ? typeName : `${typeName}, ${qualifier}`;
+
+/** The schedules of a box on one line: the first as it is, each later one from a lower case letter. */
+export const schedulesText = (schedules: ReadonlyArray<string>) =>
+  schedules
+    .map((schedule, index) =>
+      index === 0 ? schedule : `${schedule.charAt(0).toLowerCase()}${schedule.slice(1)}`,
+    )
+    .join(", ");
+
+type Part = DiagramBoxPayload["parts"][number];
+
+/** The text of an item of a part without its status, which comes and goes during a deploy. */
+const itemText = ({ name, note }: Part["items"][number]) =>
+  [name, note].filter((text) => text !== null).join(" ");
+
+const partText = ({ label, items }: Part) => [label, items.map(itemText).join(", ")].join(" ");
 
 /**
-The lines that `text` takes in `width` pixels, at most `max`. A character is 0.62 of `fontSize`, a
-little wider than the monospace fonts are, so a text is never cut before the lines that it gets.
+The lines that `text` takes in `width` pixels, at most `max`, when it breaks at spaces and inside a
+word longer than a line. A character is 0.62 of `fontSize`, a little wider than the fonts are, so a
+text never takes more lines than it gets.
 */
-const linesOf = (text: string, width: number, fontSize: number, max: number) =>
-  Math.min(max, Math.max(1, Math.ceil((text.length * fontSize * 0.62) / width)));
+const linesOf = (text: string, width: number, fontSize: number, max = Infinity) => {
+  const perLine = Math.max(1, Math.floor(width / (fontSize * 0.62)));
+  let lines = 1;
+  let used = 0;
+  for (const word of text.split(" ")) {
+    const space = used === 0 ? 0 : 1;
+    if (used + space + word.length <= perLine) {
+      used += space + word.length;
+    } else {
+      const whole = Math.ceil(word.length / perLine);
+      lines += (used === 0 ? 0 : 1) + whole - 1;
+      used = word.length - (whole - 1) * perLine;
+    }
+  }
+  return Math.min(max, lines);
+};
 
-/** The box without its border and padding, and the space beside the icon and beside a binding's icon. */
+/** The box without its border and padding, and the space beside the icon and beside the clock. */
 const INNER_WIDTH = BOX_WIDTH - 22;
 const TEXT_WIDTH = INNER_WIDTH - 54;
-const BINDING_WIDTH = INNER_WIDTH - 20;
+const SCHEDULE_WIDTH = INNER_WIDTH - 18;
 
 /**
 The lines that each text of a box gets. The layout needs the height of a box before the browser
-draws it, so the box shows each text with these lines and cuts the rest.
+draws it, so the box shows its name and type with these lines and cuts the rest. A status is no part
+of it, so that an answer that changes only statuses keeps every box in place.
 */
 export const boxLines = (box: DiagramBoxPayload) => ({
   name: linesOf(box.name, TEXT_WIDTH, 13, 3),
-  typeName: linesOf(box.typeName, TEXT_WIDTH, 12, 2),
-  link: box.link === null ? 0 : linesOf(new URL(box.link).host, INNER_WIDTH, 12, 3),
-  bindings: ownBindings(box).map((binding) => linesOf(bindingText(binding), BINDING_WIDTH, 12, 2)),
+  typeName: linesOf(boxTypeText(box), TEXT_WIDTH, 12, 2),
+  addresses: box.addresses.map(({ text }) => linesOf(text, INNER_WIDTH, 12)),
+  schedules:
+    box.schedules.length === 0 ? 0 : linesOf(schedulesText(box.schedules), SCHEDULE_WIDTH, 12),
+  providerNames: box.providerNames.map((name) => linesOf(name, INNER_WIDTH, 12)),
+  parts: box.parts.map((part) => linesOf(partText(part), INNER_WIDTH, 12)),
 });
 
-/** Border and padding, the icon row, the link row, the bindings, and the "N more" row, in pixels. */
+/** A line of 12 px text, and the space above each group of lines below the icon row, in pixels. */
+const LINE = 18;
+const GROUP_GAP = 6;
+
+/** Border and padding, the icon row, then each group of lines that the box has. */
 const boxHeight = (box: DiagramBoxPayload) => {
-  const lines = boxLines(box);
-  const bindings = lines.bindings.reduce((sum, count) => sum + count * 20, 0);
+  const { name, typeName, addresses, schedules, providerNames, parts } = boxLines(box);
   return (
     22 +
-    Math.max(50, Math.ceil(lines.name * 16.9 + lines.typeName * 16)) +
-    (lines.link > 0 ? 6 + lines.link * 18 : 0) +
-    (bindings > 0 ? 8 + bindings : 0) +
-    (box.folded.length > 0 ? 20 : 0)
+    Math.max(50, Math.ceil(name * 16.9 + typeName * 16)) +
+    [addresses, [schedules], providerNames, parts]
+      .map((group) => group.reduce((sum, count) => sum + count, 0))
+      .reduce((sum, count) => sum + (count === 0 ? 0 : GROUP_GAP + count * LINE), 0)
   );
 };
 
@@ -68,10 +99,14 @@ const FRAME_TITLE = 24;
 
 export type Point = { x: number; y: number };
 
+/** How far each of two lines between the same two boxes runs from the middle of the box sides. */
+const PAIR_SHIFT = 12;
+
 /**
 A line between a box with a URL and a box without one starts at the box with the URL, so boxes with
-a URL come first. The arrow of a line points at the box that the other box depends on. A namespace
-is a dagre cluster, drawn as a frame around its boxes.
+a URL come first. The arrow of a line points at the box that the other box uses. Two boxes that use
+each other get two lines, one above the other. A namespace is a dagre cluster, drawn as a frame
+around its boxes.
 */
 export function layoutDiagram({ boxes, lines: diagramLines }: Diagram) {
   const graph = new Graph<GraphLabel, NodeLabel, EdgeLabel>({ compound: true });
@@ -88,23 +123,21 @@ export function layoutDiagram({ boxes, lines: diagramLines }: Diagram) {
     }
   }
   const hasUrl = (id: string) => (byId.get(id)?.urls.length ?? 0) > 0;
-  const lines = diagramLines.map((line, index) => {
-    const dependent = line.from === line.b ? line.b : line.a;
-    const other = dependent === line.a ? line.b : line.a;
-    const reversed = hasUrl(other) && !hasUrl(dependent);
-    const [source, target] = reversed ? [other, dependent] : [dependent, other];
+  const edges = diagramLines.map(({ from, to, labels }, index) => {
+    const reversed = hasUrl(to) && !hasUrl(from);
+    const [source, target] = reversed ? [to, from] : [from, to];
     graph.setEdge(source, target, {});
     return {
       id: `line-${index}`,
       source,
       target,
-      arrow: line.from === null ? null : reversed ? ("start" as const) : ("end" as const),
-      labels: line.labels,
+      arrow: reversed ? ("start" as const) : ("end" as const),
+      labels,
     };
   });
   // dagre puts every box without lines in its first column, so such a box without a URL gets a
   // hidden line from a box with a URL, of its own namespace when one has a URL.
-  const linked = new Set(lines.flatMap((line) => [line.source, line.target]));
+  const linked = new Set(edges.flatMap((line) => [line.source, line.target]));
   const entries = boxes.filter((box) => box.urls.length > 0);
   for (const box of boxes.filter((box) => !linked.has(box.id) && box.urls.length === 0)) {
     const entry =
@@ -122,6 +155,15 @@ export function layoutDiagram({ boxes, lines: diagramLines }: Diagram) {
     return { box, x: x - width / 2, y: y - height / 2, width, height, sized: false };
   });
   const { x, y } = boundsOf([...placed, ...framesOf(placed)]);
+  // dagre puts one box of a loop to the right of the box it uses: that line runs back, to the left.
+  const left = new Map(placed.map((node) => [node.box.id, node.x]));
+  const lines = edges.map((line) => {
+    const back = (left.get(line.source) ?? 0) > (left.get(line.target) ?? 0);
+    const paired = edges.some(
+      (other) => other.source === line.target && other.target === line.source,
+    );
+    return { ...line, back, shift: paired ? (back ? PAIR_SHIFT : -PAIR_SHIFT) : 0 };
+  });
   return drawn(
     placed.map((node) => ({ ...node, x: node.x - x, y: node.y - y })),
     lines,
@@ -133,12 +175,18 @@ type Rect = { x: number; y: number; width: number; height: number };
 /** A box in its place. `sized` is true when its size is set, not the one its texts give. */
 type Placed = Rect & { box: DiagramBoxPayload; sized: boolean };
 
+/**
+A line from the right side of `source` to the left side of `target`, or the other way when it runs
+`back`, `shift` pixels below the middle of the sides.
+*/
 type Line = {
   id: string;
   source: string;
   target: string;
-  arrow: "start" | "end" | null;
+  arrow: "start" | "end";
   labels: ReadonlyArray<string>;
+  back: boolean;
+  shift: number;
 };
 
 /** A frame around the boxes of each namespace. */
@@ -176,24 +224,20 @@ const boundsOf = (extent: ReadonlyArray<Rect>): Rect => {
 /** The frames, the lines from side to side of their boxes, and the bounds of it all. */
 const drawn = (placed: ReadonlyArray<Placed>, lines: ReadonlyArray<Line>) => {
   const byId = new Map(placed.map((node) => [node.box.id, node]));
-  const side = (id: string, at: "left" | "right"): Point => {
+  const side = (id: string, at: "left" | "right", shift: number): Point => {
     const node = byId.get(id);
     return node
-      ? { x: at === "left" ? node.x : node.x + node.width, y: node.y + node.height / 2 }
+      ? { x: at === "left" ? node.x : node.x + node.width, y: node.y + node.height / 2 + shift }
       : { x: 0, y: 0 };
   };
   const frames = framesOf(placed);
   return {
     placed,
     frames,
-    lines: lines.map(({ id, source, target, arrow, labels }) => ({
-      id,
-      source,
-      target,
-      arrow,
-      labels,
-      start: side(source, "right"),
-      end: side(target, "left"),
+    lines: lines.map((line) => ({
+      ...line,
+      start: side(line.source, line.back ? "left" : "right", line.shift),
+      end: side(line.target, line.back ? "right" : "left", line.shift),
     })),
     ...boundsOf([...placed, ...frames]),
   };
@@ -227,8 +271,11 @@ export function arrangeDiagram(
   );
 }
 
-/** A curve from `start` to `end` that leaves and arrives level, as between two box sides. */
-export function curveBetween(start: Point, end: Point) {
-  const bend = Math.abs(end.x - start.x) / 2;
+/**
+A curve from `start` to `end` that leaves and arrives level, as between two box sides. It leaves to
+the right and arrives from the left, or the other way when it runs `back`.
+*/
+export function curveBetween(start: Point, end: Point, back = false) {
+  const bend = (Math.abs(end.x - start.x) / 2) * (back ? -1 : 1);
   return `M${start.x},${start.y} C${start.x + bend},${start.y} ${end.x - bend},${end.y} ${end.x},${end.y}`;
 }

@@ -197,14 +197,13 @@ const boxBinding = ({ name, kind, icon, target, detail, box }: DiagramBox["bindi
 });
 
 /**
-What the diagram reads of a row: the boxes that hold it, its summary, facts, URLs, dashboard page,
+What the diagram reads of a row: the boxes that hold it, its facts, URLs, dashboard page,
 the names that bindings match it by, and its bindings with the box that each names.
 */
 function diagramFields(row: DiagramRow | undefined, boxes: readonly DiagramBox[]) {
   const own = boxes.find((box) => box.rows.some((other) => other.fqn === row?.fqn));
   return {
     boxes: boxes.map((box) => box.id),
-    summary: row?.summary ?? null,
     facts: row?.facts ?? [],
     urls: row?.urls ?? [],
     link: row?.link ?? null,

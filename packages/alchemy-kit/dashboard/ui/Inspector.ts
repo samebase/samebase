@@ -1,5 +1,5 @@
-// The details of a box: its resources, bindings, the boxes it uses, that use it and that share a
-// resource with it, and its URLs. Escape closes it.
+// The details of a box: its status, its URLs, the boxes it uses and that use it, its bindings, its
+// variables by name, and its resources. Escape closes it.
 import { Component, UiSchema } from "@effect/ui";
 import { Html, HtmlSubscription } from "@effect/ui/html";
 import * as Layer from "effect/Layer";
@@ -10,7 +10,7 @@ import type { ResourceSummary } from "../src/schema.ts";
 import { DashboardApi } from "./DashboardApi.ts";
 import { Icon } from "./Icon.ts";
 import { IsometricIcon } from "./IsometricIcon.ts";
-import { boxResources } from "./layout.ts";
+import { boxResources, boxTypeText } from "./layout.ts";
 import { GetStage } from "./queries.ts";
 import { boxHref } from "./routes.ts";
 
@@ -118,13 +118,21 @@ export const InspectorNoDeps = InspectorDef.make({
     }
     const nameOf = new Map(boxes.map((other) => [other.id, other.name]));
     const resources = boxResources(payload, box);
-    const touching = lines.filter((line) => line.a === box.id || line.b === box.id);
-    const otherOf = (line: (typeof lines)[number]) => (line.a === box.id ? line.b : line.a);
-    const groups: ReadonlyArray<readonly [title: string, list: typeof lines]> = [
-      ["Uses", touching.filter((line) => line.from === box.id)],
-      ["Used by", touching.filter((line) => line.from !== null && line.from !== box.id)],
-      ["Shares a resource with", touching.filter((line) => line.from === null)],
+    const groups = [
+      {
+        title: "Uses",
+        list: lines.flatMap(({ from, to, labels }) =>
+          from === box.id ? [{ other: to, labels }] : [],
+        ),
+      },
+      {
+        title: "Used by",
+        list: lines.flatMap(({ from, to, labels }) =>
+          to === box.id ? [{ other: from, labels }] : [],
+        ),
+      },
     ];
+    const originOf = new Map(box.urlVariables.map(({ name, origin }) => [name, origin]));
     const BoxLink = (other: string, className: string) =>
       h.a
         .attr("href", boxHref(h.props.stack, h.props.stage, h.props.live, other))
@@ -144,7 +152,7 @@ export const InspectorNoDeps = InspectorDef.make({
             h.h2
               .class("font-mono text-sm font-medium")
               .children(h.span.class("max-lines-3").children(box.name)),
-            h.p.class("text-xs text-muted-foreground").children(box.subtitle),
+            h.p.class("text-xs text-muted-foreground").children(boxTypeText(box)),
           ),
         h.button
           .attrs({ type: "button", "aria-label": "Close", title: "Close" })
@@ -170,25 +178,20 @@ export const InspectorNoDeps = InspectorDef.make({
               ),
             ),
         ),
-      groups.map(([title, list]) =>
+      groups.map(({ title, list }) =>
         list.length === 0
           ? null
           : Section(h, title).children(
               h.ul
                 .class("grid gap-0.5 text-xs")
                 .children(
-                  list.map((line) =>
+                  list.map(({ other, labels }) =>
                     h.li
-                      .key(`${line.a} ${line.b} ${line.from ?? ""}`)
+                      .key(other)
                       .children(
-                        BoxLink(
-                          otherOf(line),
-                          "text-left font-mono underline [overflow-wrap:anywhere]",
-                        ),
-                        line.labels.length > 0 &&
-                          h.span
-                            .class("text-muted-foreground")
-                            .children(` (${line.labels.join(", ")})`),
+                        BoxLink(other, "text-left font-mono underline [overflow-wrap:anywhere]"),
+                        labels.length > 0 &&
+                          h.span.class("text-muted-foreground").children(` (${labels.join(", ")})`),
                       ),
                   ),
                 ),
@@ -213,7 +216,9 @@ export const InspectorNoDeps = InspectorDef.make({
                         .children(
                           ` ${binding.kind}`,
                           binding.target !== null &&
+                            binding.target !== binding.name &&
                             h.span.class("font-mono").children(` ${binding.target}`),
+                          binding.detail !== null && ` ${binding.detail}`,
                         ),
                     ),
                   binding.box !== null &&
@@ -223,6 +228,28 @@ export const InspectorNoDeps = InspectorDef.make({
                     ),
                 ),
             ),
+          ),
+        ),
+      box.variables.length > 0 &&
+        Section(h, "Variables").children(
+          h.ul.class("grid gap-0.5 text-xs").children(
+            box.variables.map(({ name, secret }) => {
+              const origin = originOf.get(name);
+              return h.li
+                .key(name)
+                .class("[overflow-wrap:anywhere]")
+                .children(
+                  h.span.class("font-mono").children(name),
+                  secret && h.span.class("text-muted-foreground").children(" secret"),
+                  origin !== undefined && [
+                    " ",
+                    h.a
+                      .attrs({ href: origin, target: "_blank", rel: "noreferrer" })
+                      .class("underline")
+                      .children(new URL(origin).host),
+                  ],
+                );
+            }),
           ),
         ),
       Section(h, resources.length === 1 ? "Resource" : `Resources (${resources.length})`).children(

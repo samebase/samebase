@@ -155,7 +155,6 @@ const ResourceSummary = Schema.Struct({
   upstream: Strings,
   /** The boxes that hold the row: its own box, or each box it belongs to. */
   boxes: Strings,
-  summary: Schema.NullOr(Schema.String),
   facts: Facts,
   urls: Strings,
   link: Schema.NullOr(Schema.String),
