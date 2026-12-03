@@ -1,11 +1,13 @@
-// The stage: its name, resources by type, output URLs, the last run, and the page controls.
+// The stage: its name, the last run, each row that is not finished, output URLs, and the page
+// controls.
 import { Component, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { ExternalLink, LogOut, Moon, PanelLeftOpen, RefreshCw, Sun } from "lucide";
-import type { RunMeta, StagePayload } from "../src/schema.ts";
+import { isSettled } from "../../src/stack/StackDiagram.ts";
+import type { RunMeta } from "../src/schema.ts";
 import { DashboardApi } from "./DashboardApi.ts";
 import { Icon } from "./Icon.ts";
 import { GetSession, GetStage } from "./queries.ts";
@@ -43,15 +45,6 @@ const SummaryBarDef = Html.component({
     session: { query: GetSession, args: () => ({}) },
   },
 });
-
-/** Each resource type of the stage with its number of resources, most first. */
-const typeCounts = (payload: StagePayload) => {
-  const counts = new Map<string, number>();
-  for (const resource of payload.resources) {
-    counts.set(resource.typeName, (counts.get(resource.typeName) ?? 0) + 1);
-  }
-  return [...counts].sort(([a, m], [b, n]) => n - m || a.localeCompare(b));
-};
 
 const ControlButton = <M>(h: Html.H<M>, label: string, message: M) =>
   h.button
@@ -116,6 +109,7 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
     // A refresh keeps the diagram of the stage until the new answer arrives.
     const loading = AsyncResult.isInitial(result) || result.waiting;
     const run = payload?.run ?? null;
+    const unfinished = (payload?.resources ?? []).filter(({ status }) => !isSettled(status));
     const session = h.queries.session;
     const signOut = AsyncResult.isSuccess(session) ? session.value.signOut : null;
     const theme = dark ? "Light theme" : "Dark theme";
@@ -137,16 +131,20 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
                   stage,
                 ),
             ),
-          payload !== null &&
-            h.p.class("mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground").children(
-              h.span.children(
-                `${payload.resourceCount} ${payload.resourceCount === 1 ? "resource" : "resources"}`,
-              ),
-              typeCounts(payload).map(([name, count]) =>
-                h.span.key(name).class("whitespace-nowrap").children(`${count} ${name}`),
-              ),
-            ),
           run !== null && RunLine(h, run),
+          unfinished.length > 0 &&
+            h.ul
+              .attr("aria-label", "Not finished")
+              .class(
+                "mt-1 flex flex-wrap gap-x-3 text-xs text-amber-700 [overflow-wrap:anywhere] dark:text-amber-300",
+              )
+              .children(
+                unfinished.map(({ fqn, logicalId, status }) =>
+                  h.li
+                    .key(fqn)
+                    .children(h.span.class("font-mono").children(logicalId), ` ${status}`),
+                ),
+              ),
         ),
         payload !== null &&
           payload.outputUrls.length > 0 &&

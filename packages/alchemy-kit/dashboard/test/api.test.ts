@@ -6,9 +6,7 @@ import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import { describe, expect, it } from "vite-plus/test";
 import { fleetStage } from "../dev/fixtures.ts";
 import { mockStateStore, serveDashboard, storeClient } from "../dev/mockStateStore.ts";
-import { assembleStagePayload, rowRecord } from "../src/sanitize.ts";
 import { DashboardApi } from "../ui/DashboardApi.ts";
-import { boxResources } from "../ui/layout.ts";
 
 const ORIGIN = "https://dashboard.example";
 
@@ -117,7 +115,7 @@ describe("the UI's API client", () => {
     if (exit._tag === "Success") {
       const { first, same, updated } = exit.value;
       expect(first.changed).toBe(true);
-      expect(first.payload.resourceCount).toBe(65);
+      expect(first.payload.resources).toHaveLength(65);
       expect(first.payload.diagram.boxes).toHaveLength(65);
       expect(first.payload.diagram.lines).toHaveLength(64);
       expect(same).toEqual({ payload: first.payload, changed: false });
@@ -127,36 +125,5 @@ describe("the UI's API client", () => {
         updated.payload.resources.find((resource) => resource.fqn === "Worker 30")?.status,
       ).toBe("updating");
     }
-  });
-});
-
-describe("boxResources", () => {
-  it("lists each resource of the Cloudflare Email box once", () => {
-    const email = (fqn: string, resourceType: string) =>
-      rowRecord({
-        fqn,
-        state: { logicalId: fqn, resourceType, status: "created", downstream: [] },
-      });
-    const payload = assembleStagePayload({
-      stack: "mail",
-      stage: "prod",
-      rows: [
-        email("Routing", "Cloudflare.Email.Routing"),
-        email("Rule", "Cloudflare.Email.Rule"),
-        email("Address", "Cloudflare.Email.Address"),
-      ],
-      outputUrls: [],
-      run: null,
-    });
-    const [box] = payload.diagram.boxes;
-    expect(payload.diagram.boxes).toHaveLength(1);
-    expect(box?.name).toBe("Email");
-    // The box holds its rows in `rows` and again in `folded`.
-    expect(box?.folded).toEqual(box?.rows);
-    expect(box && boxResources(payload, box).map((resource) => resource.fqn)).toEqual([
-      "Address",
-      "Routing",
-      "Rule",
-    ]);
   });
 });

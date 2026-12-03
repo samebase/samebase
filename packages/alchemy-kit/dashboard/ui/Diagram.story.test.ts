@@ -1,10 +1,20 @@
-import { Story } from "@effect/ui/testing";
+import { HtmlLocator, HtmlScene } from "@effect/ui/html/testing";
+import { Locator, Story } from "@effect/ui/testing";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import { fleetStage } from "../dev/fixtures.ts";
+import {
+  accountsPreviewStage,
+  accountsStage,
+  fleetStage,
+  libraryStage,
+  mailStage,
+} from "../dev/fixtures.ts";
 import { assembleStagePayload, parseWithoutSecretValues, rowRecord } from "../src/sanitize.ts";
 import type { StackBoxChanges } from "../src/uiStateSchema.ts";
-import { DiagramEvents, DiagramMessage, DiagramNoDeps } from "./Diagram.ts";
+import { DiagramEvents, DiagramMessage, DiagramNoDeps, TrackCanvas } from "./Diagram.ts";
+import { InspectorNoDeps } from "./Inspector.ts";
+import { layoutDiagram } from "./layout.ts";
+import { SummaryBarNoDeps } from "./SummaryBar.ts";
 
 const stageOf = (rows: ReadonlyArray<{ fqn: string }>) =>
   assembleStagePayload({
@@ -18,6 +28,103 @@ const stageOf = (rows: ReadonlyArray<{ fqn: string }>) =>
   });
 
 const payload = stageOf(fleetStage(2));
+const stageProps = { stack: "acme/fleet", stage: "prod", live: false };
+
+describe("what a stage shows", () => {
+  it.effect(
+    "a box says where it is reached, what starts it, its name, and what belongs to it",
+    () =>
+      Effect.gen(function* () {
+        const s = yield* HtmlScene.make(DiagramNoDeps, {
+          ...stageProps,
+          selected: null,
+          boxChanges: null,
+        });
+        s.loaded("stage", stageOf(libraryStage()))
+          .expect(HtmlLocator.role("link", { name: "www.library.acme.dev" }))
+          .toExist()
+          .expect(Locator.text("Every 6 hours at :17, 8 times an hour, hourly at :47"))
+          .toExist()
+          .expect(Locator.text("acme-library-search"))
+          .toExist()
+          .expect(Locator.text("Custom Alert ReaderFailures > 5 in 15m"))
+          .toExist()
+          .expect(Locator.text("Kept on destroy"))
+          .toExist()
+          .expect(Locator.text(" more"))
+          .toBeAbsent();
+
+        // A row of a preview that is not finished says so on its item, and a URL variable of no box
+        // links to its host.
+        s.loaded("stage", stageOf(accountsPreviewStage()))
+          .expect(Locator.text("Identity Broker Client HubClient github, google creating"))
+          .toExist()
+          .expect(HtmlLocator.role("link", { name: "hooks.acme.dev" }))
+          .toExist()
+          .expectMount(TrackCanvas());
+      }),
+  );
+
+  it("draws a line each way between two boxes that use each other", () => {
+    const { lines } = layoutDiagram(stageOf(mailStage()).diagram);
+    assert.deepStrictEqual(
+      lines.map(({ labels, arrow, back }) => ({ labels, arrow, back })),
+      [
+        { labels: ["CONVEX_SITE_URL"], arrow: "end", back: true },
+        { labels: ["MAIL_WORKER_URL"], arrow: "end", back: false },
+      ],
+    );
+  });
+
+  it("gives each line a point of its own on the side of a box", () => {
+    for (const stage of [mailStage(), libraryStage()]) {
+      const points = layoutDiagram(stageOf(stage).diagram)
+        .lines.flatMap(({ start, end }) => [start, end])
+        .map(({ x, y }) => `${x},${y}`);
+      assert.strictEqual(new Set(points).size, points.length);
+    }
+  });
+
+  it.effect("the details list what a box uses, its variables by name, and its resources", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(InspectorNoDeps, { ...stageProps, box: "Site" });
+      s.loaded("stage", stageOf(accountsStage()))
+        .expect(Locator.text("Convex Deployment, production"))
+        .toExist()
+        .expect(Locator.text("Hub (ISSUER_URL)"))
+        .toExist()
+        .expect(Locator.text("Used by"))
+        .toBeAbsent()
+        .expect(Locator.text("CLIENT_SECRET secret"))
+        .toExist()
+        .expect(Locator.text("ISSUER_URL auth.acme.dev"))
+        .toExist()
+        .expect(Locator.text("EmailToken"))
+        .toExist();
+    }),
+  );
+
+  it.effect("the header lists each row that is not finished, and no counts", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(SummaryBarNoDeps, {
+        ...stageProps,
+        dark: false,
+        stacksButton: false,
+      });
+      s.loaded("session", { signOut: null })
+        .loaded("stage", stageOf(accountsPreviewStage()))
+        .expect(Locator.text("HubClient creating"))
+        .toExist()
+        .expect(Locator.text("Comment creating"))
+        .toExist()
+        .expect(Locator.text("resources"))
+        .toBeAbsent();
+      s.loaded("stage", stageOf(accountsStage()))
+        .expect(HtmlLocator.role("list", { name: "Not finished" }))
+        .toBeAbsent();
+    }),
+  );
+});
 
 describe("Diagram", () => {
   it.effect("while live, an answer keeps the pan and zoom and flashes the boxes it changed", () =>

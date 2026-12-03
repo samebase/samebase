@@ -1084,7 +1084,7 @@ export const resourceTypes = new Map(
     "Cloudflare.Worker": ["Worker", "zap", "#F6821F", "compute"],
     "Cloudflare.Workers.AccountSetting": ["Workers Account Setting", "settings-2", "#F6821F", "config"],
     "Cloudflare.Workers.DispatchNamespace": ["Dispatch Namespace", "layers", "#F6821F", "compute"],
-    "Cloudflare.Workers.IssueAutomation": ["Workers Issue Automation", "zap", "#F6821F", "compute"],
+    "Cloudflare.Workers.IssueAutomation": ["Workers Issue Automation", "zap", "#F6821F", "observability"],
     "Cloudflare.Workers.ObservabilityDestination": ["Observability Destination", "satellite-dish", "#F6821F", "observability"],
     "Cloudflare.Workers.Route": ["Worker Route", "route", "#F6821F", "network"],
     "Cloudflare.Workers.Subdomain": ["Workers Subdomain", "globe", "#F6821F", "dns"],

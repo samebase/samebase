@@ -131,7 +131,7 @@ export const haikuResourceTypeEntries: Record<string, InputEntry> = {
   "Cloudflare.Web3.HostnameContentList": ["Web3 Content List", "link", "#F6821F", "network"],
   "Cloudflare.Web3Hostname": ["Web3 Hostname", "link", "#F6821F", "network"],
   "Cloudflare.Web3HostnameContentList": ["Web3 Hostname Content List", "list", "#F6821F", "network"],
-  "Cloudflare.Workers.IssueAutomation": ["Workers Issue Automation", "zap", "#F6821F", "compute"],
+  "Cloudflare.Workers.IssueAutomation": ["Workers Issue Automation", "zap", "#F6821F", "observability"],
   "Cloudflare.ZarazConfig": ["Zaraz Config", "settings-2", "#F6821F", "config"],
   "Cloudflare.Zone": ["Zone", "globe", "#F6821F", "dns"],
   "Cluster.Cron": ["Cron Job", "clock", undefined, "compute"],

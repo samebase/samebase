@@ -354,11 +354,6 @@ function StackListNode({
             </li>
           );
         }),
-        ...node.shared.map((text) => (
-          <li key={`shared:${text}`} className="py-1 text-xs text-muted-foreground">
-            {text}
-          </li>
-        )),
       ];
   return (
     <li>

@@ -1,8 +1,8 @@
 // The stage diagram: drag to pan, the wheel or the buttons to zoom, and Fit to show it whole. On a
 // touch screen two fingers pan and pinch, and one finger is left to the browser, which swipes the
 // panes. A click on a box selects it, a click on the canvas clears the selection. Hovering or
-// selecting a box dims the boxes and lines that do not touch it. A box in progress pulses, and a box
-// that an answer adds or changes flashes once. The bar on top of a box moves it and the dots at its
+// selecting a box dims the boxes and lines that do not touch it. A box pulses while one of its rows
+// is in progress, and a box that an answer adds or changes flashes once. The bar on top of a box moves it and the dots at its
 // bottom right resize it, with a mouse or one finger; the app keeps that for every stage of the
 // stack until Reset layout.
 import { Component, Mount, UiSchema } from "@effect/ui";
@@ -14,6 +14,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Clock, Maximize, Minus, Plus, RotateCcw } from "lucide";
+import { isSettled } from "../../src/stack/StackDiagram.ts";
 import type { DiagramBoxPayload, StagePayload } from "../src/schema.ts";
 import { DashboardApi } from "./DashboardApi.ts";
 import { failureText } from "./failureText.ts";
@@ -21,18 +22,15 @@ import { Icon } from "./Icon.ts";
 import { IsometricIcon } from "./IsometricIcon.ts";
 import {
   arrangeDiagram,
-  bindingText,
   boxLines,
+  boxTypeText,
   curveBetween,
   layoutDiagram,
-  ownBindings,
+  schedulesText,
   type DiagramLayout,
 } from "./layout.ts";
 import { GetStage } from "./queries.ts";
 import { BOX_HEIGHTS, BOX_WIDTHS, BoxChange, StackBoxChanges } from "../src/uiStateSchema.ts";
-
-/** The Alchemy statuses of a row after its last apply finished. */
-const SETTLED = new Set(["created", "updated"]);
 
 /**
 The statuses that Alchemy writes to a row while a deploy works on it, before the one it writes when
@@ -115,13 +113,7 @@ const layoutOf = (diagram: StagePayload["diagram"]) => {
   }
   const shape = JSON.stringify([
     diagram.lines,
-    diagram.boxes.map((box) => [
-      box.id,
-      box.namespace,
-      box.urls.length > 0,
-      boxLines(box),
-      box.folded.length,
-    ]),
+    diagram.boxes.map((box) => [box.id, box.namespace, box.urls.length > 0, boxLines(box)]),
   ]);
   const layout = layoutsByShape.get(shape) ?? layoutDiagram(diagram);
   layouts.set(diagram, layout);
@@ -399,23 +391,50 @@ const boxAnimation = (busy: boolean, flash: boolean) =>
 const maxLines = (count: number) =>
   count >= 3 ? "max-lines-3" : count === 2 ? "max-lines-2" : "max-lines-1";
 
+const AMBER = "text-amber-700 dark:text-amber-300";
+
+/** An item of a line of a box: its name in the code font, its note, and a status not finished. */
+const PartItem = DiagramDef.fragment(
+  (h, item: DiagramBoxPayload["parts"][number]["items"][number], at: number) =>
+    h.span
+      .key(String(at))
+      .children(
+        at === 0 ? " " : ", ",
+        item.name !== null && h.span.class("font-mono").children(item.name),
+        item.name !== null && item.note !== null && " ",
+        item.note !== null &&
+          (item.href === null
+            ? item.note
+            : h.a
+                .class("relative underline")
+                .attrs({ href: item.href, target: "_blank", rel: "noreferrer" })
+                .children(item.note)),
+        item.status !== null && h.span.class(AMBER).children(` ${item.status}`),
+      ),
+);
+
 /**
-A box with a set size gives each text three lines and clips what does not fit; otherwise each text
-keeps the lines that the layout gave it. A text cut short ends in an ellipsis.
+A box, in a fixed order: its name and type, where it is reached, what starts it, its names at the
+provider, then what belongs to it. A box with a set size gives its name and its type three lines and
+clips what does not fit; otherwise they keep the lines that the layout gave them, and a text cut
+short ends in an ellipsis. The lines below them show whole.
 */
 const DiagramBox = DiagramDef.fragment(
   (h, box: DiagramBoxPayload, index: number, open: boolean, flash: boolean, sized: boolean) => {
-    const unsettled = box.statuses.filter((status) => !SETTLED.has(status));
-    const bindings = ownBindings(box);
+    const unsettled = box.statuses.filter((status) => !isSettled(status));
     const lines = boxLines(box);
     const limit = (count: number) => (sized ? "max-lines-3" : maxLines(count));
+    const group = "mt-[0.5em] text-[0.75em] leading-[1.5] [overflow-wrap:anywhere]";
+    const schedules = schedulesText(box.schedules);
     return h.div
       .class(
         "relative flex h-full flex-col border bg-background p-[0.625em]",
         open && "border-foreground",
         sized && "overflow-hidden",
         boxAnimation(
-          box.statuses.some((status) => IN_PROGRESS.has(status)),
+          [...box.statuses, ...box.parts.flatMap((part) => part.items.map((item) => item.status))]
+            .filter((status) => status !== null)
+            .some((status) => IN_PROGRESS.has(status)),
           flash,
         ),
       )
@@ -440,65 +459,50 @@ const DiagramBox = DiagramDef.fragment(
                 "flex items-center gap-[0.5em] text-[0.75em] leading-[1.33] text-muted-foreground",
               )
               .children(
-                h.span.class(limit(lines.typeName)).children(box.typeName),
-                box.schedule !== null &&
-                  h.span
-                    .class("shrink-0")
-                    .attr("title", box.schedule)
-                    .children(
-                      Icon(h, Clock, "size-[1em]"),
-                      h.span.class("sr-only").children(box.schedule),
-                    ),
+                h.span.class(limit(lines.typeName)).children(boxTypeText(box)),
                 unsettled.length > 0 &&
-                  h.span
-                    .class("shrink-0 text-amber-700 dark:text-amber-300")
-                    .children(unsettled.join(", ")),
+                  h.span.class("shrink-0", AMBER).children(unsettled.join(", ")),
               ),
           ),
         ),
-        box.link !== null &&
-          h.a
-            .class(
-              "relative mt-[0.5em] font-mono text-[0.75em] leading-[1.5] underline",
-              limit(lines.link),
-            )
-            .attrs({ href: box.link, title: box.link, target: "_blank", rel: "noreferrer" })
-            .children(new URL(box.link).host),
-        bindings.length > 0 &&
+        box.addresses.length > 0 &&
           h.ul
-            .class("mt-[0.667em] text-[0.75em] leading-[1.667]")
-            .attr("aria-label", "Bindings")
+            .class(group, "font-mono")
+            .attr("aria-label", "Addresses")
             .children(
-              bindings.map((binding, at) =>
+              box.addresses.map(({ text, href }) =>
                 h.li
-                  .key(binding.name)
-                  .class("flex min-w-0 items-start gap-[0.5em]")
-                  .attr("title", bindingText(binding))
+                  .key(text)
                   .children(
-                    Icon(
-                      h,
-                      binding.icon,
-                      "mt-[0.25em] size-[1.167em] shrink-0 text-muted-foreground",
-                    ),
-                    h.span
-                      .class(limit(lines.bindings[at] ?? 1))
-                      .children(
-                        h.span.class("font-mono").children(binding.name),
-                        h.span
-                          .class("text-muted-foreground")
-                          .children(
-                            ` ${binding.kind}`,
-                            binding.target !== null &&
-                              h.span.class("font-mono").children(` ${binding.target}`),
-                          ),
-                      ),
+                    href === null
+                      ? text
+                      : h.a
+                          .class("relative underline")
+                          .attrs({ href, title: href, target: "_blank", rel: "noreferrer" })
+                          .children(text),
                   ),
               ),
             ),
-        box.folded.length > 0 &&
-          h.span
-            .class("mt-[0.333em] text-[0.75em] leading-[1.33] text-muted-foreground")
-            .children(`${box.folded.length} more`),
+        schedules !== "" &&
+          h.p
+            .class(group, "flex items-start gap-[0.5em]")
+            .children(
+              Icon(h, Clock, "mt-[0.25em] size-[1em] shrink-0 text-muted-foreground"),
+              h.span.class("min-w-0").children(schedules),
+            ),
+        box.providerNames.length > 0 &&
+          h.ul
+            .class(group, "font-mono")
+            .children(box.providerNames.map((name) => h.li.key(name).children(name))),
+        box.parts.length > 0 &&
+          h.ul.class(group).children(
+            box.parts.map(({ label, items }) =>
+              h.li.key(label).children(
+                h.span.class("text-muted-foreground").children(label),
+                items.map((item, at) => PartItem(h, item, at)),
+              ),
+            ),
+          ),
       );
   },
 );
@@ -622,7 +626,7 @@ const DiagramContent = DiagramDef.fragment(
             return h.path
               .key(line.id)
               .attrs({
-                d: curveBetween(line.start, line.end),
+                d: curveBetween(line.start, line.end, line.back),
                 fill: "none",
                 "vector-effect": "non-scaling-stroke",
                 "marker-start": line.arrow === "start" ? marker(lit) : undefined,
@@ -678,11 +682,13 @@ const DiagramContent = DiagramDef.fragment(
                   "absolute transition-opacity",
                   active !== null && box.id !== active && !near.has(box.id) && "opacity-40",
                 )
+                // The layout keeps room for the box from a guess of its texts' widths. The box is
+                // as tall as the browser draws its texts, unless its size is set.
                 .style({
                   left: `${node.x}px`,
                   top: `${node.y}px`,
                   width: `${node.width}px`,
-                  height: `${node.height}px`,
+                  height: node.sized ? `${node.height}px` : "auto",
                 })
                 // A press on a box is the box's: an event goes only to the innermost element with a
                 // handler for it, so the canvas starts no drag.
@@ -716,37 +722,6 @@ const ZoomButton = DiagramDef.fragment(
       .attrs({ type: "button", "aria-label": label, title: label })
       .class("p-1.5 hover:bg-muted", !first && "border-l")
       .on("click", message),
-);
-
-/** The resources of a stage without a box, as a list. */
-const ResourceList = DiagramDef.fragment((h, payload: StagePayload) =>
-  h.div
-    .class("flex-1 overflow-auto p-4 text-sm")
-    .children(
-      h.p
-        .class("text-muted-foreground")
-        .children(
-          payload.resourceCount === 0
-            ? "This stage has no resources."
-            : "No resource of this stage gets a box in the diagram.",
-        ),
-      payload.resources.length > 0 &&
-        h.ul
-          .class("mt-3 grid gap-1")
-          .children(
-            payload.resources.map((resource) =>
-              h.li
-                .key(resource.fqn)
-                .children(
-                  h.span.class("font-mono").children(resource.logicalId),
-                  " ",
-                  h.span
-                    .class("text-muted-foreground")
-                    .children(`${resource.typeName}, ${resource.status}`),
-                ),
-            ),
-          ),
-    ),
 );
 
 export const DiagramNoDeps = DiagramDef.make({
@@ -950,7 +925,9 @@ export const DiagramNoDeps = DiagramDef.make({
     }
     const payload = stage.value;
     if (payload.diagram.boxes.length === 0) {
-      return ResourceList(h, payload);
+      return h.p
+        .class("flex-1 p-4 text-sm text-muted-foreground")
+        .children("This stage has no resources.");
     }
     const layout = arrangedOf(
       layoutOf(payload.diagram),

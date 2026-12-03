@@ -1,155 +1,192 @@
+import * as Redacted from "effect/Redacted";
 import { expect, it } from "vite-plus/test";
-import { stageDiagram, stageTree, type StageTreeNode } from "../../src/stack/StackDiagram.ts";
+import {
+  accountsPreviewStage,
+  accountsStage,
+  FIXTURE_SECRETS,
+  libraryStage,
+  mailStage,
+} from "../../dashboard/dev/fixtures.ts";
+import {
+  boxSubtitle,
+  stageDiagram,
+  stageTree,
+  type StageDiagram,
+  type StageTreeNode,
+} from "../../src/stack/StackDiagram.ts";
 
-const SECRET = "s3cr3t-value-of-the-random";
+const diagramOf = (rows: readonly { fqn: string }[]) =>
+  stageDiagram(rows.map((row) => ({ fqn: row.fqn, state: row })));
 
-/**
-A stage in the shape of Alchemy beta.87 state: a Convex app, a Worker that binds a bucket, a D1
-database and its own Durable Object class and holds a secret, and an `Alchemy.Random` that both use.
-*/
-const rows = [
-  {
-    fqn: "Project",
-    state: {
-      logicalId: "Project",
-      resourceType: "Convex.Project",
-      status: "created",
-      attr: { projectId: 1 },
-      downstream: ["Site"],
-    },
-  },
-  {
-    fqn: "Site",
-    state: {
-      logicalId: "Site",
-      resourceType: "Convex.Deployment",
-      status: "updated",
-      props: { env: { SYNC_SECRET: SECRET } },
-      attr: {
-        name: "tidy-otter-412",
-        url: "https://tidy-otter-412.convex.cloud",
-        siteUrl: "https://tidy-otter-412.convex.site",
-      },
-      downstream: [],
-    },
-  },
-  {
-    fqn: "SyncSecret",
-    state: {
-      logicalId: "SyncSecret",
-      resourceType: "Alchemy.Random",
-      status: "created",
-      attr: { text: SECRET },
-      downstream: ["Sync", "Site"],
-    },
-  },
-  {
-    fqn: "Sync",
-    state: {
-      logicalId: "Sync",
-      resourceType: "Cloudflare.Worker",
-      status: "created",
-      attr: { workerName: "sync", url: "https://sync.acme.workers.dev", crons: ["0 6 * * *"] },
-      bindings: [
-        {
-          sid: "PRICES",
-          data: { bindings: [{ type: "r2_bucket", name: "PRICES", bucketName: "prices" }] },
-        },
-        {
-          sid: "SEARCH",
-          data: { bindings: [{ type: "d1", name: "SEARCH", databaseId: "search-id" }] },
-        },
-        {
-          sid: "PAGES",
-          data: {
-            bindings: [{ type: "durable_object_namespace", name: "PAGES", className: "PageStore" }],
-          },
-        },
-        {
-          sid: "SYNC_SECRET",
-          data: { bindings: [{ type: "secret_text", name: "SYNC_SECRET", text: SECRET }] },
-        },
-      ],
-      downstream: ["Site"],
-    },
-  },
-  {
-    fqn: "Prices",
-    state: {
-      logicalId: "Prices",
-      resourceType: "Cloudflare.R2.Bucket",
-      status: "created",
-      attr: { bucketName: "prices" },
-      downstream: ["Sync"],
-    },
-  },
-  {
-    fqn: "Search",
-    state: {
-      logicalId: "Search",
-      resourceType: "Cloudflare.D1Database",
-      status: "created",
-      attr: { databaseId: "search-id", databaseName: "search" },
-      downstream: [],
-    },
-  },
+/** A diagram as text: each box with its lines in the order it shows them, then each line. */
+const textOf = ({ boxes, lines }: StageDiagram) => [
+  ...boxes.flatMap((box) => [
+    `[${box.name}] ${boxSubtitle(box)}`,
+    ...box.addresses.map(({ text, href }) => `  at ${text}${href === null ? " (no link)" : ""}`),
+    ...box.providerNames.map((name) => `  named ${name}`),
+    ...box.parts.map(({ label, items }) =>
+      [
+        `  ${label}`,
+        items
+          .map(({ name, note, status }) => [name, note, status].filter(Boolean).join(" "))
+          .join(", "),
+      ]
+        .filter(Boolean)
+        .join(": "),
+    ),
+  ]),
+  ...lines.map(
+    ({ from, to, labels }) =>
+      `${from.name} -> ${to.name}${labels.length > 0 ? ` (${labels.join(", ")})` : ""}`,
+  ),
 ];
 
-it("gives the boxes and lines of a stage and keeps no secret value", () => {
-  const diagram = stageDiagram(rows);
+it("lists many bindings of one kind as a count, and the rows of a box by type with a name once", () => {
+  const diagram = diagramOf(accountsStage());
+  expect(textOf(diagram)).toEqual([
+    "[Hub] Worker",
+    "  at auth.acme.dev",
+    "  Durable Object: Hub",
+    "  Secrets Store: 11 bindings",
+    "  Alchemy Random: HubDevelopmentKey, HubPreviewKey, HubProductionKey",
+    "  Variables: 3 secret",
+    "[Site] Convex Deployment, production",
+    "  at calm-heron-512.convex.site",
+    "  Account API Token: EmailToken Email Sending Write",
+    "  Convex Project: acme-accounts",
+    "  Identity Broker Client: HubClient github, google",
+    "  Variables: 6, 2 secret",
+    "  Kept on destroy",
+    "[Proxy] Worker",
+    "  at e.example.com/*",
+    "  Kept on destroy",
+    "Site -> Hub (ISSUER_URL)",
+  ]);
+  expect(JSON.stringify(diagram.boxes)).not.toMatch(new RegExp(FIXTURE_SECRETS.join("|")));
+});
 
-  expect(
-    diagram.boxes.map((box) => [
-      box.name,
-      box.typeName,
-      box.link,
-      box.folded.map((row) => row.fqn),
-    ]),
-  ).toEqual([
-    ["Site", "Convex Deployment", "https://tidy-otter-412.convex.site", ["Project"]],
-    ["Sync", "Worker", "https://sync.acme.workers.dev", []],
-    ["Prices", "R2 Bucket", null, []],
-    ["Search", "D1 Database", null, []],
-  ]);
-  const [, sync] = diagram.boxes;
-  expect(
-    sync?.bindings.map((binding) => [
-      binding.kind,
-      binding.name,
-      binding.target,
-      binding.box?.name,
-    ]),
-  ).toEqual([
-    ["D1 database", "SEARCH", null, "Search"],
-    ["Durable Object", "PAGES", "PageStore", undefined],
-    ["R2 bucket", "PRICES", "prices", "Prices"],
-  ]);
-  expect(
-    diagram.lines.map((line) => [line.a.name, line.b.name, line.from?.name, line.labels]),
-  ).toEqual([
-    ["Site", "Sync", "Site", ["shared secret"]],
-    ["Sync", "Prices", "Sync", ["PRICES"]],
-    ["Sync", "Search", "Sync", ["SEARCH"]],
+it("draws a line for a binding, with its name unless the box says it, and none for a shared row", () => {
+  const diagram = diagramOf(libraryStage());
+  expect(textOf(diagram)).toEqual([
+    "[Reader] Worker",
+    "  at library.acme.dev",
+    "  at www.library.acme.dev",
+    "  Static assets: 404 page",
+    "  Durable Object: PageStore SQLite",
+    "  Custom Alert: ReaderFailures > 5 in 15m",
+    "  Notification Policy: IssueEmail",
+    "  Workers Issue Automation: ReaderIssues after 1 occurrence",
+    "[Ingest] Worker, Every 6 hours at :17, 8 times an hour, Hourly at :47",
+    "  Browser Rendering: BROWSER",
+    "  Send Email: ALERTS",
+    "  Custom Alert: IngestFailures > 5 in 15m",
+    "  Notification Policy: IssueEmail",
+    "  Workers Issue Automation: IngestIssues after 1 occurrence",
+    "[Search] D1 Database",
+    "  named acme-library-search",
+    "  Location: Eastern Europe",
+    "[SitePages] R2 Bucket",
+    "  named acme-library-site",
+    "  Location: Eastern Europe",
+    "  Kept on destroy",
+    "[FetchState] D1 Database",
+    "  named acme-library-fetch",
+    "  Location: Eastern Europe",
+    "  Migrations: 5",
+    "  Kept on destroy",
+    "[RawPages] R2 Bucket",
+    "  named acme-library-raw",
+    "  Location: Eastern Europe",
+    "  Kept on destroy",
+    "Ingest -> Reader (SITE NewPages)",
+    "Reader -> Search (SEARCH)",
+    "Reader -> SitePages (SITE)",
+    "Ingest -> FetchState",
+    "Ingest -> RawPages",
   ]);
   const names = (nodes: StageTreeNode[]): unknown[] =>
-    nodes.map((node) => [node.box.name, node.labels, names(node.children)]);
+    nodes.map((node) => [node.box.name, node.labels, node.repeated, names(node.children)]);
   expect(names(stageTree(diagram))).toEqual([
     [
-      "Site",
+      "Ingest",
       [],
+      false,
       [
         [
-          "Sync",
-          ["shared secret"],
+          "Reader",
+          ["SITE NewPages"],
+          false,
           [
-            ["Prices", ["PRICES"], []],
-            ["Search", ["SEARCH"], []],
+            ["Search", ["SEARCH"], false, []],
+            ["SitePages", ["SITE"], false, []],
           ],
         ],
+        ["FetchState", [], false, []],
+        ["RawPages", [], false, []],
       ],
     ],
   ]);
-  expect(JSON.stringify(diagram.boxes)).not.toContain(SECRET);
+});
+
+it("draws a line each way for two boxes that hold each other's URL, and puts a row next to a row of a box in that box", () => {
+  expect(textOf(diagramOf(mailStage()))).toEqual([
+    "[Deployment] Convex Deployment, production",
+    "  at brisk-otter-30.convex.site",
+    "  Alchemy Random: BridgeSecret",
+    "  Variables: 2, 1 secret",
+    "  Kept on destroy",
+    "[Inbox] Worker",
+    "  at acme-mail-inbox.acme.workers.dev",
+    "  Alchemy Random: BridgeSecret",
+    "  Email Catch-All Rule: EmailCatchAll worker",
+    "  Email Routing: EmailRouting acme.dev",
+    "  Email Sending Subdomain: SendingDomain mail.acme.dev",
+    "  Variables: 2, 1 secret",
+    "Inbox -> Deployment (CONVEX_SITE_URL)",
+    "Deployment -> Inbox (MAIL_WORKER_URL)",
+  ]);
+});
+
+it("gives a row that connects to nothing a box of its own, and lists a URL variable of no box", () => {
+  expect(textOf(diagramOf(accountsPreviewStage()))).toEqual([
+    "[Site] Convex Deployment, preview pr-7",
+    "  at quick-finch-88.convex.site",
+    "  Convex Project: acme-accounts",
+    "  Identity Broker Client: HubClient github, google creating",
+    "  Variables: 4, 1 secret",
+    "  URL variable: ISSUER_URL auth.acme.dev, WEBHOOK_URL hooks.acme.dev",
+    "[Comment] GitHub Comment",
+    "  Kept on destroy",
+  ]);
+});
+
+it("reads a secret value in each form a reader gives it", () => {
+  const [box] = stageDiagram([
+    {
+      fqn: "Api",
+      state: {
+        logicalId: "Api",
+        resourceType: "Cloudflare.Worker",
+        status: "created",
+        downstream: [],
+        props: {
+          env: {
+            A: Redacted.make("https://a.example.com"),
+            B: "__redacted__",
+            C: { __redacted__: null },
+            D: "https://d.example.com/path",
+          },
+        },
+      },
+    },
+  ]).boxes;
+  expect(box?.variables.map(({ name, secret }) => [name, secret])).toEqual([
+    ["A", true],
+    ["B", true],
+    ["C", true],
+    ["D", false],
+  ]);
+  expect(box?.urlVariables).toEqual([{ name: "D", origin: "https://d.example.com" }]);
 });
 
 it("links a binding only to a row of its target type, in the same R2 jurisdiction", () => {
@@ -177,7 +214,7 @@ it("links a binding only to a row of its target type, in the same R2 jurisdictio
     ["STORE", null],
     ["UPLOADS", "Eu"],
   ]);
-  expect(lines.map((line) => [line.a.name, line.b.name, line.labels])).toEqual([
+  expect(lines.map((line) => [line.from.name, line.to.name, line.labels])).toEqual([
     ["Client", "Eu", ["UPLOADS"]],
   ]);
 });

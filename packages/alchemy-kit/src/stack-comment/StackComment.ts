@@ -150,8 +150,7 @@ const boxName = ({ name, resourceType, rows: [first] }: DiagramBox) => {
 /**
 A box of the tree: its name with the labels of its line as code, its type and schedule, and its link
 on the next line unless the link is the stage address. Below it, in a list: the boxes that it uses,
-its bindings that name no box, the rows folded into it, and the boxes that share a resource with it.
-A repeated box has only its name.
+its bindings that name no box, and the rows that belong to it. A repeated box has only its name.
 */
 const treeNode = (node: StageTreeNode, address: string | null): string => {
   const { box, labels, repeated } = node;
@@ -175,7 +174,6 @@ const treeNode = (node: StageTreeNode, address: string | null): string => {
       (row) =>
         `<sub>${escapeHtml(`${row.logicalId}, ${resourceTypeUI(row.resourceType).name}`)}</sub>`,
     ),
-    ...node.shared.map((text) => `<sub>${escapeHtml(text)}</sub>`),
   ];
   const list =
     below.length === 0 ? "" : `<ul>${below.map((item) => `<li>${item}</li>`).join("")}</ul>`;
