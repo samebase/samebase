@@ -67,7 +67,7 @@ const StackListDef = Html.component({
   props: Schema.Struct({
     selection: Schema.NullOr(Selection),
     state: StackListState,
-    /** On a phone, the way from the stack list back to the diagram. */
+    /** On a desktop, the button that closes the list. A phone swipes to the diagram. */
     diagramButton: Schema.Boolean,
     dark: Schema.Boolean,
     /** The open stage is being read. */

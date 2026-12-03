@@ -28,7 +28,7 @@ const SummaryBarDef = Html.component({
     stack: Schema.String,
     stage: Schema.String,
     live: Schema.Boolean,
-    /** The way to the stack list: on a phone, or while the list is closed. */
+    /** The way to the stack list while it is closed on a desktop. A phone swipes to it. */
     stacksButton: Schema.Boolean,
   }),
   model: Schema.Struct({}),
@@ -99,10 +99,10 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
     const payload = AsyncResult.isSuccess(result) ? result.value : null;
     const run = payload?.run ?? null;
     const unfinished = (payload?.resources ?? []).filter(({ status }) => !isSettled(status));
-    return h.header
-      .class("flex flex-wrap items-start gap-x-6 gap-y-2 border-b px-4 py-3 text-sm")
-      .children(
-        // At least 16rem wide, so on a phone the output URLs and controls wrap below it.
+    return h.header.class("flex items-start gap-4 border-b px-4 py-3 text-sm").children(
+      // The controls stay in the top right corner; the rest wraps beside them.
+      h.div.class("flex min-w-0 flex-1 flex-wrap items-start gap-x-6 gap-y-2").children(
+        // At least 16rem wide, so on a phone the output URLs wrap below it.
         h.div.class("min-w-[min(100%,16rem)] flex-1").children(
           h.h1
             .class("font-mono font-medium")
@@ -153,16 +153,17 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
                   ),
               ),
             ),
-        h.div
-          .class("flex items-center gap-1")
-          .children(
-            LiveButton(h, live, SummaryBarMessage.ClickedLive()),
-            h.props.stacksButton &&
-              ControlButton(h, "Stacks", SummaryBarMessage.ClickedStacks()).children(
-                Icon(h, PanelLeftOpen, "size-4"),
-              ),
-          ),
-      );
+      ),
+      h.div
+        .class("flex shrink-0 items-center gap-1")
+        .children(
+          LiveButton(h, live, SummaryBarMessage.ClickedLive()),
+          h.props.stacksButton &&
+            ControlButton(h, "Stacks", SummaryBarMessage.ClickedStacks()).children(
+              Icon(h, PanelLeftOpen, "size-4"),
+            ),
+        ),
+    );
   },
 });
 

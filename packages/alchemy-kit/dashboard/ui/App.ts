@@ -905,7 +905,7 @@ export const AppNoDeps = AppDef.make({
               props: {
                 selection,
                 state: model.stackList,
-                diagramButton: !model.phone || model.panes.mobilePane !== "main",
+                diagramButton: !model.phone,
                 dark,
                 reading: model.awaitingStage,
               },
@@ -947,7 +947,7 @@ export const AppNoDeps = AppDef.make({
                         stack: selection.stack,
                         stage: selection.stage,
                         live,
-                        stacksButton: model.phone || !model.panes.leftDesktopOpen,
+                        stacksButton: !model.phone && !model.panes.leftDesktopOpen,
                       },
                       onEmit: {
                         RequestedLive: ({ live }) => AppMessage.RequestedLiveSummaryBar({ live }),
