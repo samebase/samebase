@@ -113,7 +113,7 @@
   "devDependencies": {
     "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@alchemy.run/test": "2.0.0-beta.88",
-    "@cloudflare/workers-types": "5.20261028.1",
+    "@cloudflare/workers-types": "catalog:",
     "@effect/vitest": "4.2.0",
     "@types/node": "24.19.2",
     "alchemy": "2.0.0-beta.88",
@@ -122,7 +122,7 @@
     "effect": "4.2.0",
     "fast-check": "4.10.2",
     "openid-client": "6.8.8",
-    "typescript": "7.0.2",
+    "typescript": "catalog:",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {

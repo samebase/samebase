@@ -121,6 +121,19 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # A Worker with two copies fails: a Durable Object registers its callbacks in one copy and
+      # Alchemy opens them in the other. pnpm makes a copy for each set of peer versions, and
+      # names the set in brackets.
+      - name: Check that the lockfile holds one copy of Alchemy
+        run: |
+          for name in "alchemy" "@alchemy.run/cloudflare"; do
+            copies=$(grep -cE "^  '?${name}@[^(:]+\(" pnpm-lock.yaml || true)
+            if [ "$copies" -gt 1 ]; then
+              echo "::error::pnpm-lock.yaml holds $copies copies of $name. Two packages give it different peer versions."
+              exit 1
+            fi
+          done
+
       - name: Setup pnpm
         uses: pnpm/action-setup@v6
         with:

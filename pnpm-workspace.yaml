@@ -180,6 +180,10 @@ allowBuilds:
   sharp: false
   workerd: true
 catalog:
+  # Alchemy takes these two as peers, and two versions in the workspace give two copies of
+  # Alchemy. The supply-chain job of ci.yml counts the copies.
+  "@cloudflare/workers-types": 5.20261128.1
+  typescript: 6.0.3
   vite: npm:@voidzero-dev/vite-plus-core@1.5.1
   vitest: 5.1.0
   vite-plus: 1.5.1

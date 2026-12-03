@@ -153,7 +153,7 @@
     "pngjs": "^7.0.0",
     "shadcn": "^4.22.0",
     "tailwindcss": "^4.3.3",
-    "typescript": "6.0.3",
+    "typescript": "catalog:",
     "unplugin-typegpu": "0.12.5",
     "vite": "catalog:",
     "vite-plus": "catalog:"
