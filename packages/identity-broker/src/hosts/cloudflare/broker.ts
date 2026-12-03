@@ -30,7 +30,7 @@ import {
 export const BROKER_STORE_INSTANCE_NAME = "connections";
 /** The stored class name of deployed brokers' Durable Object namespace. */
 export const BROKER_STORE_CLASS_ID = "Hub";
-import { alarmPlan, CLEANUP_EVERY_MS, FALLBACK_MS } from "./settings.ts";
+import { alarmPlan, CLEANUP_EVERY_MS } from "./settings.ts";
 
 declare global {
   // Alchemy reads `main: import.meta.url` in Node and in the bundle; workerd gives each module its
@@ -84,8 +84,8 @@ export class BrokerStoreObject extends Cloudflare.DurableObject<BrokerStoreObjec
       // Cleanup every `CLEANUP_EVERY_MS` in bounded batches, as Alchemy's durable callback: its row
       // and the native alarm live in the object's own `alchemy_*` tables. Each batch schedules the
       // next one with the run's cutoff, or the next run; the job is then never absent. A failed
-      // batch is tried again after `FALLBACK_MS`. The failure carries no text: a defect's message
-      // must reach no log line.
+      // batch dies, and Alchemy delivers the job again: after 2 seconds, doubling, then each hour.
+      // The defect carries no text: a defect's message must reach no log line.
       const cleanup: Alchemy.Callback<typeof CleanupPayload.Encoded> = yield* Alchemy.makeCallback(
         "cleanup",
         Effect.fn("BrokerStoreObject.cleanup")(
@@ -106,9 +106,8 @@ export class BrokerStoreObject extends Cloudflare.DurableObject<BrokerStoreObjec
               progress: now,
             });
           },
-          Effect.catchCause(() => Effect.fail("cleanup_failed")),
+          Effect.catchCause(() => Effect.die("cleanup_failed")),
         ),
-        { retry: { delay: FALLBACK_MS } },
       );
       const started = yield* Clock.currentTimeMillis;
       const pending = yield* cleanup.getStatus(CLEANUP_JOB).pipe(Effect.orDie);
@@ -126,7 +125,7 @@ export class BrokerStoreObject extends Cloudflare.DurableObject<BrokerStoreObjec
           return yield* Effect.sync(() => JSON.stringify(step(name, parseJson(args), now)));
         }),
       };
-    });
+    }).pipe(Effect.provide(Cloudflare.DurableObjectCallbacks));
   }),
 ) {}
 

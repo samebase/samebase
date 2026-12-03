@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.52.0
+
+- Changed: `@samebase/identity-broker/alchemy` and `@samebase/identity-broker/cloudflare` need
+  `alchemy` and `@alchemy.run/cloudflare` 2.0.0-beta.88 and Effect 4.2. The peers are `alchemy`
+  2.0.0-beta.88, `@alchemy.run/cloudflare` 2.0.0-beta.88, and `effect` ^4.2.0. Move them, and each
+  `@effect/*` package, in one change.
+- Changed: the cleanup job of the Cloudflare host runs on the durable callbacks of Alchemy
+  2.0.0-beta.88 (`Cloudflare.DurableObjectCallbacks`). A failed batch runs again by Alchemy's own
+  schedule: after 2 seconds, doubling, then each hour. It waited an hour before. The pending job of
+  a deployed broker stays valid.
+
 ## 0.51.0
 
 - Changed: the GitHub connector asks for `user:email` only, no longer for `read:user`. The broker

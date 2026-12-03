@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.12.0
+
+- Breaking: needs `alchemy` 2.0.0-beta.88 and Effect 4.2. The peers are `alchemy` 2.0.0-beta.88,
+  `@alchemy.run/cloudflare` 2.0.0-beta.88, and `effect` ^4.2.0.
+- The 97 resource types that Alchemy 2.0.0-beta.88 adds have a name and an icon: the types of
+  DigitalOcean and of Alchemy's own Convex package, and new types of AWS, Infisical, and Stripe.
+- To upgrade, move `alchemy`, each `@alchemy.run/*` package, `effect`, and each `@effect/*` package
+  in one change. The first run of Alchemy 2.0.0-beta.88 raises a Cloudflare state store to version
+  9, and Alchemy 2.0.0-beta.87 can no longer use that store.
+
 ## 0.11.1
 
 - The dashboard reads a state store of version 9, the version of Alchemy 2.0.0-beta.88. Before, it

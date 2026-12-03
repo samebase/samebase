@@ -74,6 +74,11 @@ minimumReleaseAgeExclude:
   - "@alchemy.run/node-utils@2.0.0-beta.88"
   - "@alchemy.run/sql@2.0.0-beta.88"
   - "@alchemy.run/test@2.0.0-beta.88"
+  # Reviewed release: the GitHub provider of Alchemy 2.0.0-beta.88 and its distilled client, which
+  # apps/samebase installs. Published 2026-12-03 00:41 and 01:46 UTC. Remove after 2026-12-10 01:47
+  # UTC.
+  - "@alchemy.run/github@2.0.0-beta.88"
+  - "@distilled.cloud/github@1.0.0-rc.23"
 minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 # Blocks transitive git/tarball dependencies, including the remote GitHub

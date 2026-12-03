@@ -1,6 +1,6 @@
 {
   "name": "@samebase/identity-broker",
-  "version": "0.51.0",
+  "version": "0.52.0",
   "description": "An OpenID Provider that holds a team's upstream sign-in connections once and keeps no user accounts. It runs on any platform with your own storage, with ready hosts for Convex and Cloudflare.",
   "license": "Apache-2.0",
   "repository": {
@@ -111,25 +111,25 @@
     "tldts": "7.5.5"
   },
   "devDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.87",
-    "@alchemy.run/test": "2.0.0-beta.87",
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "@alchemy.run/test": "2.0.0-beta.88",
     "@cloudflare/workers-types": "5.20261028.1",
-    "@effect/vitest": "4.1.4",
+    "@effect/vitest": "4.2.0",
     "@types/node": "24.19.2",
-    "alchemy": "2.0.0-beta.87",
+    "alchemy": "2.0.0-beta.88",
     "convex": "1.48.0",
     "convex-test": "0.0.61",
-    "effect": "4.1.4",
+    "effect": "4.2.0",
     "fast-check": "4.10.2",
     "openid-client": "6.8.8",
     "typescript": "7.0.2",
     "vite-plus": "catalog:"
   },
   "peerDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.87",
-    "alchemy": "2.0.0-beta.87",
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "alchemy": "2.0.0-beta.88",
     "convex": "^1.48.0",
-    "effect": "^4.1.4",
+    "effect": "^4.2.0",
     "fast-check": "^4.10.2"
   },
   "peerDependenciesMeta": {

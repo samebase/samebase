@@ -23,6 +23,7 @@ function project(id: number) {
     teamId: 41,
     teamSlug: "acme",
     createTime: 1_710_000_000_000,
+    tags: [],
   };
 }
 
@@ -107,7 +108,7 @@ describe("Convex Management API", () => {
   it("rejects an ID that JavaScript cannot hold exactly", async () => {
     answer(
       new Response(
-        '{"items":[{"id":9007199254740993,"name":"P","slug":"p","teamId":41,"teamSlug":"acme","createTime":1}],"pagination":{"hasMore":false}}',
+        '{"items":[{"id":9007199254740993,"name":"P","slug":"p","teamId":41,"teamSlug":"acme","createTime":1,"tags":[]}],"pagination":{"hasMore":false}}',
       ),
     );
 

@@ -13,11 +13,11 @@
     "destroy": "alchemy destroy"
   },
   "devDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.87",
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@samebase/alchemy-kit": "workspace:*",
     "@types/node": "24.19.2",
-    "alchemy": "2.0.0-beta.87",
-    "effect": "4.1.4",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.0",
     "typescript": "7.0.2"
   },
   "engines": {

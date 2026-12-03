@@ -37,7 +37,7 @@ URLs of a stage output, and the [run record](#run-record).
 ### Use it in a stack
 
 ```sh
-pnpm add -D @samebase/alchemy-kit @alchemy.run/cloudflare@2.0.0-beta.87 alchemy@2.0.0-beta.87 effect @effect/platform-node
+pnpm add -D @samebase/alchemy-kit @alchemy.run/cloudflare@2.0.0-beta.88 alchemy@2.0.0-beta.88 effect @effect/platform-node
 ```
 
 `@samebase/alchemy-kit/dashboard` gives an Effect, `alchemyDashboard()`, which needs two services:
@@ -243,7 +243,7 @@ repository and its `GITHUB_TOKEN` are enough.
 **1. Install.**
 
 ```sh
-pnpm add -D @samebase/alchemy-kit alchemy@2.0.0-beta.87 effect
+pnpm add -D @samebase/alchemy-kit alchemy@2.0.0-beta.88 effect
 ```
 
 **2. Give the store to your stack**, in `alchemy.run.ts`:

@@ -1,6 +1,6 @@
 {
   "name": "@samebase/alchemy-kit",
-  "version": "0.11.1",
+  "version": "0.12.0",
   "description": "A kit of parts for Alchemy v2: a self-hosted dashboard for the stacks in a Cloudflare state store, a state store on a branch of a GitHub repository with sealed secrets, a run record in each stage output, and a name and icon for each resource type",
   "keywords": [
     "alchemy",
@@ -100,16 +100,16 @@
     "prepack": "pnpm run build"
   },
   "devDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.87",
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
     "@arethetypeswrong/core": "0.18.5",
     "@cloudflare/workers-types": "5.20261028.1",
     "@dagrejs/dagre": "3.1.3",
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82",
-    "@effect/vitest": "4.1.4",
+    "@effect/vitest": "4.2.0",
     "@tailwindcss/vite": "4.3.3",
     "@types/node": "24.19.2",
-    "alchemy": "2.0.0-beta.87",
-    "effect": "4.1.4",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "4.2.0",
     "lucide": "0.577.0",
     "lucide-react": "0.577.0",
     "publint": "0.3.25",
@@ -120,9 +120,9 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "@alchemy.run/cloudflare": "2.0.0-beta.87",
-    "alchemy": "2.0.0-beta.87",
-    "effect": "^4.1.4"
+    "@alchemy.run/cloudflare": "2.0.0-beta.88",
+    "alchemy": "2.0.0-beta.88",
+    "effect": "^4.2.0"
   },
   "peerDependenciesMeta": {
     "@alchemy.run/cloudflare": {

@@ -1,8 +1,6 @@
 // The schedule of the test broker's cleanup alarm, which needs no Cloudflare runtime. broker.ts wires it
 // to the Durable Object; the Node tests import it.
 
-/** The retry delay of the cleanup job: a batch that throws is tried again an hour later. */
-export const FALLBACK_MS = 60 * 60 * 1000;
 /** The delay to the next batch of a cleanup run that has more to delete. */
 export const NEXT_BATCH_MS = 1000;
 /** The delay to the next cleanup run: the life of a sign-in request, so expired ones stay few. */
