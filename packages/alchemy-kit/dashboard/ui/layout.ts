@@ -28,31 +28,46 @@ export const schedulesText = (schedules: ReadonlyArray<string>) =>
     )
     .join(", ");
 
-type Part = DiagramBoxPayload["parts"][number];
+/** A piece of a text in one font: the code font, or the font of the page. */
+type Run = { text: string; code: boolean };
 
-/** The text of an item of a part without its status, which comes and goes during a deploy. */
-const itemText = ({ name, note }: Part["items"][number]) =>
-  [name, note].filter((text) => text !== null).join(" ");
-
-const partText = ({ label, items }: Part) => [label, items.map(itemText).join(", ")].join(" ");
+const code = (text: string): Run => ({ text, code: true });
+const plain = (text: string): Run => ({ text, code: false });
 
 /**
-The lines that `text` takes in `width` pixels, at most `max`, when it breaks at spaces and inside a
-word longer than a line. A character is 0.62 of `fontSize`, a little wider than the fonts are, so a
-text never takes more lines than it gets.
+A line of a box as runs, without a status, which comes and goes during a deploy: the label, then
+each item's name in the code font and its note.
 */
-const linesOf = (text: string, width: number, fontSize: number, max = Infinity) => {
-  const perLine = Math.max(1, Math.floor(width / (fontSize * 0.62)));
+const partRuns = ({ label, items }: DiagramBoxPayload["parts"][number]) => [
+  plain(label),
+  ...items.flatMap(({ name, note }, index) => {
+    const comma = index < items.length - 1 ? "," : "";
+    return note === null
+      ? [code(`${name ?? ""}${comma}`)]
+      : [...(name === null ? [] : [code(name)]), plain(`${note}${comma}`)];
+  }),
+];
+
+/**
+The lines that `runs` take in `width` pixels, at most `max`, when the text breaks at spaces and
+inside a word longer than a line. A character is 0.62 of `fontSize` in the code font and 0.56 in the
+font of the page, a little wider than the fonts are, so a text never takes more lines than it gets.
+*/
+const linesOf = (runs: ReadonlyArray<Run>, width: number, fontSize: number, max = Infinity) => {
   let lines = 1;
   let used = 0;
-  for (const word of text.split(" ")) {
-    const space = used === 0 ? 0 : 1;
-    if (used + space + word.length <= perLine) {
-      used += space + word.length;
-    } else {
-      const whole = Math.ceil(word.length / perLine);
-      lines += (used === 0 ? 0 : 1) + whole - 1;
-      used = word.length - (whole - 1) * perLine;
+  for (const run of runs) {
+    const character = fontSize * (run.code ? 0.62 : 0.56);
+    const perLine = Math.max(1, Math.floor(width / character));
+    for (const word of run.text.split(" ").filter((text) => text !== "")) {
+      const space = used === 0 ? 0 : character;
+      if (used + space + word.length * character <= width) {
+        used += space + word.length * character;
+      } else {
+        const whole = Math.ceil(word.length / perLine);
+        lines += (used === 0 ? 0 : 1) + whole - 1;
+        used = (word.length - (whole - 1) * perLine) * character;
+      }
     }
   }
   return Math.min(max, lines);
@@ -69,13 +84,15 @@ draws it, so the box shows its name and type with these lines and cuts the rest.
 of it, so that an answer that changes only statuses keeps every box in place.
 */
 export const boxLines = (box: DiagramBoxPayload) => ({
-  name: linesOf(box.name, TEXT_WIDTH, 13, 3),
-  typeName: linesOf(boxTypeText(box), TEXT_WIDTH, 12, 2),
-  addresses: box.addresses.map(({ text }) => linesOf(text, INNER_WIDTH, 12)),
+  name: linesOf([code(box.name)], TEXT_WIDTH, 13, 3),
+  typeName: linesOf([plain(boxTypeText(box))], TEXT_WIDTH, 12, 2),
+  addresses: box.addresses.map(({ text }) => linesOf([code(text)], INNER_WIDTH, 12)),
   schedules:
-    box.schedules.length === 0 ? 0 : linesOf(schedulesText(box.schedules), SCHEDULE_WIDTH, 12),
-  providerNames: box.providerNames.map((name) => linesOf(name, INNER_WIDTH, 12)),
-  parts: box.parts.map((part) => linesOf(partText(part), INNER_WIDTH, 12)),
+    box.schedules.length === 0
+      ? 0
+      : linesOf([plain(schedulesText(box.schedules))], SCHEDULE_WIDTH, 12),
+  providerNames: box.providerNames.map((name) => linesOf([code(name)], INNER_WIDTH, 12)),
+  parts: box.parts.map((part) => linesOf(partRuns(part), INNER_WIDTH, 12)),
 });
 
 /** A line of 12 px text, and the space above each group of lines below the icon row, in pixels. */
