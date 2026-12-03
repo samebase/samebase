@@ -313,8 +313,9 @@ export const StackListNoDeps = StackListDef.make({
             Icon(h, h.props.dark ? Sun : Moon, "size-4"),
           ),
           signOut !== null &&
+            // The page's route takes every path, so a link without a target would stay in the page.
             h.a
-              .attrs({ href: signOut, "aria-label": "Sign out", title: "Sign out" })
+              .attrs({ href: signOut, target: "_top", "aria-label": "Sign out", title: "Sign out" })
               .class("ml-auto p-1.5 hover:bg-muted")
               .children(Icon(h, LogOut, "size-4")),
           h.props.diagramButton &&
