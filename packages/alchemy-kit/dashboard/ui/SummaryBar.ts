@@ -5,24 +5,20 @@ import { Html } from "@effect/ui/html";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { ExternalLink, LogOut, Moon, PanelLeftOpen, RefreshCw, Sun } from "lucide";
+import { ExternalLink, PanelLeftOpen } from "lucide";
 import { isSettled } from "../../src/stack/StackDiagram.ts";
 import type { RunMeta } from "../src/schema.ts";
 import { DashboardApi } from "./DashboardApi.ts";
 import { Icon } from "./Icon.ts";
-import { GetSession, GetStage } from "./queries.ts";
+import { GetStage } from "./queries.ts";
 
 export const SummaryBarMessage = UiSchema.TaggedEnum({
   ClickedLive: {},
-  ClickedRefresh: {},
-  ClickedTheme: {},
   ClickedStacks: {},
 });
 
 export const SummaryBarEvents = UiSchema.TaggedEnum({
   RequestedLive: { live: Schema.Boolean },
-  RequestedRefresh: {},
-  RequestedTheme: { dark: Schema.Boolean },
   RequestedStacks: {},
 });
 
@@ -31,9 +27,8 @@ const SummaryBarDef = Html.component({
   props: Schema.Struct({
     stack: Schema.String,
     stage: Schema.String,
-    dark: Schema.Boolean,
     live: Schema.Boolean,
-    /** The way to the stack list: on a phone, or while the list is closed. */
+    /** The way to the stack list while it is closed on a desktop. A phone swipes to it. */
     stacksButton: Schema.Boolean,
   }),
   model: Schema.Struct({}),
@@ -41,8 +36,6 @@ const SummaryBarDef = Html.component({
   events: SummaryBarEvents,
   queries: {
     stage: { query: GetStage, args: ({ props }) => ({ stack: props.stack, stage: props.stage }) },
-    // The gate's sign-out address. Without an answer the page has no sign-out.
-    session: { query: GetSession, args: () => ({}) },
   },
 });
 
@@ -98,25 +91,18 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
   init: () => ({}),
   update: {
     ClickedLive: ($) => $.emit(SummaryBarEvents.RequestedLive({ live: !$.props.live })),
-    ClickedRefresh: ($) => $.emit(SummaryBarEvents.RequestedRefresh()),
-    ClickedTheme: ($) => $.emit(SummaryBarEvents.RequestedTheme({ dark: !$.props.dark })),
     ClickedStacks: ($) => $.emit(SummaryBarEvents.RequestedStacks()),
   },
   view: (h) => {
-    const { stack, stage, dark, live } = h.props;
+    const { stack, stage, live } = h.props;
     const result = h.queries.stage;
     const payload = AsyncResult.isSuccess(result) ? result.value : null;
-    // A refresh keeps the diagram of the stage until the new answer arrives.
-    const loading = AsyncResult.isInitial(result) || result.waiting;
     const run = payload?.run ?? null;
     const unfinished = (payload?.resources ?? []).filter(({ status }) => !isSettled(status));
-    const session = h.queries.session;
-    const signOut = AsyncResult.isSuccess(session) ? session.value.signOut : null;
-    const theme = dark ? "Light theme" : "Dark theme";
-    return h.header
-      .class("flex flex-wrap items-start gap-x-6 gap-y-2 border-b px-4 py-3 text-sm")
-      .children(
-        // At least 16rem wide, so on a phone the output URLs and controls wrap below it.
+    return h.header.class("flex items-start gap-4 border-b px-4 py-3 text-sm").children(
+      // The controls stay in the top right corner; the rest wraps beside them.
+      h.div.class("flex min-w-0 flex-1 flex-wrap items-start gap-x-6 gap-y-2").children(
+        // At least 16rem wide, so on a phone the output URLs wrap below it.
         h.div.class("min-w-[min(100%,16rem)] flex-1").children(
           h.h1
             .class("font-mono font-medium")
@@ -167,31 +153,20 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
                   ),
               ),
             ),
-        h.div.class("flex items-center gap-1").children(
+      ),
+      h.div
+        .class("flex shrink-0 items-center gap-1")
+        .children(
           LiveButton(h, live, SummaryBarMessage.ClickedLive()),
-          ControlButton(h, "Refresh", SummaryBarMessage.ClickedRefresh())
-            .class("disabled:opacity-50")
-            .disabled(loading)
-            .children(Icon(h, RefreshCw, loading ? "size-4 animate-spin" : "size-4")),
-          ControlButton(h, theme, SummaryBarMessage.ClickedTheme()).children(
-            Icon(h, dark ? Sun : Moon, "size-4"),
-          ),
-          signOut !== null &&
-            h.a
-              .attrs({ href: signOut, "aria-label": "Sign out", title: "Sign out" })
-              .class("p-1.5 hover:bg-muted")
-              .children(Icon(h, LogOut, "size-4")),
           h.props.stacksButton &&
             ControlButton(h, "Stacks", SummaryBarMessage.ClickedStacks()).children(
               Icon(h, PanelLeftOpen, "size-4"),
             ),
         ),
-      );
+    );
   },
 });
 
 export const SummaryBar = SummaryBarNoDeps.pipe(
-  Component.provide(
-    Layer.mergeAll(GetStage.layer, GetSession.layer).pipe(Layer.provide(DashboardApi.layerHttp)),
-  ),
+  Component.provide(GetStage.layer.pipe(Layer.provide(DashboardApi.layerHttp))),
 );

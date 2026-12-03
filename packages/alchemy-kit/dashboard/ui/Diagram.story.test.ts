@@ -108,11 +108,9 @@ describe("what a stage shows", () => {
     Effect.gen(function* () {
       const s = yield* HtmlScene.make(SummaryBarNoDeps, {
         ...stageProps,
-        dark: false,
         stacksButton: false,
       });
-      s.loaded("session", { signOut: null })
-        .loaded("stage", stageOf(accountsPreviewStage()))
+      s.loaded("stage", stageOf(accountsPreviewStage()))
         .expect(Locator.text("HubClient creating"))
         .toExist()
         .expect(Locator.text("Comment creating"))

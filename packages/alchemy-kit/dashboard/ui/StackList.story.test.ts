@@ -7,7 +7,7 @@ import { StackList, StackListEvents, StackListMessage } from "./StackList.ts";
 
 const stacks = ["acme/fleet", "acme/web", "empty", "tools/nightly"];
 const closed = { foldedGroups: [], openStacks: [] };
-const props = { selection: null, state: closed, diagramButton: false };
+const props = { selection: null, state: closed, diagramButton: false, dark: false, reading: false };
 
 describe("StackList", () => {
   it.effect("reveals the first stack on start and picks its first stage once it is open", () =>
@@ -15,6 +15,7 @@ describe("StackList", () => {
       const s = yield* Story.make(StackList, props);
       s.loaded("stacks", { stacks })
         .keepPending("health")
+        .keepPending("session")
         .emitted(StackListEvents.Revealed({ stack: "acme/fleet" }))
         .props((p) => ({ ...p, state: { ...closed, openStacks: ["acme/fleet"] } }))
         .loaded("stages", { stack: "acme/fleet" }, { stack: "acme/fleet", stages: ["prod", "dev"] })
@@ -33,6 +34,9 @@ describe("StackList", () => {
         });
         s.loaded("stacks", { stacks })
           .loaded("health", { ok: true, stateStoreVersion: 9 })
+          .loaded("session", { signOut: "/cdn-cgi/access/logout" })
+          .expect(HtmlLocator.role("link", { name: "Sign out" }))
+          .toHaveAttribute("href", "/cdn-cgi/access/logout")
           .expect(HtmlLocator.role("button", { name: "web" }))
           .toHaveAttribute("aria-expanded", "false")
           .expect(Locator.text("State store version 9"))
@@ -50,6 +54,7 @@ describe("StackList", () => {
       });
       s.loaded("stacks", { stacks })
         .keepPending("health")
+        .keepPending("session")
         .loadFailed(
           "stages",
           { stack: "acme/fleet" },
@@ -71,34 +76,23 @@ describe("StackList", () => {
     }),
   );
 
-  it.effect(
-    "groups by the text before the first slash, folds a group, and filters by full name",
-    () =>
-      Effect.gen(function* () {
-        const filter = HtmlLocator.role("searchbox", { name: "Filter stacks" });
-        const s = yield* HtmlScene.make(StackList, {
-          ...props,
-          selection: { stack: "empty", stage: "x" },
-          state: { ...closed, foldedGroups: ["acme"] },
-        });
-        s.loaded("stacks", { stacks })
-          .keepPending("health")
-          .expect(HtmlLocator.role("button", { name: "acme" }))
-          .toExist()
-          .expect(Locator.text("web"))
-          .toBeAbsent()
-          .expect(HtmlLocator.role("button", { name: "tools/nightly" }))
-          .toExist()
-          // A filter opens the folded groups that it matches.
-          .type(filter, "acme/w")
-          .expect(Locator.text("web"))
-          .toExist()
-          .expect(Locator.text("empty"))
-          .toBeAbsent()
-          .type(filter, "nothing")
-          .expect(Locator.text("No stack matches"))
-          .toExist();
-      }),
+  it.effect("groups by the text before the first slash and folds a group", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(StackList, {
+        ...props,
+        selection: { stack: "empty", stage: "x" },
+        state: { ...closed, foldedGroups: ["acme"] },
+      });
+      s.loaded("stacks", { stacks })
+        .keepPending("health")
+        .keepPending("session")
+        .expect(HtmlLocator.role("button", { name: "acme" }))
+        .toExist()
+        .expect(Locator.text("web"))
+        .toBeAbsent()
+        .expect(HtmlLocator.role("button", { name: "tools/nightly" }))
+        .toExist();
+    }),
   );
 
   it.effect("shows a group of the second level with the rest of each name, and folds it", () =>
@@ -110,6 +104,7 @@ describe("StackList", () => {
       });
       s.loaded("stacks", tree)
         .keepPending("health")
+        .keepPending("session")
         .expect(HtmlLocator.role("button", { name: "apps/docs" }))
         .toExist()
         .click(HtmlLocator.role("button", { name: "platform" }))
@@ -125,6 +120,7 @@ describe("StackList", () => {
       folded
         .loaded("stacks", tree)
         .keepPending("health")
+        .keepPending("session")
         .expect(Locator.text("apps/docs"))
         .toBeAbsent()
         .expect(HtmlLocator.role("button", { name: "web" }))

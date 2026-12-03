@@ -28,7 +28,7 @@ import {
   Side,
   sideBounds,
 } from "./panes.ts";
-import { GetStage, GetStacks } from "./queries.ts";
+import { GetHealth, GetStage, GetStacks, GetStages } from "./queries.ts";
 import { boxOf, DashboardRoute, stageOf, stageRoute } from "./routes.ts";
 import {
   BoxChanges,
@@ -59,8 +59,8 @@ export const AppMessage = UiSchema.TaggedEnum({
   RequestedCloseStackList: {},
   RequestedSelectDiagram: { box: Schema.NullOr(Schema.String) },
   RequestedCloseInspector: {},
-  RequestedRefreshSummaryBar: {},
-  RequestedThemeSummaryBar: { dark: Schema.Boolean },
+  RequestedRefreshStackList: {},
+  RequestedThemeStackList: { dark: Schema.Boolean },
   RequestedStacksSummaryBar: {},
   RequestedLiveSummaryBar: { live: Schema.Boolean },
   LoadedStage: {},
@@ -191,10 +191,23 @@ export class SavePanes extends Command.Service<SavePanes>()("dashboard/SavePanes
   );
 }
 
-/** Fetches a stage again, on Refresh and each time the stage is picked. */
+/** Fetches a stage again each time the stage is picked. */
 export class ReloadStage extends Command.Service<ReloadStage>()("dashboard/ReloadStage", {
   args: Selection.fields,
   invalidates: (selection) => [GetStage.entry(selection)],
+}) {
+  static readonly layer = this.toLayer(() => Effect.void);
+}
+
+/** Refresh: the stack list, the stages of the open stacks, the store's version and the open stage. */
+export class Refresh extends Command.Service<Refresh>()("dashboard/Refresh", {
+  args: { selection: Schema.NullOr(Selection) },
+  invalidates: ({ selection }) => [
+    GetStacks,
+    GetStages,
+    GetHealth,
+    ...(selection === null ? [] : [GetStage.entry(selection)]),
+  ],
 }) {
   static readonly layer = this.toLayer(() => Effect.void);
 }
@@ -650,11 +663,9 @@ export const AppNoDeps = AppDef.make({
           ? $.model
           : $.combine(closed),
     RequestedCloseInspector: ($) => $.combine(closed),
-    RequestedRefreshSummaryBar: ($) => {
+    RequestedRefreshStackList: ($) => {
       const selection = stageOf($.model.route);
-      return selection === null
-        ? $.model
-        : $.evolve({ awaitingStage: true }).run(ReloadStage.make(selection));
+      return $.evolve({ awaitingStage: selection !== null }).run(Refresh.make({ selection }));
     },
     RequestedLiveSummaryBar: ($, { live }) => $.combine(liveTurned(live)),
     // An answer that opens the stage turns live on for a row in progress. An answer holds the whole
@@ -705,7 +716,7 @@ export const AppNoDeps = AppDef.make({
       $.evolve({
         live: (live) => ({ ...live, reading: false, failures: live.failures + 1 }),
       }),
-    RequestedThemeSummaryBar: ($, { dark }) => {
+    RequestedThemeStackList: ($, { dark }) => {
       const theme = dark ? "dark" : "light";
       return $.combine(
         ($) => $.evolve({ theme }).run(SaveTheme.make({ theme })),
@@ -894,11 +905,15 @@ export const AppNoDeps = AppDef.make({
               props: {
                 selection,
                 state: model.stackList,
-                diagramButton: !model.phone || model.panes.mobilePane !== "main",
+                diagramButton: !model.phone,
+                dark,
+                reading: model.awaitingStage,
               },
               onEmit: {
                 Picked: ({ stack, stage }) => AppMessage.PickedStackList({ stack, stage }),
                 RequestedClose: () => AppMessage.RequestedCloseStackList(),
+                RequestedRefresh: () => AppMessage.RequestedRefreshStackList(),
+                RequestedTheme: ({ dark }) => AppMessage.RequestedThemeStackList({ dark }),
                 RequestedState: ({ state }) => AppMessage.RequestedStateStackList({ state }),
                 Revealed: ({ stack }) => AppMessage.RevealedStackList({ stack }),
               },
@@ -931,14 +946,11 @@ export const AppNoDeps = AppDef.make({
                       props: {
                         stack: selection.stack,
                         stage: selection.stage,
-                        dark,
                         live,
-                        stacksButton: model.phone || !model.panes.leftDesktopOpen,
+                        stacksButton: !model.phone && !model.panes.leftDesktopOpen,
                       },
                       onEmit: {
-                        RequestedRefresh: () => AppMessage.RequestedRefreshSummaryBar(),
                         RequestedLive: ({ live }) => AppMessage.RequestedLiveSummaryBar({ live }),
-                        RequestedTheme: ({ dark }) => AppMessage.RequestedThemeSummaryBar({ dark }),
                         RequestedStacks: () => AppMessage.RequestedStacksSummaryBar(),
                       },
                     }),
@@ -993,6 +1005,7 @@ export const App = AppNoDeps.pipe(
       GetStacks.layer,
       GetStage.layer,
       ReloadStage.layer,
+      Refresh.layer,
       CheckStage.layer,
       SaveTheme.layer,
       SavePanes.layer,

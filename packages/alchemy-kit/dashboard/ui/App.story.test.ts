@@ -292,7 +292,7 @@ describe("App", () => {
             AppMessage.ChangedBoxesDiagram({ stack: "acme/fleet", changes: { "Worker 00": mine } }),
           )
           .resolve(SaveBoxChanges, Component.noop)
-          .send(AppMessage.RequestedThemeSummaryBar({ dark: false }))
+          .send(AppMessage.RequestedThemeStackList({ dark: false }))
           .resolve(SaveTheme, Component.noop)
           .resolve(
             LoadUiState,
