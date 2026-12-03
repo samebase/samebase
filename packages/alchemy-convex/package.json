@@ -70,7 +70,7 @@
     "convex-test": "0.0.60",
     "effect": "4.2.0",
     "publint": "0.3.25",
-    "typescript": "6.0.3",
+    "typescript": "catalog:",
     "vite-plus": "catalog:",
     "vitest": "catalog:"
   },

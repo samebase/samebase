@@ -30,8 +30,9 @@
     "check:workspace": "vp run --filter samebase check && vp run --filter workspace-layout-v2-solid typecheck:cached && pnpm run check:packages && vp run check:remotion-studio && pnpm run check:examples",
     "check:workspace:ci": "vp run ci:workspace",
     "check:root": "pnpm run check:scripts",
-    "check:scripts": "pnpm run check:git-blob-sizes && pnpm run typecheck:scripts && pnpm run warn:tracked-file-paths && pnpm run lint:scripts && pnpm run verify:template-export && pnpm run check:agents-budget",
+    "check:scripts": "pnpm run check:versions && pnpm run check:git-blob-sizes && pnpm run typecheck:scripts && pnpm run warn:tracked-file-paths && pnpm run lint:scripts && pnpm run verify:template-export && pnpm run check:agents-budget",
     "check:agents-budget": "node ./scripts/check-agents-doc-budget.ts",
+    "check:versions": "sherif --ignore-rule packages-without-package-json --ignore-dependency convex-test@0.0.60",
     "check:git-blob-sizes": "node ./scripts/check-git-blob-sizes.ts",
     "check:public-media": "node ./scripts/check-public-media.ts",
     "audit:signatures": "pnpm audit signatures",
@@ -81,6 +82,7 @@
     "typecheck:scripts": "pnpm run generate:tracked-file-paths && tsgo -p tsconfig.json --pretty false"
   },
   "devDependencies": {
+    "@cloudflare/workers-types": "catalog:",
     "@convex-dev/eslint-plugin": "5.0.0",
     "@edge-runtime/vm": "^5.0.0",
     "@oxlint/plugins": "1.91.0",
@@ -89,10 +91,11 @@
     "@samebase/dependent": "workspace:*",
     "@samebase/identity-broker": "workspace:*",
     "@typescript/native-preview": "7.0.0-dev.20260707.2",
-    "convex-test": "^0.0.61",
+    "convex-test": "0.0.61",
     "eslint-plugin-react-refresh": "^0.4.7",
     "execa": "10.1.1",
-    "typescript": "6.0.3",
+    "sherif": "1.13.0",
+    "typescript": "catalog:",
     "vite": "catalog:",
     "vite-plus": "catalog:",
     "vitest": "catalog:"
