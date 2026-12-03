@@ -5,12 +5,12 @@ import { Html } from "@effect/ui/html";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { ExternalLink, LogOut, PanelLeftOpen } from "lucide";
+import { ExternalLink, PanelLeftOpen } from "lucide";
 import { isSettled } from "../../src/stack/StackDiagram.ts";
 import type { RunMeta } from "../src/schema.ts";
 import { DashboardApi } from "./DashboardApi.ts";
 import { Icon } from "./Icon.ts";
-import { GetSession, GetStage } from "./queries.ts";
+import { GetStage } from "./queries.ts";
 
 export const SummaryBarMessage = UiSchema.TaggedEnum({
   ClickedLive: {},
@@ -36,8 +36,6 @@ const SummaryBarDef = Html.component({
   events: SummaryBarEvents,
   queries: {
     stage: { query: GetStage, args: ({ props }) => ({ stack: props.stack, stage: props.stage }) },
-    // The gate's sign-out address. Without an answer the page has no sign-out.
-    session: { query: GetSession, args: () => ({}) },
   },
 });
 
@@ -101,8 +99,6 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
     const payload = AsyncResult.isSuccess(result) ? result.value : null;
     const run = payload?.run ?? null;
     const unfinished = (payload?.resources ?? []).filter(({ status }) => !isSettled(status));
-    const session = h.queries.session;
-    const signOut = AsyncResult.isSuccess(session) ? session.value.signOut : null;
     return h.header
       .class("flex flex-wrap items-start gap-x-6 gap-y-2 border-b px-4 py-3 text-sm")
       .children(
@@ -157,24 +153,19 @@ export const SummaryBarNoDeps = SummaryBarDef.make({
                   ),
               ),
             ),
-        h.div.class("flex items-center gap-1").children(
-          LiveButton(h, live, SummaryBarMessage.ClickedLive()),
-          signOut !== null &&
-            h.a
-              .attrs({ href: signOut, "aria-label": "Sign out", title: "Sign out" })
-              .class("p-1.5 hover:bg-muted")
-              .children(Icon(h, LogOut, "size-4")),
-          h.props.stacksButton &&
-            ControlButton(h, "Stacks", SummaryBarMessage.ClickedStacks()).children(
-              Icon(h, PanelLeftOpen, "size-4"),
-            ),
-        ),
+        h.div
+          .class("flex items-center gap-1")
+          .children(
+            LiveButton(h, live, SummaryBarMessage.ClickedLive()),
+            h.props.stacksButton &&
+              ControlButton(h, "Stacks", SummaryBarMessage.ClickedStacks()).children(
+                Icon(h, PanelLeftOpen, "size-4"),
+              ),
+          ),
       );
   },
 });
 
 export const SummaryBar = SummaryBarNoDeps.pipe(
-  Component.provide(
-    Layer.mergeAll(GetStage.layer, GetSession.layer).pipe(Layer.provide(DashboardApi.layerHttp)),
-  ),
+  Component.provide(GetStage.layer.pipe(Layer.provide(DashboardApi.layerHttp))),
 );

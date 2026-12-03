@@ -110,8 +110,7 @@ describe("what a stage shows", () => {
         ...stageProps,
         stacksButton: false,
       });
-      s.loaded("session", { signOut: null })
-        .loaded("stage", stageOf(accountsPreviewStage()))
+      s.loaded("stage", stageOf(accountsPreviewStage()))
         .expect(Locator.text("HubClient creating"))
         .toExist()
         .expect(Locator.text("Comment creating"))

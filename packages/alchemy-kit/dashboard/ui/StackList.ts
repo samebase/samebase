@@ -1,5 +1,5 @@
 // The stacks of the store as a tree of groups by the parts of their names (see stackGroups.ts),
-// each with its stages under it when it is open, under the page's Refresh and theme buttons. The
+// each with its stages under it when it is open, under the page's Refresh, theme and sign-out. The
 // folded groups and the open stacks are the parent's state, which a click asks to change.
 import { Component, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
@@ -12,6 +12,7 @@ import {
   ChevronRight,
   GitPullRequest,
   Layers,
+  LogOut,
   Moon,
   PanelLeftClose,
   RefreshCw,
@@ -20,7 +21,7 @@ import {
 } from "lucide";
 import { DashboardApi } from "./DashboardApi.ts";
 import { Icon } from "./Icon.ts";
-import { GetHealth, GetStacks, GetStages } from "./queries.ts";
+import { GetHealth, GetSession, GetStacks, GetStages } from "./queries.ts";
 import { DashboardRoute, stageRoute } from "./routes.ts";
 import { StackListState } from "../src/uiStateSchema.ts";
 import { type StackNode, stackTree } from "./stackGroups.ts";
@@ -83,6 +84,8 @@ const StackListDef = Html.component({
   restore: false,
   queries: {
     health: { query: GetHealth, args: () => ({}) },
+    // The gate's sign-out address. Without an answer the page has no sign-out.
+    session: { query: GetSession, args: () => ({}) },
     stacks: {
       query: GetStacks,
       args: () => ({}),
@@ -295,6 +298,8 @@ export const StackListNoDeps = StackListDef.make({
     const version = AsyncResult.isSuccess(health) ? health.value.stateStoreVersion : null;
     const loading = h.props.reading || AsyncResult.isInitial(result) || result.waiting;
     const theme = h.props.dark ? "Light theme" : "Dark theme";
+    const session = h.queries.session;
+    const signOut = AsyncResult.isSuccess(session) ? session.value.signOut : null;
     return h.nav
       .attr("aria-label", "Stacks")
       .class("pb-1")
@@ -307,9 +312,14 @@ export const StackListNoDeps = StackListDef.make({
           ControlButton(h, theme, StackListMessage.ClickedTheme()).children(
             Icon(h, h.props.dark ? Sun : Moon, "size-4"),
           ),
+          signOut !== null &&
+            h.a
+              .attrs({ href: signOut, "aria-label": "Sign out", title: "Sign out" })
+              .class("ml-auto p-1.5 hover:bg-muted")
+              .children(Icon(h, LogOut, "size-4")),
           h.props.diagramButton &&
             ControlButton(h, "Diagram", StackListMessage.ClickedDiagram())
-              .class("ml-auto")
+              .class(signOut === null && "ml-auto")
               .children(Icon(h, PanelLeftClose, "size-4")),
         ),
         AsyncResult.isFailure(result) &&
@@ -343,7 +353,7 @@ export const StackListNoDeps = StackListDef.make({
 
 export const StackList = StackListNoDeps.pipe(
   Component.provide(
-    Layer.mergeAll(GetHealth.layer, GetStacks.layer, GetStages.layer).pipe(
+    Layer.mergeAll(GetHealth.layer, GetSession.layer, GetStacks.layer, GetStages.layer).pipe(
       Layer.provide(DashboardApi.layerHttp),
     ),
   ),
