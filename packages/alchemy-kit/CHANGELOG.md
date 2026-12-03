@@ -6,6 +6,10 @@
   button and sign-out, which were in the header of the stage. Refresh now also reads the list of
   stacks, the stages of the open stacks and the version of the store again, with or without an open
   stage.
+- Sign out leaves the page for the gate's logout. Before, the page kept the click and the session
+  stayed.
+- On a phone the panes have no buttons to switch between them: a swipe does it. Live is in the top
+  right corner of the stage header.
 
 ## 0.13.0
 
