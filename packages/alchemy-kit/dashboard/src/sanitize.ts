@@ -3,40 +3,23 @@
 // `props` or output: each field of a row is read on its own, from an allowlist, into a `RowRecord`.
 // The Worker and the browser both build the stage payload from these records.
 import {
-  boxSubtitle,
   namespaceOf,
   readStateRow,
   stageDiagramFromRows,
   type DiagramBox,
+  type DiagramPart,
   type DiagramRow,
   type StateRow,
 } from "../../src/stack/StackDiagram.ts";
 import { deploymentRunOf, RUN_RECORD_KEYS } from "../../src/run-record/DeploymentRun.ts";
+import { isSecretValue, REDACTED, safeUrl, strings } from "../../src/stack/json.ts";
 import { resourceTypeUI } from "../../src/ui/ResourceTypeUI.ts";
 import * as Schema from "effect/Schema";
 import type { RowRecord, RunMeta, StagePayload } from "./schema.ts";
 
-/** The text that each secret value of the state becomes. */
-export const REDACTED = "__redacted__";
-
-/**
-The keys of an object that holds a secret value. Alchemy's `encodeState` writes a `Redacted` value as
-`{ "__redacted__": <value> }`; `@alchemy/Secret` marks a secret in the same way.
-
-@see https://github.com/alchemy-run/alchemy/blob/v2.0.0-beta.87/packages/alchemy/src/State/StateEncoding.ts
-*/
-const SECRET_MARKERS = [REDACTED, "@alchemy/Secret"];
-
 /** A JSON text of the state, with each secret value replaced by `REDACTED` while it parses. */
 export function parseWithoutSecretValues(text: string): unknown {
-  return JSON.parse(text, (_key, value: unknown) =>
-    typeof value === "object" &&
-    value !== null &&
-    !Array.isArray(value) &&
-    SECRET_MARKERS.some((marker) => marker in value)
-      ? REDACTED
-      : value,
-  );
+  return JSON.parse(text, (_key, value: unknown) => (isSecretValue(value) ? REDACTED : value));
 }
 
 const isRecord = Schema.is(Schema.Record(Schema.String, Schema.Unknown));
@@ -45,32 +28,6 @@ const readString = (record: Readonly<Record<string, unknown>>, key: string) => {
   const value = record[key];
   return typeof value === "string" ? value : null;
 };
-
-/**
-`value` as an http or https URL; null for any other value, and for a URL with a user name,
-password, query or fragment, which can carry a token.
-*/
-export function safeUrl(value: unknown): string | null {
-  if (
-    typeof value !== "string" ||
-    value.includes("?") ||
-    value.includes("#") ||
-    !URL.canParse(value)
-  ) {
-    return null;
-  }
-  const url = new URL(value);
-  if (
-    (url.protocol !== "https:" && url.protocol !== "http:") ||
-    url.username ||
-    url.password ||
-    url.search ||
-    url.hash
-  ) {
-    return null;
-  }
-  return `${url.origin}${url.pathname === "/" && !value.endsWith("/") ? "" : url.pathname}`;
-}
 
 const safeUrls = (values: readonly unknown[]) => [
   ...new Set(values.map(safeUrl).filter((url) => url !== null)),
@@ -134,8 +91,12 @@ const isRowHead = Schema.is(
   }),
 );
 
-const strings = (value: unknown) =>
-  Array.isArray(value) ? value.filter((item) => typeof item === "string") : [];
+/** `parts` with each link that `safeUrl` keeps. */
+const safeParts = (parts: readonly DiagramPart[]) =>
+  parts.map(({ label, items }) => ({
+    label,
+    items: items.map((item) => ({ ...item, href: safeUrl(item.href) })),
+  }));
 
 /** The allowlisted fields of a state row, as parsed by `parseWithoutSecretValues`. */
 export function rowRecord(row: StateRow): RowRecord {
@@ -153,22 +114,37 @@ export function rowRecord(row: StateRow): RowRecord {
     namespace: namespaceOf(record["namespace"]),
     downstream: strings(record["downstream"]),
     diagram: read && {
-      facts: read.facts.map(({ label, value, clock }) =>
-        clock ? { label, value, clock } : { label, value },
-      ),
+      removalPolicy: read.removalPolicy,
+      identity: safeUrl(read.identity),
+      // A route pattern has no link; an address whose link is not safe is left out.
+      addresses: read.addresses.flatMap(({ text, href }) => {
+        const safe = safeUrl(href);
+        return href !== null && safe === null ? [] : [{ text, href: safe }];
+      }),
+      providerName: read.providerName,
+      qualifier: read.qualifier,
+      schedules: read.schedules,
+      summary: read.summary,
+      parts: safeParts(read.parts),
+      variables: read.variables,
+      urlVariables: read.urlVariables.flatMap(({ name, origin }) => {
+        const safe = safeUrl(origin);
+        return safe === null ? [] : [{ name, origin: new URL(safe).origin }];
+      }),
+      facts: read.facts,
       dashboard:
         read.dashboard && dashboardHref
           ? { href: dashboardHref, label: read.dashboard.label }
           : null,
-      bindings: read.bindings.map(({ name, kind, icon, target, match }) => ({
+      bindings: read.bindings.map(({ name, kind, icon, target, detail, match }) => ({
         name,
         kind,
         icon,
         target,
+        detail,
         match: match && { types: match.types, values: match.values },
       })),
       targets: [...read.targets].sort(([a], [b]) => a.localeCompare(b)),
-      deploymentUrl: safeUrl(read.deploymentUrl),
       urls: safeUrls(read.urls),
       link: safeUrl(read.link),
     },
@@ -183,8 +159,17 @@ function diagramRow({ diagram, ...record }: RowRecord): DiagramRow | null {
       logicalId: record.logicalId,
       resourceType: record.resourceType,
       status: record.status,
-      downstream: record.downstream,
+      downstream: [...record.downstream],
       namespace: [...record.namespace],
+      removalPolicy: diagram.removalPolicy,
+      identity: diagram.identity,
+      addresses: [...diagram.addresses],
+      link: diagram.link,
+      providerName: diagram.providerName,
+      qualifier: diagram.qualifier,
+      schedules: [...diagram.schedules],
+      summary: diagram.summary,
+      parts: diagram.parts.map(({ label, items }) => ({ label, items: [...items] })),
       facts: [...diagram.facts],
       dashboard: diagram.dashboard,
       bindings: diagram.bindings.map((binding) => ({
@@ -195,22 +180,32 @@ function diagramRow({ diagram, ...record }: RowRecord): DiagramRow | null {
         },
       })),
       targets: new Map(diagram.targets),
-      deploymentUrl: diagram.deploymentUrl,
+      variables: [...diagram.variables],
+      urlVariables: [...diagram.urlVariables],
       urls: [...diagram.urls],
-      link: diagram.link,
     }
   );
 }
 
+const boxBinding = ({ name, kind, icon, target, detail, box }: DiagramBox["bindings"][number]) => ({
+  name,
+  kind,
+  icon,
+  target,
+  detail,
+  box: box?.id ?? null,
+});
+
 /**
-What the diagram reads of a row in a box: its facts, URLs, dashboard page, the names that bindings
-match it by, and its bindings with the box that each names.
+What the diagram reads of a row: the boxes that hold it, its summary, facts, URLs, dashboard page,
+the names that bindings match it by, and its bindings with the box that each names.
 */
-function diagramFields(place: { box: DiagramBox; row: DiagramRow } | undefined) {
-  const row = place?.row;
+function diagramFields(row: DiagramRow | undefined, boxes: readonly DiagramBox[]) {
+  const own = boxes.find((box) => box.rows.some((other) => other.fqn === row?.fqn));
   return {
-    box: place?.box.id ?? null,
-    facts: row?.facts.map(({ label, value }) => ({ label, value })) ?? [],
+    boxes: boxes.map((box) => box.id),
+    summary: row?.summary ?? null,
+    facts: row?.facts ?? [],
     urls: row?.urls ?? [],
     link: row?.link ?? null,
     dashboard: row?.dashboard ?? null,
@@ -220,13 +215,11 @@ function diagramFields(place: { box: DiagramBox; row: DiagramRow } | undefined) 
         .filter(([field, value]) => !(field === "jurisdiction" && value === "default"))
         .sort(([a], [b]) => a.localeCompare(b)),
     ),
-    bindings: (row?.bindings ?? []).map((binding) => ({
-      name: binding.name,
-      kind: binding.kind,
-      icon: binding.icon,
-      target: binding.target,
-      box: place?.box.bindings.find((other) => other.name === binding.name)?.box?.id ?? null,
-    })),
+    bindings: (row?.bindings ?? []).map((binding) =>
+      boxBinding(
+        own?.bindings.find((other) => other.name === binding.name) ?? { ...binding, box: null },
+      ),
+    ),
   };
 }
 
@@ -250,12 +243,19 @@ export function assembleStagePayload({
   const sorted = [...new Map(rows.map((row) => [row.fqn, row])).values()].sort((a, b) =>
     a.fqn.localeCompare(b.fqn),
   );
-  const diagram = stageDiagramFromRows(sorted.flatMap((row) => diagramRow(row) ?? []));
-  const boxOf = new Map(
-    diagram.boxes.flatMap((box) =>
-      [...box.rows, ...box.folded].map((row) => [row.fqn, { box, row }] as const),
-    ),
+  const diagramRows = new Map(
+    sorted.flatMap((record) => {
+      const row = diagramRow(record);
+      return row === null ? [] : [[row.fqn, row] as const];
+    }),
   );
+  const diagram = stageDiagramFromRows([...diagramRows.values()]);
+  const boxesOf = new Map<string, DiagramBox[]>();
+  for (const box of diagram.boxes) {
+    for (const { fqn } of [...box.rows, ...box.folded]) {
+      boxesOf.set(fqn, [...(boxesOf.get(fqn) ?? []), box]);
+    }
+  }
 
   const upstream = new Map<string, string[]>();
   for (const { fqn, downstream } of sorted) {
@@ -277,44 +277,37 @@ export function assembleStagePayload({
       namespace: row.namespace,
       downstream: [...row.downstream].sort(),
       upstream: (upstream.get(row.fqn) ?? []).sort(),
-      ...diagramFields(boxOf.get(row.fqn)),
+      ...diagramFields(diagramRows.get(row.fqn), boxesOf.get(row.fqn) ?? []),
     };
   });
 
   return {
     stack,
     stage,
-    resourceCount: resources.length,
     diagram: {
       boxes: diagram.boxes.map((box) => ({
         id: box.id,
         name: box.name,
         typeName: box.typeName,
-        subtitle: boxSubtitle(box),
+        qualifier: box.qualifier,
         resourceType: box.resourceType,
         category: box.category,
         icon: box.icon,
+        statuses: [...new Set(box.rows.map((row) => row.status))].sort(),
+        addresses: box.addresses,
+        schedules: box.schedules,
+        providerNames: box.providerNames,
+        parts: safeParts(box.parts),
         link: box.link,
         urls: box.urls,
         namespace: box.namespace,
-        statuses: [...new Set(box.rows.map((row) => row.status))].sort(),
-        schedule: box.rows.flatMap((row) => row.facts).find((fact) => fact.clock)?.value ?? null,
         rows: box.rows.map((row) => row.fqn),
         folded: box.folded.map((row) => row.fqn),
-        bindings: box.bindings.map((binding) => ({
-          name: binding.name,
-          kind: binding.kind,
-          icon: binding.icon,
-          target: binding.target,
-          box: binding.box?.id ?? null,
-        })),
+        bindings: box.bindings.map(boxBinding),
+        variables: box.variables,
+        urlVariables: box.urlVariables,
       })),
-      lines: diagram.lines.map((line) => ({
-        a: line.a.id,
-        b: line.b.id,
-        from: line.from?.id ?? null,
-        labels: line.labels,
-      })),
+      lines: diagram.lines.map(({ from, to, labels }) => ({ from: from.id, to: to.id, labels })),
     },
     resources,
     outputUrls,

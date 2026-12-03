@@ -19,7 +19,37 @@ const BindingFields = {
   kind: Schema.String,
   icon: Icon,
   target: Schema.NullOr(Schema.String),
+  detail: Schema.NullOr(Schema.String),
 };
+
+const Facts = Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String }));
+
+/** Where a box is reached. A route pattern has no `href`. */
+const Addresses = Schema.Array(
+  Schema.Struct({ text: Schema.String, href: Schema.NullOr(Schema.String) }),
+);
+
+/** A line of what belongs to a box. An item with an `fqn` stands for that row. */
+const Parts = Schema.Array(
+  Schema.Struct({
+    label: Schema.String,
+    items: Schema.Array(
+      Schema.Struct({
+        name: Schema.NullOr(Schema.String),
+        note: Schema.NullOr(Schema.String),
+        href: Schema.NullOr(Schema.String),
+        fqn: Schema.NullOr(Schema.String),
+        status: Schema.NullOr(Schema.String),
+      }),
+    ),
+  }),
+);
+
+/** The names of the variables of a row or a box, never a value. */
+const Variables = Schema.Array(Schema.Struct({ name: Schema.String, secret: Schema.Boolean }));
+
+/** The variables that hold a URL and are no secret, each with only the origin of its URL. */
+const UrlVariables = Schema.Array(Schema.Struct({ name: Schema.String, origin: Schema.String }));
 
 /**
 A row of a stage: the allowlisted fields of its state, and `diagram`, what the diagram reads of it,
@@ -36,13 +66,17 @@ export const RowRecord = Schema.Struct({
   downstream: Strings,
   diagram: Schema.NullOr(
     Schema.Struct({
-      facts: Schema.Array(
-        Schema.Struct({
-          label: Schema.String,
-          value: Schema.String,
-          clock: Schema.optionalKey(Schema.Literal(true)),
-        }),
-      ),
+      removalPolicy: Schema.NullOr(Schema.Literals(["retain", "destroy", "protect"])),
+      identity: Schema.NullOr(Schema.String),
+      addresses: Addresses,
+      providerName: Schema.NullOr(Schema.String),
+      qualifier: Schema.NullOr(Schema.String),
+      schedules: Strings,
+      summary: Schema.NullOr(Schema.String),
+      parts: Parts,
+      variables: Variables,
+      urlVariables: UrlVariables,
+      facts: Facts,
       dashboard: Dashboard,
       bindings: Schema.Array(
         Schema.Struct({
@@ -51,7 +85,6 @@ export const RowRecord = Schema.Struct({
         }),
       ),
       targets: Schema.Array(Pair),
-      deploymentUrl: Schema.NullOr(Schema.String),
       urls: Strings,
       link: Schema.NullOr(Schema.String),
     }),
@@ -80,22 +113,32 @@ const OutputFields = {
 
 const BoxBinding = Schema.Struct({ ...BindingFields, box: Schema.NullOr(Schema.String) });
 
+/**
+A box in the order it shows: its name and type, where it is reached and what starts it, its names at
+the provider, then what belongs to it. `statuses` are those of its own rows (`rows`); a row that
+belongs to it (`folded`) says a status that is not finished on its item in `parts`.
+*/
 const DiagramBox = Schema.Struct({
   id: Schema.String,
   name: Schema.String,
   typeName: Schema.String,
-  subtitle: Schema.String,
+  qualifier: Schema.NullOr(Schema.String),
   resourceType: Schema.String,
   category: Category,
   icon: Icon,
+  statuses: Strings,
+  addresses: Addresses,
+  schedules: Strings,
+  providerNames: Strings,
+  parts: Parts,
   link: Schema.NullOr(Schema.String),
   urls: Strings,
   namespace: Strings,
-  statuses: Strings,
-  schedule: Schema.NullOr(Schema.String),
   rows: Strings,
   folded: Strings,
   bindings: Schema.Array(BoxBinding),
+  variables: Variables,
+  urlVariables: UrlVariables,
 });
 export type DiagramBoxPayload = typeof DiagramBox.Type;
 
@@ -110,8 +153,10 @@ const ResourceSummary = Schema.Struct({
   namespace: Strings,
   downstream: Strings,
   upstream: Strings,
-  box: Schema.NullOr(Schema.String),
-  facts: Schema.Array(Schema.Struct({ label: Schema.String, value: Schema.String })),
+  /** The boxes that hold the row: its own box, or each box it belongs to. */
+  boxes: Strings,
+  summary: Schema.NullOr(Schema.String),
+  facts: Facts,
   urls: Strings,
   link: Schema.NullOr(Schema.String),
   dashboard: Dashboard,
@@ -124,21 +169,14 @@ const StageFields = { stack: Schema.String, stage: Schema.String };
 
 /**
 A whole stage. `diagram` is `stageDiagram` of `@samebase/alchemy-kit/stack` as JSON: boxes and lines name
-boxes by id and rows by fqn. `resources` has one summary for each row, in fqn order.
+boxes by id and rows by fqn, and the box `from` of a line uses the box `to`. `resources` has one
+summary for each row, in fqn order.
 */
 export const StagePayload = Schema.Struct({
   ...StageFields,
-  resourceCount: Schema.Number,
   diagram: Schema.Struct({
     boxes: Schema.Array(DiagramBox),
-    lines: Schema.Array(
-      Schema.Struct({
-        a: Schema.String,
-        b: Schema.String,
-        from: Schema.NullOr(Schema.String),
-        labels: Strings,
-      }),
-    ),
+    lines: Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String, labels: Strings })),
   }),
   resources: Schema.Array(ResourceSummary),
   ...OutputFields,

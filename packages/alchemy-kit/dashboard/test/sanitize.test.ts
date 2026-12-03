@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vite-plus/test";
 import { FIXTURE_SECRETS, FIXTURE_STACKS, type FixtureStage } from "../dev/fixtures.ts";
 import { MOCK_TOKEN, mockStateStore, serveDashboard, storeClient } from "../dev/mockStateStore.ts";
-import { parseWithoutSecretValues, safeUrl, stageOutput } from "../src/sanitize.ts";
+import { parseWithoutSecretValues, stageOutput } from "../src/sanitize.ts";
+import { safeUrl } from "../../src/stack/json.ts";
 import { StageAnswer, type StagePayload } from "../src/schema.ts";
 import * as Schema from "effect/Schema";
 
@@ -77,12 +78,18 @@ describe("GET /api/stage", () => {
       ["acme/platform/api", "pr-12"],
       ["acme/web", "prod"],
       ["acme/fleet", "prod"],
+      ["acme/accounts", "prod"],
+      ["acme/accounts", "pr-7"],
+      ["acme/library", "prod"],
+      ["acme/mail", "prod"],
     ] as const) {
       const text = await stageText(stack, stage);
       for (const secret of [...FIXTURE_SECRETS, MOCK_TOKEN, "__redacted__", "@alchemy/Secret"]) {
         expect(text).not.toContain(secret);
       }
-      expect(text).not.toMatch(/"(attr|props|output|env|text|bindings":\[\{"sid)"/);
+      expect(text).not.toMatch(
+        /"(attr|props|output|env|bindings":\[\{"sid)"|"type":"(plain|secret)_text"/,
+      );
     }
   });
 
@@ -125,7 +132,7 @@ describe("GET /api/stage", () => {
 
   it("gives the diagram's boxes and lines by id", async () => {
     const payload = await payloadOf("acme/platform/api", "prod");
-    expect(payload.resourceCount).toBe(7);
+    expect(payload.resources).toHaveLength(7);
     expect(payload.diagram.boxes.map((box) => box.id).sort()).toEqual([
       "Api",
       "Cache",
@@ -137,14 +144,36 @@ describe("GET /api/stage", () => {
     const api = payload.diagram.boxes.find((box) => box.id === "Api");
     expect(api?.link).toBe("https://api.acme.dev");
     expect(api?.bindings.find((binding) => binding.name === "UPLOADS")?.box).toBe("Uploads");
-    // Value bindings, such as the plain text API_KEY, are no bindings of the box.
+    // Value bindings, such as the plain text API_KEY, are variables of the box, by name only.
     expect(api?.bindings.map((binding) => binding.name)).not.toContain("API_KEY");
+    expect(api?.variables).toEqual([
+      { name: "API_KEY", secret: false },
+      { name: "STRIPE_KEY", secret: true },
+    ]);
     expect(payload.diagram.lines).toContainEqual({
-      a: "Api",
-      b: "Jobs/Worker",
-      from: null,
-      labels: ["shared secret"],
+      from: "Api",
+      to: "Uploads",
+      labels: ["UPLOADS"],
     });
+    // The two Workers share the row `Session`: it belongs to both, and that makes no line.
+    expect(payload.resources.find((resource) => resource.fqn === "Session")?.boxes).toEqual([
+      "Api",
+      "Jobs/Worker",
+    ]);
+    expect(payload.diagram.lines.filter((line) => line.to === "Jobs/Worker")).toEqual([]);
+  });
+
+  it("gives only the origin of a URL variable, and a status of a row that belongs to a box", async () => {
+    const { diagram } = await payloadOf("acme/accounts", "pr-7");
+    const site = diagram.boxes.find((box) => box.id === "Site");
+    expect(site?.urlVariables).toEqual([
+      { name: "ISSUER_URL", origin: "https://auth.acme.dev" },
+      { name: "SITE_URL", origin: "https://quick-finch-88.convex.site" },
+      { name: "WEBHOOK_URL", origin: "https://hooks.acme.dev" },
+    ]);
+    expect(site?.parts.find((part) => part.label === "Identity Broker Client")?.items).toEqual([
+      { name: null, note: "github, google", href: null, fqn: "Client", status: "creating" },
+    ]);
   });
 
   it("summarizes each row from its allowlisted fields", async () => {
@@ -155,7 +184,7 @@ describe("GET /api/stage", () => {
       type: "Cloudflare.Queues.Queue",
       namespace: ["Jobs"],
       downstream: ["Api", "Jobs/Worker"],
-      box: "Jobs/Queue 50%",
+      boxes: ["Jobs/Queue 50%"],
       names: { queueName: "acme-jobs-pr-12" },
     });
     const worker = payload.resources.find((resource) => resource.fqn === "Jobs/Worker");

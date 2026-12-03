@@ -150,7 +150,16 @@ describe("the dashboard API", () => {
   it("lists stacks and the stages of a stack whose name holds /", async () => {
     const stacks = await call("/api/stacks");
     expect(stacks.body).toEqual({
-      stacks: ["acme/fleet", "acme/platform/api", "acme/web", "empty", "tools/nightly"],
+      stacks: [
+        "acme/accounts",
+        "acme/fleet",
+        "acme/library",
+        "acme/mail",
+        "acme/platform/api",
+        "acme/web",
+        "empty",
+        "tools/nightly",
+      ],
     });
     expect(stacks.headers.get("cache-control")).toBe("no-store");
     const stages = await call(`/api/stages?stack=${encodeURIComponent("acme/platform/api")}`);
@@ -164,7 +173,6 @@ describe("the dashboard API", () => {
       complete: true,
       stack: "acme/platform/api",
       stage: "prod",
-      resourceCount: 7,
     });
     expect(Schema.is(StageAnswer)(body)).toBe(true);
   });
@@ -296,21 +304,15 @@ describe("the dashboard API", () => {
       outputUrls: first.outputUrls,
       run: first.run,
     });
-    expect(payload.resourceCount).toBe(65);
+    expect(payload.resources).toHaveLength(65);
     expect(payload.diagram.boxes).toHaveLength(65);
     expect(payload.diagram.lines).toHaveLength(64);
     expect(payload.diagram.lines).toContainEqual({
-      a: "Worker 31",
-      b: "Cache 31",
       from: "Worker 31",
+      to: "Cache 31",
       labels: ["CACHE"],
     });
-    expect(payload.diagram.lines).toContainEqual({
-      a: "Worker 00",
-      b: "Db",
-      from: "Worker 00",
-      labels: ["DB"],
-    });
+    expect(payload.diagram.lines).toContainEqual({ from: "Worker 00", to: "Db", labels: ["DB"] });
     // The batches give the payload that all rows read at once give.
     const states = fleetStage(32).map((row) => ({
       fqn: row.fqn,

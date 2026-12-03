@@ -56,6 +56,13 @@ const BOX_CATEGORIES = new Set<ResourceCategory>([
   "cdn",
 ]);
 
+/**
+What Alchemy does with a resource when its stack is destroyed.
+
+@see https://github.com/alchemy-run/alchemy/blob/v2.0.0-beta.87/packages/alchemy/src/RemovalPolicy.ts
+*/
+const REMOVAL_POLICIES = ["retain", "destroy", "protect"] as const;
+
 const SETTLED = new Set(["created", "updated"]);
 
 /** Whether `status` is one that Alchemy writes to a row after its last apply finished. */
@@ -87,7 +94,8 @@ export function readStateRow({ fqn, state }: StateRow) {
   const record = asRecord(state);
   const attr = asRecord(record["attr"]);
   const props = asRecord(record["props"]);
-  const removalPolicy = readString(record, "removalPolicy") ?? null;
+  const removalPolicy =
+    REMOVAL_POLICIES.find((policy) => policy === record["removalPolicy"]) ?? null;
   const { facts, ...resource } = readResource(resourceType, { attr, props });
   const variables = rowVariables({ attr, props, bindings: record["bindings"] });
   return {
@@ -97,7 +105,6 @@ export function readStateRow({ fqn, state }: StateRow) {
     status,
     downstream,
     namespace: namespaceOf(record["namespace"]),
-    /** `retain`, `destroy` or `protect`. */
     removalPolicy,
     ...resource,
     facts: [
