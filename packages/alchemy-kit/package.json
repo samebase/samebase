@@ -1,6 +1,6 @@
 {
   "name": "@samebase/alchemy-kit",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "A kit of parts for Alchemy v2: a self-hosted dashboard for the stacks in a Cloudflare state store, a state store on a branch of a GitHub repository with sealed secrets, a run record in each stage output, and a name and icon for each resource type",
   "keywords": [
     "alchemy",
@@ -39,6 +39,7 @@
   "exports": {
     "./dashboard": "./dashboard/src/index.ts",
     "./dashboard/cloudflare": "./dashboard/src/cloudflare.ts",
+    "./dashboard/worker": "./dashboard/src/worker.ts",
     "./github-state": "./src/github-state/GitHubState.ts",
     "./deployment-run": "./src/run-record/DeploymentRun.ts",
     "./run-record": "./src/run-record/RunRecord.ts",
@@ -58,6 +59,10 @@
       "./dashboard/cloudflare": {
         "types": "./lib/dashboard/cloudflare.d.ts",
         "import": "./lib/dashboard/cloudflare.js"
+      },
+      "./dashboard/worker": {
+        "types": "./lib/dashboard/worker.d.ts",
+        "import": "./lib/dashboard/worker.js"
       },
       "./github-state": {
         "types": "./lib/github-state.d.ts",

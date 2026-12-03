@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit --project tsconfig.json",
-    "lint": "pnpm --dir ../.. exec vp lint --tsconfig apps/alchemy-dashboard-example/tsconfig.json --report-unused-disable-directives apps/alchemy-dashboard-example/alchemy.run.ts apps/alchemy-dashboard-example/src",
+    "lint": "pnpm --dir ../.. exec vp lint --tsconfig apps/alchemy-dashboard-example/tsconfig.json --report-unused-disable-directives apps/alchemy-dashboard-example/alchemy.run.ts",
     "check": "pnpm run typecheck && pnpm run lint",
     "deploy": "pnpm --filter @samebase/alchemy-kit run dashboard:build && alchemy deploy",
     "destroy": "alchemy destroy"

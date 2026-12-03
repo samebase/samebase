@@ -1,6 +1,5 @@
 {
-  // The Alchemy stack, which runs in Node, and the dashboard Worker's class, which runs in Node at
-  // deploy and in workerd. The class uses no Node API.
+  // The Alchemy stack, which runs in Node.
   "compilerOptions": {
     "target": "ES2023",
     "module": "NodeNext",
@@ -20,5 +19,5 @@
     "skipLibCheck": true,
     "isolatedModules": true
   },
-  "include": ["alchemy.run.ts", "src"]
+  "include": ["alchemy.run.ts"]
 }

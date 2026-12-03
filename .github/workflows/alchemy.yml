@@ -13,8 +13,8 @@
 #
 # The Alchemy dashboard, the stack in apps/alchemy-dashboard-example/alchemy.run.ts with the name
 # samebase/samebase/apps/alchemy-dashboard-example, runs through the shared workflow in the same
-# way: the Worker `alchemy-dashboard-main` at `prod`, and `alchemy-dashboard-pr-<number>` for a pull
-# request that changes the dashboard.
+# way: the Worker `alchemy-dashboard-main` at `prod`, the DASHBOARD_NAME of its job, and the default
+# name `alchemy-dashboard-pr-<number>` for a pull request that changes the dashboard.
 name: Alchemy
 
 on:
@@ -229,7 +229,9 @@ jobs:
 
   # The dashboard for the account's state store. Cloudflare Access lets in the members of the
   # account, so the token also needs Access: Apps and Policies Edit and Access: Identity Providers
-  # Read.
+  # Read. DASHBOARD_NAME has a value only at `prod`: the default name there, `alchemy-dashboard`,
+  # belongs to the stack of the repository samebase/alchemy-dashboard. A pull request leaves it
+  # empty and gets the default name, `alchemy-dashboard-pr-<number>`.
   alchemy-dashboard-example:
     name: Alchemy dashboard
     uses: ./.github/workflows/alchemy-deploy.yml
@@ -244,6 +246,7 @@ jobs:
       ALCHEMY_ENV: |
         CLOUDFLARE_API_TOKEN=${{ secrets.CLOUDFLARE_API_TOKEN }}
         CLOUDFLARE_ACCOUNT_ID=${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        DASHBOARD_NAME=${{ github.event_name != 'pull_request' && 'alchemy-dashboard-main' || '' }}
 
   fork:
     name: Skip the preview of a fork
