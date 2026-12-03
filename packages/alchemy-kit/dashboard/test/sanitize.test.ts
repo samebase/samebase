@@ -41,10 +41,17 @@ describe("parseWithoutSecretValues", () => {
           a: { __redacted__: "one" },
           b: [{ "@alchemy/Secret": { inner: "two" } }],
           c: { d: { __redacted__: { __redacted__: "three" } } },
+          sealed: { __sealed__: "four" },
           plain: "kept",
         }),
       ),
-    ).toEqual({ a: "__redacted__", b: ["__redacted__"], c: { d: "__redacted__" }, plain: "kept" });
+    ).toEqual({
+      a: "__redacted__",
+      b: ["__redacted__"],
+      c: { d: "__redacted__" },
+      sealed: "__redacted__",
+      plain: "kept",
+    });
   });
 });
 

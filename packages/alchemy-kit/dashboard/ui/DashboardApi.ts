@@ -9,6 +9,7 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { assembleStagePayload } from "../src/sanitize.ts";
 import {
+  Health,
   Session,
   StageAnswer,
   StageRows,
@@ -136,6 +137,7 @@ export class DashboardApi extends Context.Service<
   DashboardApi,
   {
     readonly session: Effect.Effect<typeof Session.Type, ApiError>;
+    readonly health: Effect.Effect<typeof Health.Type, ApiError>;
     readonly stacks: Effect.Effect<typeof Stacks.Type, ApiError>;
     readonly stages: (stack: string) => Effect.Effect<typeof Stages.Type, ApiError>;
     /**
@@ -164,6 +166,7 @@ export class DashboardApi extends Context.Service<
       const stages = new Map<string, { etags: string; payload: StagePayload }>();
       return DashboardApi.of({
         session: getJson(client, "/api/session", Session),
+        health: getJson(client, "/api/health", Health),
         stacks: getJson(client, "/api/stacks", Stacks),
         stages: (stack) => getJson(client, "/api/stages", Stages, { stack }),
         uiState: getJson(client, "/api/ui-state", UiStateAnswer),

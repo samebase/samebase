@@ -1,6 +1,6 @@
 {
   "name": "@samebase/alchemy-kit",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "A kit of parts for Alchemy v2: a self-hosted dashboard for the stacks in a Cloudflare state store, a state store on a branch of a GitHub repository with sealed secrets, a run record in each stage output, and a name and icon for each resource type",
   "keywords": [
     "alchemy",

@@ -18,7 +18,7 @@ import {
 } from "lucide";
 import { DashboardApi } from "./DashboardApi.ts";
 import { Icon } from "./Icon.ts";
-import { GetStacks, GetStages } from "./queries.ts";
+import { GetHealth, GetStacks, GetStages } from "./queries.ts";
 import { DashboardRoute, stageRoute } from "./routes.ts";
 import { StackListState } from "../src/uiStateSchema.ts";
 import { type StackNode, stackTree } from "./stackGroups.ts";
@@ -69,6 +69,7 @@ const StackListDef = Html.component({
   // After a reload of an entry, the start runs again as on any load.
   restore: false,
   queries: {
+    health: { query: GetHealth, args: () => ({}) },
     stacks: {
       query: GetStacks,
       args: () => ({}),
@@ -291,6 +292,8 @@ export const StackListNoDeps = StackListDef.make({
     const result = h.queries.stacks;
     const stacks = AsyncResult.isSuccess(result) ? result.value.stacks : null;
     const shown = (stacks ?? []).filter(matches);
+    const health = h.queries.health;
+    const version = AsyncResult.isSuccess(health) ? health.value.stateStoreVersion : null;
     return h.nav
       .attr("aria-label", "Stacks")
       .class("pb-1")
@@ -340,12 +343,18 @@ export const StackListNoDeps = StackListDef.make({
             ),
           ),
         ),
+        version !== null &&
+          h.p
+            .class("px-3 py-2 text-xs text-muted-foreground")
+            .children(`State store version ${version}`),
       );
   },
 });
 
 export const StackList = StackListNoDeps.pipe(
   Component.provide(
-    Layer.mergeAll(GetStacks.layer, GetStages.layer).pipe(Layer.provide(DashboardApi.layerHttp)),
+    Layer.mergeAll(GetHealth.layer, GetStacks.layer, GetStages.layer).pipe(
+      Layer.provide(DashboardApi.layerHttp),
+    ),
   ),
 );

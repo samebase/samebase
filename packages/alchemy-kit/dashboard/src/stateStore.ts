@@ -31,8 +31,11 @@ export const stateStoreSecretName = (stateStoreWorker: string) =>
     ? "AlchemyStateStoreToken"
     : `AlchemyStateStoreToken_${stateStoreWorker.replace(/[^A-Za-z0-9_]/g, "_")}`;
 
-/** The versions of the store's contract that this client reads: the store answers `/version` with one. */
-const SUPPORTED_VERSIONS: ReadonlySet<number> = new Set([7, 8]);
+/**
+The versions of the store's contract that this client reads: the store answers `/version` with one.
+Version 9, of Alchemy 2.0.0-beta.88, has the routes of version 8.
+*/
+const SUPPORTED_VERSIONS: ReadonlySet<number> = new Set([7, 8, 9]);
 
 /**
 The stack that older Alchemy versions deployed the store with. A version 8 store refuses every

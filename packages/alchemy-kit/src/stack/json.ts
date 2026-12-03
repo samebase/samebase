@@ -25,11 +25,13 @@ export const REDACTED = "__redacted__";
 
 /**
 The keys of an object that holds a secret value. Alchemy's `encodeState` writes a `Redacted` value as
-`{ "__redacted__": <value> }`; `@alchemy/Secret` marks a secret in the same way.
+`{ "__redacted__": <value> }`; `@alchemy/Secret` marks a secret in the same way. With a
+`StateEncryption`, Alchemy 2.0.0-beta.88 stores a secret as `{ "__sealed__": <ciphertext> }`.
 
-@see https://github.com/alchemy-run/alchemy/blob/v2.0.0-beta.87/packages/alchemy/src/State/StateEncoding.ts
+@see https://github.com/alchemy-run/alchemy/blob/v2.0.0-beta.88/packages/alchemy/src/State/StateEncoding.ts
+@see https://github.com/alchemy-run/alchemy/blob/v2.0.0-beta.88/packages/alchemy/src/State/StateEncryption.ts
 */
-const SECRET_MARKERS = [REDACTED, "@alchemy/Secret"];
+const SECRET_MARKERS = [REDACTED, "@alchemy/Secret", "__sealed__"];
 
 /**
 A secret value of the state in each form a reader gives it: an Effect `Redacted` from Alchemy's State

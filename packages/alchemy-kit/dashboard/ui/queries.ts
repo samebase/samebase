@@ -3,8 +3,21 @@
 import { Query } from "@effect/ui";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { Session, StagePayload, Stacks, Stages } from "../src/schema.ts";
+import { Health, Session, StagePayload, Stacks, Stages } from "../src/schema.ts";
 import { ApiError, DashboardApi } from "./DashboardApi.ts";
+
+export class GetHealth extends Query.Service<GetHealth>()("dashboard/GetHealth", {
+  success: Health,
+  error: ApiError,
+  staleTime: "Infinity",
+}) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function* () {
+      const api = yield* DashboardApi;
+      return () => api.health;
+    }),
+  );
+}
 
 export class GetSession extends Query.Service<GetSession>()("dashboard/GetSession", {
   success: Session,
