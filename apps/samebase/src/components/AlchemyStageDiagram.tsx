@@ -64,8 +64,7 @@ function layoutDiagram(
     }
   }
   const lines = diagramLines.map((line, index) => {
-    const dependent = line.from === line.b ? line.b : line.a;
-    const other = dependent === line.a ? line.b : line.a;
+    const { from: dependent, to: other } = line;
     const reversed = other.urls.length > 0 && dependent.urls.length === 0;
     const [source, target] = reversed ? [other, dependent] : [dependent, other];
     graph.setEdge(source.id, target.id, {});
@@ -73,7 +72,7 @@ function layoutDiagram(
       id: `line-${index}`,
       source: source.id,
       target: target.id,
-      arrow: line.from === null ? null : reversed ? "start" : "end",
+      arrow: reversed ? "start" : "end",
       labels: line.labels,
     };
   });
@@ -260,7 +259,7 @@ function DiagramBoxView({
   onToggle: () => void;
   onHover: (hovered: boolean) => void;
 }) {
-  const schedule = box.rows.flatMap((row) => row.facts).find((fact) => fact.clock)?.value;
+  const schedule = box.schedules.join(", ");
   const unsettled = [
     ...new Set(box.rows.map((row) => row.status).filter((status) => !SETTLED.has(status))),
   ];

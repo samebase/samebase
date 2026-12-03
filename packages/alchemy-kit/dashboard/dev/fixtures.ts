@@ -9,9 +9,28 @@ export const FIXTURE_SECRETS = [
   "fixture-alchemy-secret-marker",
   "fixture-output-session-secret",
   "fixture-query-token",
+  "fixture-env-group-key",
+  "fixture-client-secret",
+  "fixture-api-token-value",
+  "alerts@fixture-secret.example",
+  "fixture-alert-query-text",
+  "fixture-url-path-token",
 ] as const;
 
-const [stripeKey, sharedSecret, plainKey, markedSecret, outputSecret, queryToken] = FIXTURE_SECRETS;
+const [
+  stripeKey,
+  sharedSecret,
+  plainKey,
+  markedSecret,
+  outputSecret,
+  queryToken,
+  groupKey,
+  clientSecret,
+  tokenValue,
+  alertEmail,
+  alertQuery,
+  pathToken,
+] = FIXTURE_SECRETS;
 
 const ACCOUNT = "0123456789abcdef0123456789abcdef";
 
@@ -30,19 +49,34 @@ type Row = {
   namespace?: readonly string[];
   downstream?: readonly string[];
   bindings?: readonly Record<string, unknown>[];
+  /** A binding group that holds variables, as `Worker.env` groups do. */
+  env?: Record<string, unknown>;
+  removalPolicy?: "retain" | "destroy" | "protect";
   props?: Record<string, unknown>;
   attr?: Record<string, unknown>;
 };
 
-const row = ({ fqn, status = "created", namespace: ids = [], downstream = [], ...rest }: Row) => ({
+const row = ({
+  fqn,
+  status = "created",
+  namespace: ids = [],
+  downstream = [],
+  removalPolicy = "destroy",
+  env,
+  ...rest
+}: Row) => ({
   ...rest,
   fqn,
   instanceId: `instance-${fqn.replace(/[^A-Za-z0-9]/g, "-").toLowerCase()}`,
   status,
   providerVersion: 1,
+  removalPolicy,
   namespace: namespace(ids),
   downstream,
-  bindings: rest.bindings === undefined ? [] : [{ sid: "env", data: { bindings: rest.bindings } }],
+  bindings: [
+    ...(rest.bindings === undefined ? [] : [{ sid: "env", data: { bindings: rest.bindings } }]),
+    ...(env === undefined ? [] : [{ sid: "keys", data: { env } }]),
+  ],
 });
 
 const worker = (name: string, extra: Record<string, unknown> = {}) => ({
@@ -145,6 +179,457 @@ const apiStage = (stage: string) => {
     }),
   ];
 };
+
+const secret = (value: string) => ({ __redacted__: value });
+
+const convex = (name: string, extra: Record<string, unknown>) => ({
+  name,
+  projectId: 4100,
+  url: `https://${name}.convex.cloud`,
+  siteUrl: `https://${name}.convex.site`,
+  ...extra,
+});
+
+const random = (logicalId: string, downstream: readonly string[], ids: readonly string[] = []) =>
+  row({
+    fqn: [...ids, logicalId].join("/"),
+    logicalId,
+    resourceType: "Alchemy.Random",
+    namespace: ids,
+    downstream,
+    attr: { text: secret(sharedSecret) },
+  });
+
+const convexProject = (slug: string, downstream: readonly string[]) =>
+  row({
+    fqn: "Project",
+    logicalId: "Project",
+    resourceType: "Convex.Project",
+    removalPolicy: "retain",
+    downstream,
+    props: { slug },
+    attr: { name: slug, slug, projectId: 4100, teamId: 77 },
+  });
+
+const HUB_URL = "https://auth.acme.dev";
+
+const identityClient = (status: string, redirect: string) =>
+  row({
+    fqn: "Client",
+    logicalId: "Client",
+    resourceType: "IdentityBroker.Client",
+    status,
+    downstream: ["Site"],
+    props: { broker: { issuer: HUB_URL }, key: secret(groupKey) },
+    attr: {
+      app: "acme-accounts",
+      clientId: "client-acme-accounts",
+      clientSecret: secret(clientSecret),
+      connectors: ["github", "google"],
+      deploymentType: "production",
+      issuer: HUB_URL,
+      redirectUris: [`${redirect}/api/auth/callback`],
+      registrationAccessToken: secret(tokenValue),
+      registrationClientUri: `${HUB_URL}/register/client-acme-accounts`,
+      status: "active",
+    },
+  });
+
+const HUB_STORE_SECRETS = [
+  "HUB_CLOUDFLARE_CLIENT_ID",
+  "HUB_CLOUDFLARE_CLIENT_SECRET",
+  "HUB_CONVEX_CLIENT_ID",
+  "HUB_CONVEX_CLIENT_SECRET",
+  "HUB_GITHUB_APP_CLIENT_ID",
+  "HUB_GITHUB_APP_CLIENT_SECRET",
+  "HUB_GITHUB_CLIENT_ID",
+  "HUB_GITHUB_CLIENT_SECRET",
+  "HUB_GOOGLE_CLIENT_ID",
+  "HUB_GOOGLE_CLIENT_SECRET",
+  "HUB_SIGNING_KEYS",
+];
+
+const HUB_KEYS = ["HUB_DEVELOPMENT_KEY", "HUB_PREVIEW_KEY", "HUB_PRODUCTION_KEY"];
+
+/**
+A sign-in Worker and the Convex app that signs in with it: many Secrets Store bindings, three
+random keys, and the rows of the app that are no box (a project, a client, an API token).
+*/
+export const accountsStage = () => [
+  row({
+    fqn: "Hub",
+    logicalId: "Hub",
+    resourceType: "Cloudflare.Worker",
+    props: {
+      name: "acme-accounts-hub",
+      compatibility: { date: "2026-10-28", flags: ["global_fetch_strictly_public"] },
+      observability: { enabled: true },
+      env: {},
+    },
+    attr: worker("acme-accounts-hub", { url: HUB_URL, urls: [HUB_URL], secretNames: HUB_KEYS }),
+    bindings: [
+      { type: "durable_object_namespace", name: "Hub", className: "Hub" },
+      ...HUB_STORE_SECRETS.map((name) => ({
+        type: "secrets_store_secret",
+        name,
+        secretName: name,
+        storeId: "st",
+      })),
+    ],
+    env: Object.fromEntries(HUB_KEYS.map((name) => [name, secret(groupKey)])),
+  }),
+  random("HubDevelopmentKey", ["Hub"]),
+  random("HubPreviewKey", ["Hub"]),
+  random("HubProductionKey", ["Client", "Hub"]),
+  identityClient("updated", "https://calm-heron-512.convex.site"),
+  convexProject("acme-accounts", ["Site"]),
+  row({
+    fqn: "EmailToken",
+    logicalId: "EmailToken",
+    resourceType: "Cloudflare.ApiToken.AccountApiToken",
+    removalPolicy: "retain",
+    downstream: ["Site"],
+    props: {
+      name: "acme accounts email sending",
+      policies: [
+        {
+          effect: "allow",
+          permissionGroups: ["Email Sending Write"],
+          resources: { [`com.cloudflare.api.account.${ACCOUNT}`]: "*" },
+        },
+      ],
+    },
+    attr: {
+      tokenId: "token-acme-accounts",
+      name: "acme accounts email sending",
+      status: "active",
+      value: secret(tokenValue),
+      accountId: ACCOUNT,
+    },
+  }),
+  row({
+    fqn: "Site",
+    logicalId: "Site",
+    resourceType: "Convex.Deployment",
+    status: "updated",
+    removalPolicy: "retain",
+    props: {
+      env: {
+        COMMIT: "8af3c5b7932c528939cbc7aa0597b1fc36c8dc83",
+        ISSUER_URL: HUB_URL,
+        CLIENT_ID: "client-acme-accounts",
+        CLIENT_SECRET: secret(clientSecret),
+        EMAIL_ACCOUNT_ID: ACCOUNT,
+        EMAIL_API_TOKEN: secret(tokenValue),
+      },
+    },
+    attr: convex("calm-heron-512", {
+      type: "prod",
+      envNames: [
+        "CLIENT_ID",
+        "CLIENT_SECRET",
+        "COMMIT",
+        "EMAIL_ACCOUNT_ID",
+        "EMAIL_API_TOKEN",
+        "ISSUER_URL",
+      ],
+    }),
+  }),
+  row({
+    fqn: "Proxy",
+    logicalId: "Proxy",
+    resourceType: "Cloudflare.Worker",
+    removalPolicy: "retain",
+    attr: worker("acme-accounts-proxy", {
+      url: undefined,
+      urls: [],
+      routes: [
+        {
+          id: "route-1",
+          pattern: "e.example.com/*",
+          zoneId: "zone-1",
+          url: "https://e.example.com",
+        },
+      ],
+    }),
+  }),
+];
+
+/**
+A preview of the app alone: its sign-in Worker is in no row of the stage, a client is still being
+created, and a comment row connects to nothing.
+*/
+export const accountsPreviewStage = () => [
+  convexProject("acme-accounts", ["Site"]),
+  identityClient("creating", "https://quick-finch-88.convex.site"),
+  row({
+    fqn: "Site",
+    logicalId: "Site",
+    resourceType: "Convex.Deployment",
+    status: "updated",
+    props: {
+      env: {
+        ISSUER_URL: HUB_URL,
+        SITE_URL: "https://quick-finch-88.convex.site",
+        WEBHOOK_URL: `https://hooks.acme.dev/in/${pathToken}`,
+        CLIENT_SECRET: secret(clientSecret),
+      },
+    },
+    attr: convex("quick-finch-88", {
+      type: "preview",
+      previewName: "pr-7",
+      envNames: ["CLIENT_SECRET", "ISSUER_URL", "SITE_URL", "WEBHOOK_URL"],
+    }),
+  }),
+  row({
+    fqn: "Comment",
+    logicalId: "Comment",
+    resourceType: "GitHub.Comment",
+    status: "creating",
+    removalPolicy: "retain",
+    props: { owner: "acme", repository: "accounts", issueNumber: 7 },
+  }),
+];
+
+const d1 = (name: string, migrations: number) => ({
+  databaseId: `db-${name}`,
+  databaseName: name,
+  accountId: ACCOUNT,
+  jurisdiction: "default",
+  migrationsHashes: Object.fromEntries(
+    Array.from({ length: migrations }, (_, index) => [`000${index + 1}_step.sql`, `hash-${index}`]),
+  ),
+});
+
+const r2 = (bucketName: string) => ({
+  bucketName,
+  accountId: ACCOUNT,
+  jurisdiction: "default",
+  location: "eeur",
+  storageClass: "Standard",
+  domains: [],
+});
+
+/** The alert rows of a Worker: a custom alert and an issue automation, both in its `downstream`. */
+const workerAlerts = (logicalId: string, service: string) => [
+  row({
+    fqn: `${logicalId}Failures`,
+    logicalId: `${logicalId}Failures`,
+    resourceType: "Cloudflare.Alerting.CustomAlert",
+    props: {
+      every: "5m",
+      query: alertQuery,
+      trigger: { type: "threshold", operator: ">", value: 5, window: "15m" },
+      mechanisms: { email: [{ id: alertEmail }] },
+    },
+    attr: { name: `${service}-failures`, enabled: true, policyId: "policy-1", accountId: ACCOUNT },
+  }),
+  row({
+    fqn: `${logicalId}Issues`,
+    logicalId: `${logicalId}Issues`,
+    resourceType: "Cloudflare.Workers.IssueAutomation",
+    props: { afterOccurrences: 1, policyId: "policy-2", service },
+    attr: {
+      name: `${service}-issues`,
+      afterOccurrences: 1,
+      enabled: true,
+      service,
+      triggerType: "new_issue",
+      accountId: ACCOUNT,
+    },
+  }),
+];
+
+/**
+Two Workers with their storage and alerts: one serves pages from a bucket, a database and a Durable
+Object, the other runs on three schedules and calls an entrypoint of the first.
+*/
+export const libraryStage = () => [
+  row({
+    fqn: "Reader",
+    logicalId: "Reader",
+    resourceType: "Cloudflare.Worker",
+    status: "updated",
+    downstream: ["Ingest", "ReaderIssues", "ReaderFailures"],
+    props: {
+      name: "acme-library-reader",
+      compatibility: { date: "2026-10-28" },
+      assets: { directory: "dist", notFoundHandling: "404-page" },
+      limits: { cpuMs: 300 },
+    },
+    attr: worker("acme-library-reader", {
+      url: "https://library.acme.dev",
+      urls: ["https://library.acme.dev", "https://www.library.acme.dev"],
+      hash: { assets: "hash-assets", bundle: "hash-bundle" },
+    }),
+    bindings: [
+      {
+        type: "durable_object_namespace",
+        name: "PAGES",
+        className: "PageStore",
+        scriptName: "acme-library-reader",
+        storage: "sqlite",
+      },
+      { type: "d1", name: "SEARCH", databaseId: "db-acme-library-search" },
+      { type: "r2_bucket", name: "SITE", bucketName: "acme-library-site" },
+    ],
+  }),
+  row({
+    fqn: "Ingest",
+    logicalId: "Ingest",
+    resourceType: "Cloudflare.Worker",
+    status: "updated",
+    downstream: ["IngestIssues", "IngestFailures"],
+    props: { name: "acme-library-ingest", compatibility: { date: "2026-10-28" } },
+    attr: worker("acme-library-ingest", {
+      url: undefined,
+      urls: [],
+      crons: ["17 */6 * * *", "2,7,22,27,32,37,52,57 * * * *", "47 * * * *"],
+    }),
+    bindings: [
+      { type: "send_email", name: "ALERTS", allowedSenderAddresses: [alertEmail] },
+      { type: "browser", name: "BROWSER" },
+      { type: "d1", name: "FetchState", databaseId: "db-acme-library-fetch" },
+      { type: "r2_bucket", name: "RawPages", bucketName: "acme-library-raw" },
+      { type: "service", name: "SITE", service: "acme-library-reader", entrypoint: "NewPages" },
+    ],
+  }),
+  row({
+    fqn: "Search",
+    logicalId: "Search",
+    resourceType: "Cloudflare.D1Database",
+    downstream: ["Reader"],
+    props: { primaryLocationHint: "eeur" },
+    attr: d1("acme-library-search", 0),
+  }),
+  row({
+    fqn: "SitePages",
+    logicalId: "SitePages",
+    resourceType: "Cloudflare.R2.Bucket",
+    removalPolicy: "retain",
+    downstream: ["Reader"],
+    attr: r2("acme-library-site"),
+  }),
+  row({
+    fqn: "FetchState",
+    logicalId: "FetchState",
+    resourceType: "Cloudflare.D1Database",
+    status: "updated",
+    removalPolicy: "retain",
+    downstream: ["Ingest"],
+    props: { primaryLocationHint: "eeur" },
+    attr: d1("acme-library-fetch", 5),
+  }),
+  row({
+    fqn: "RawPages",
+    logicalId: "RawPages",
+    resourceType: "Cloudflare.R2.Bucket",
+    status: "updated",
+    removalPolicy: "retain",
+    downstream: ["Ingest"],
+    attr: r2("acme-library-raw"),
+  }),
+  ...workerAlerts("Reader", "acme-library-reader"),
+  ...workerAlerts("Ingest", "acme-library-ingest"),
+  row({
+    fqn: "IssueEmail",
+    logicalId: "IssueEmail",
+    resourceType: "Cloudflare.Alerting.NotificationPolicy",
+    downstream: ["ReaderIssues", "IngestIssues"],
+    props: {
+      alertType: "workers_observability_real_time_issue",
+      mechanisms: { email: [{ id: alertEmail }] },
+    },
+    attr: {
+      name: "acme-library-issue-email",
+      alertType: "workers_observability_real_time_issue",
+      enabled: true,
+      policyId: "policy-2",
+      accountId: ACCOUNT,
+    },
+  }),
+];
+
+const MAIL_WORKER_URL = "https://acme-mail-inbox.acme.workers.dev";
+
+/**
+A Convex deployment and a mail Worker that call each other by URL, a secret that both hold, and the
+Email rows of the Worker's domain.
+*/
+export const mailStage = () => [
+  row({
+    fqn: "Deployment",
+    logicalId: "Deployment",
+    resourceType: "Convex.Deployment",
+    status: "updated",
+    removalPolicy: "retain",
+    props: { env: { MAIL_BRIDGE_SECRET: secret(sharedSecret), MAIL_WORKER_URL } },
+    attr: convex("brisk-otter-30", {
+      type: "prod",
+      envNames: ["MAIL_BRIDGE_SECRET", "MAIL_WORKER_URL"],
+    }),
+  }),
+  random("BridgeSecret", ["Mail/Inbox", "Deployment"], ["Mail"]),
+  row({
+    fqn: "Mail/Inbox",
+    logicalId: "Inbox",
+    resourceType: "Cloudflare.Worker",
+    status: "updated",
+    namespace: ["Mail"],
+    downstream: ["Mail/Inbox/EmailCatchAll", "Deployment"],
+    props: {
+      env: {
+        CONVEX_SITE_URL: "https://brisk-otter-30.convex.site",
+        MAIL_BRIDGE_SECRET: secret(sharedSecret),
+      },
+    },
+    attr: worker("acme-mail-inbox", { secretNames: ["MAIL_BRIDGE_SECRET"] }),
+    bindings: [
+      { type: "plain_text", name: "CONVEX_SITE_URL", text: "https://brisk-otter-30.convex.site" },
+      { type: "secret_text", name: "MAIL_BRIDGE_SECRET", text: sharedSecret },
+    ],
+  }),
+  row({
+    fqn: "Mail/Inbox/EmailCatchAll",
+    logicalId: "EmailCatchAll",
+    resourceType: "Cloudflare.Email.CatchAll",
+    status: "updated",
+    removalPolicy: "retain",
+    namespace: ["Mail", "Inbox"],
+    attr: {
+      name: "Inbox",
+      enabled: true,
+      actions: [{ type: "worker", value: ["acme-mail-inbox"] }],
+      ruleId: "rule-1",
+      zoneId: "zone-1",
+    },
+  }),
+  row({
+    fqn: "Mail/Inbox/EmailRouting",
+    logicalId: "EmailRouting",
+    resourceType: "Cloudflare.Email.Routing",
+    status: "updated",
+    removalPolicy: "retain",
+    namespace: ["Mail", "Inbox"],
+    downstream: ["Mail/Inbox/EmailCatchAll", "Mail/SendingDomain"],
+    attr: { name: "acme.dev", enabled: true, status: "ready", routingId: "routing-1" },
+  }),
+  row({
+    fqn: "Mail/SendingDomain",
+    logicalId: "SendingDomain",
+    resourceType: "Cloudflare.Email.SendingSubdomain",
+    status: "updated",
+    removalPolicy: "retain",
+    namespace: ["Mail"],
+    attr: {
+      name: "mail.acme.dev",
+      enabled: true,
+      dkimSelector: "cf-bounce",
+      returnPathDomain: "bounce.mail.acme.dev",
+      subdomainId: "subdomain-1",
+    },
+  }),
+];
 
 /** A record under `samebase.run`, the format of earlier releases. */
 const samebaseRun = (stackFile: string, branch: string) => ({
@@ -341,6 +826,28 @@ export const FIXTURE_STACKS: Readonly<Record<string, Readonly<Record<string, Fix
         url: "https://acme-api-pr-12.acme.workers.dev",
         __deployment_run__: deploymentRun("services/api/alchemy.run.ts"),
       },
+    },
+  },
+  "acme/accounts": {
+    prod: {
+      rows: accountsStage(),
+      output: {
+        url: "https://calm-heron-512.convex.site",
+        __deployment_run__: deploymentRun("apps/accounts/alchemy.run.ts"),
+      },
+    },
+    "pr-7": {
+      rows: accountsPreviewStage(),
+      output: { url: "https://quick-finch-88.convex.site" },
+    },
+  },
+  "acme/library": {
+    prod: { rows: libraryStage(), output: { url: "https://library.acme.dev" } },
+  },
+  "acme/mail": {
+    prod: {
+      rows: mailStage(),
+      output: { url: "https://brisk-otter-30.convex.site", inbox: { workerUrl: MAIL_WORKER_URL } },
     },
   },
   "acme/web": {

@@ -1,6 +1,14 @@
 import { icons, type IconName } from "../ui/icons.generated.ts";
 import type { IconNode } from "../ui/ResourceTypeUI.ts";
-import { asRecord, list, readString, type JsonRecord } from "./json.ts";
+import {
+  asRecord,
+  isSecretValue,
+  list,
+  readString,
+  safeUrl,
+  strings,
+  type JsonRecord,
+} from "./json.ts";
 
 /**
 How a binding names a row of the stage: the resource types of the row, and pairs of a field of the
@@ -18,7 +26,16 @@ interface BindingKind {
   /** The field that names the target, such as the class of a Durable Object. */
   target?: string;
   match?: TargetMatch;
+  /** A short note from the binding's own fields, such as the storage of a Durable Object. */
+  detail?: (binding: JsonRecord) => string | undefined;
 }
+
+const rateLimit = (binding: JsonRecord) => {
+  const { limit, period } = asRecord(binding["simple"]);
+  return typeof limit === "number" && typeof period === "number"
+    ? `${limit} per ${period} s`
+    : undefined;
+};
 
 const WORKER = ["Cloudflare.Worker"];
 
@@ -59,6 +76,7 @@ const KINDS = new Map<string, BindingKind>([
       icon: "boxes",
       target: "className",
       match: { types: WORKER, fields: [["scriptName", "workerName"]] },
+      detail: (binding) => (binding["storage"] === "sqlite" ? "SQLite" : undefined),
     },
   ],
   ["flagship", { kind: "Flagship", icon: "flag", target: "appId" }],
@@ -109,7 +127,7 @@ const KINDS = new Map<string, BindingKind>([
       },
     },
   ],
-  ["ratelimit", { kind: "Rate limiting", icon: "gauge" }],
+  ["ratelimit", { kind: "Rate limiting", icon: "gauge", detail: rateLimit }],
   ["secrets_store_secret", { kind: "Secrets Store", icon: "key-round", target: "secretName" }],
   ["self_service", { kind: "Service binding", icon: "zap", target: "entrypoint" }],
   ["self_url", { kind: "Self URL", icon: "link" }],
@@ -121,6 +139,7 @@ const KINDS = new Map<string, BindingKind>([
       icon: "zap",
       target: "service",
       match: { types: WORKER, fields: [["service", "workerName"]] },
+      detail: (binding) => readString(binding, "entrypoint"),
     },
   ],
   ["stream", { kind: "Stream", icon: "video" }],
@@ -151,7 +170,8 @@ const KINDS = new Map<string, BindingKind>([
 Bindings that hold a value instead of naming a resource. Cloudflare lists them apart, as variables
 and secrets, and their values are in clear text in the state.
 */
-const VALUE_TYPES = new Set(["plain_text", "secret_text", "json", "secret_key"]);
+const SECRET_TYPES = new Set(["secret_text", "secret_key"]);
+const VALUE_TYPES = new Set(["plain_text", "json", ...SECRET_TYPES]);
 
 /**
 A field that a binding or a row leaves out when it has its default value: an R2 binding in the
@@ -183,6 +203,8 @@ export interface WorkerBinding {
   icon: IconNode;
   /** What the binding names, when its own fields say it, such as the class `PageStore`. */
   target: string | null;
+  /** `SQLite` of a Durable Object, the entrypoint of a service, the limit of a rate limit. */
+  detail: string | null;
   /** The resource types of the target, and the `attr` values it holds, if the binding names one. */
   match: { types: readonly string[]; values: [attr: string, value: string][] } | null;
 }
@@ -221,8 +243,54 @@ export function workerBindings(rowBindings: unknown): WorkerBinding[] {
           kind: spec?.kind ?? type,
           icon: icons[spec?.icon ?? "plug"],
           target: (spec?.target && readString(binding, spec.target)) ?? null,
+          detail: spec?.detail?.(binding) ?? null,
           match: matchOf(binding, spec?.match),
         },
       ];
     });
+}
+
+/**
+The variables of a row, in name order: the `env` values of its props that are no binding, its
+bindings that hold a value, the `env` of each binding group, and the names in `attr.envNames` and
+`attr.secretNames`. `origin` is the origin of a value that is a URL and no secret. No value leaves
+this function.
+*/
+export function rowVariables(row: { attr: JsonRecord; props: JsonRecord; bindings: unknown }) {
+  const found = new Map<string, { secret: boolean; origin: string | null }>();
+  const add = (name: string, value: unknown, secret: boolean) => {
+    const known = found.get(name);
+    const url = safeUrl(value);
+    found.set(name, {
+      secret: secret || known?.secret === true,
+      origin: known?.origin ?? (url === null ? null : new URL(url).origin),
+    });
+  };
+  for (const [name, value] of Object.entries(asRecord(row.props["env"]))) {
+    if (typeof value !== "object" || isSecretValue(value)) {
+      add(name, value, isSecretValue(value));
+    }
+  }
+  for (const group of list(row.bindings)) {
+    const data = asRecord(asRecord(group)["data"]);
+    for (const binding of list(data["bindings"]).map(asRecord)) {
+      const type = readString(binding, "type");
+      const name = readString(binding, "name");
+      if (type !== undefined && name !== undefined && VALUE_TYPES.has(type)) {
+        add(name, binding["text"], SECRET_TYPES.has(type) || isSecretValue(binding["text"]));
+      }
+    }
+    for (const [name, value] of Object.entries(asRecord(data["env"]))) {
+      add(name, value, isSecretValue(value));
+    }
+  }
+  for (const name of strings(row.attr["envNames"])) {
+    add(name, undefined, false);
+  }
+  for (const name of strings(row.attr["secretNames"])) {
+    add(name, undefined, true);
+  }
+  return [...found]
+    .map(([name, { secret, origin }]) => ({ name, secret, origin: secret ? null : origin }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
