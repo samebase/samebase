@@ -98,9 +98,9 @@ it("draws a line for a binding, with its name unless the box says it, and none f
     "  named acme-library-raw",
     "  Location: Eastern Europe",
     "  Kept on destroy",
+    "Ingest -> Reader (SITE NewPages)",
     "Reader -> Search (SEARCH)",
     "Reader -> SitePages (SITE)",
-    "Ingest -> Reader (SITE NewPages)",
     "Ingest -> FetchState",
     "Ingest -> RawPages",
   ]);
@@ -142,8 +142,8 @@ it("draws a line each way for two boxes that hold each other's URL, and puts a r
     "  Email Routing: EmailRouting acme.dev",
     "  Email Sending Subdomain: SendingDomain mail.acme.dev",
     "  Variables: 2, 1 secret",
-    "Deployment -> Inbox (MAIL_WORKER_URL)",
     "Inbox -> Deployment (CONVEX_SITE_URL)",
+    "Deployment -> Inbox (MAIL_WORKER_URL)",
   ]);
 });
 

@@ -257,7 +257,7 @@ export function stageDiagramFromRows(rows: readonly DiagramRow[]) {
     return found;
   };
 
-  const lines = boxes.flatMap((from) => {
+  const uses = boxes.map((from) => {
     const used = new Map<DiagramBox, string[]>();
     const use = (to: DiagramBox, label: string) => {
       const labels = used.get(to) ?? [];
@@ -278,11 +278,14 @@ export function stageDiagramFromRows(rows: readonly DiagramRow[]) {
     for (const to of dependencies(from)) {
       use(to, "");
     }
-    return boxes.flatMap((to): DiagramLine[] => {
+    return { from, used };
+  });
+  const lines = boxes.flatMap((to) =>
+    uses.flatMap(({ from, used }): DiagramLine[] => {
       const labels = used.get(to);
       return labels === undefined || to === from ? [] : [{ from, to, labels }];
-    });
-  });
+    }),
+  );
 
   return { boxes, lines, urls: new Set(rows.flatMap((row) => row.urls)) };
 }
