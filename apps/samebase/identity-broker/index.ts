@@ -2,9 +2,8 @@
 // which the stage `prod` of alchemy.run.ts deploys. Production, the previews of pull requests and
 // the development stages register on it, each with its own key.
 //
-// The package is the npm release, not `workspace:*`: the workspace copy resolves its own copy of
-// Alchemy, and a Worker with two copies fails each call of the store (the callbacks of the
-// Durable Object register in one copy and are opened in the other).
+// The package is the npm release, not `workspace:*`: no preview deploys this Worker, so
+// production runs only released code.
 //
 // The provider clients and the signing keys are secrets of the account's Cloudflare Secrets Store,
 // each bound to the Worker by its name in the store. The three keys are the bindings that
