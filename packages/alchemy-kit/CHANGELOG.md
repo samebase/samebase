@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1
+
+- The list of stacks of the dashboard has no filter field.
+
 ## 0.13.0
 
 - New entry `@samebase/alchemy-kit/dashboard/worker`: the predefined dashboard Worker. A stack

@@ -1,5 +1,5 @@
 // The stacks of the store as a tree of groups by the parts of their names (see stackGroups.ts),
-// filtered by name, each with its stages under it when it is open. The folded groups and the open
+// each with its stages under it when it is open. The folded groups and the open
 // stacks are the parent's state, which a click asks to change.
 import { Component, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
@@ -7,15 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import {
-  ChevronDown,
-  ChevronRight,
-  GitPullRequest,
-  Layers,
-  PanelLeftClose,
-  Rocket,
-  Search,
-} from "lucide";
+import { ChevronDown, ChevronRight, GitPullRequest, Layers, PanelLeftClose, Rocket } from "lucide";
 import { DashboardApi } from "./DashboardApi.ts";
 import { Icon } from "./Icon.ts";
 import { GetHealth, GetStacks, GetStages } from "./queries.ts";
@@ -28,7 +20,6 @@ export const Selection = Schema.Struct({ stack: Schema.String, stage: Schema.Str
 export type Selection = typeof Selection.Type;
 
 export const StackListMessage = UiSchema.TaggedEnum({
-  UpdatedFilter: { value: Schema.String },
   ClickedGroup: { group: Schema.String },
   ClickedStack: { stack: Schema.String },
   ClickedStage: {},
@@ -59,7 +50,6 @@ const StackListDef = Html.component({
     diagramButton: Schema.Boolean,
   }),
   model: Schema.Struct({
-    filter: Schema.String,
     /** The stack opened on start whose first stage is picked when its stages arrive. */
     opening: Schema.NullOr(Schema.String),
     started: Schema.Boolean,
@@ -197,26 +187,15 @@ const StackItem = StackListDef.fragment(
 type TreeState = {
   readonly openStacks: ReadonlyArray<string>;
   readonly foldedGroups: ReadonlyArray<string>;
-  readonly matches: (stack: string) => boolean;
-  /** While a filter is set every group is open. */
-  readonly filtering: boolean;
 };
 
-const stacksIn = (node: StackNode): ReadonlyArray<string> =>
-  node.kind === "stack" ? [node.stack] : node.children.flatMap(stacksIn);
-
-/** A row of the tree with the rows under it, or nothing when no stack in it matches the filter. */
+/** A row of the tree with the rows under it. */
 const TreeItem = StackListDef.fragment(
-  (h, state: TreeState, node: StackNode, depth: number): ReturnType<typeof StackItem> | null => {
+  (h, state: TreeState, node: StackNode, depth: number): ReturnType<typeof StackItem> => {
     if (node.kind === "stack") {
-      return state.matches(node.stack)
-        ? StackItem(h, state.openStacks, node.stack, node.label, depth)
-        : null;
+      return StackItem(h, state.openStacks, node.stack, node.label, depth);
     }
-    if (!stacksIn(node).some(state.matches)) {
-      return null;
-    }
-    const open = state.filtering || !state.foldedGroups.includes(node.key);
+    const open = !state.foldedGroups.includes(node.key);
     return h.li.key(`group:${node.key}`).children(
       h.button
         .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
@@ -237,12 +216,10 @@ const TreeItem = StackListDef.fragment(
 
 export const StackListNoDeps = StackListDef.make({
   init: () => ({
-    filter: "",
     opening: null,
     started: false,
   }),
   update: {
-    UpdatedFilter: ($, { value }) => $.evolve({ filter: value }),
     ClickedGroup: ($, { group }) => {
       const { state } = $.props;
       return $.emit(
@@ -286,48 +263,31 @@ export const StackListNoDeps = StackListDef.make({
         : $.evolve({ opening: null }).emit(StackListEvents.Picked({ stack, stage: first }));
     },
   },
-  view: (h, model) => {
-    const needle = model.filter.trim().toLowerCase();
-    const matches = (stack: string) => stack.toLowerCase().includes(needle);
+  view: (h) => {
     const result = h.queries.stacks;
     const stacks = AsyncResult.isSuccess(result) ? result.value.stacks : null;
-    const shown = (stacks ?? []).filter(matches);
     const health = h.queries.health;
     const version = AsyncResult.isSuccess(health) ? health.value.stateStoreVersion : null;
     return h.nav
       .attr("aria-label", "Stacks")
       .class("pb-1")
       .children(
-        // The filter stays at the top while the list scrolls.
-        h.div.class("sticky top-0 z-10 mb-1 flex items-center border-b bg-background").children(
-          h.label.class("flex min-w-0 flex-1 items-center gap-2 px-3").children(
-            Icon(h, Search, "size-4 shrink-0 text-muted-foreground"),
-            h.span.class("sr-only").children("Filter stacks"),
-            h.input
-              .attrs({ type: "search", placeholder: "Filter stacks" })
-              .class(
-                "min-w-0 flex-1 bg-transparent py-2 text-base outline-none placeholder:text-muted-foreground",
-              )
-              .value(model.filter)
-              .on("input", ({ value }) => StackListMessage.UpdatedFilter({ value })),
-          ),
-          h.props.diagramButton &&
+        h.props.diagramButton &&
+          h.div.class("sticky top-0 z-10 mb-1 flex justify-end border-b bg-background").children(
             h.button
               .attrs({ type: "button", "aria-label": "Diagram", title: "Diagram" })
               .class("p-1.5 hover:bg-muted")
               .on("click", StackListMessage.ClickedDiagram())
               .children(Icon(h, PanelLeftClose, "size-4")),
-        ),
+          ),
         AsyncResult.isFailure(result) &&
           h.p
             .attr("role", "alert")
             .class("px-3 py-2 text-sm text-destructive")
             .children(failureText(result)),
         stacks !== null &&
-          shown.length === 0 &&
-          h.p
-            .class("px-3 py-2 text-sm text-muted-foreground")
-            .children(stacks.length === 0 ? "No stacks" : "No stack matches"),
+          stacks.length === 0 &&
+          h.p.class("px-3 py-2 text-sm text-muted-foreground").children("No stacks"),
         h.ul.children(
           stackTree(stacks ?? []).map((node) =>
             TreeItem(
@@ -335,8 +295,6 @@ export const StackListNoDeps = StackListDef.make({
               {
                 openStacks: h.props.state.openStacks,
                 foldedGroups: h.props.state.foldedGroups,
-                matches,
-                filtering: needle !== "",
               },
               node,
               0,

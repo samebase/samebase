@@ -71,34 +71,22 @@ describe("StackList", () => {
     }),
   );
 
-  it.effect(
-    "groups by the text before the first slash, folds a group, and filters by full name",
-    () =>
-      Effect.gen(function* () {
-        const filter = HtmlLocator.role("searchbox", { name: "Filter stacks" });
-        const s = yield* HtmlScene.make(StackList, {
-          ...props,
-          selection: { stack: "empty", stage: "x" },
-          state: { ...closed, foldedGroups: ["acme"] },
-        });
-        s.loaded("stacks", { stacks })
-          .keepPending("health")
-          .expect(HtmlLocator.role("button", { name: "acme" }))
-          .toExist()
-          .expect(Locator.text("web"))
-          .toBeAbsent()
-          .expect(HtmlLocator.role("button", { name: "tools/nightly" }))
-          .toExist()
-          // A filter opens the folded groups that it matches.
-          .type(filter, "acme/w")
-          .expect(Locator.text("web"))
-          .toExist()
-          .expect(Locator.text("empty"))
-          .toBeAbsent()
-          .type(filter, "nothing")
-          .expect(Locator.text("No stack matches"))
-          .toExist();
-      }),
+  it.effect("groups by the text before the first slash and folds a group", () =>
+    Effect.gen(function* () {
+      const s = yield* HtmlScene.make(StackList, {
+        ...props,
+        selection: { stack: "empty", stage: "x" },
+        state: { ...closed, foldedGroups: ["acme"] },
+      });
+      s.loaded("stacks", { stacks })
+        .keepPending("health")
+        .expect(HtmlLocator.role("button", { name: "acme" }))
+        .toExist()
+        .expect(Locator.text("web"))
+        .toBeAbsent()
+        .expect(HtmlLocator.role("button", { name: "tools/nightly" }))
+        .toExist();
+    }),
   );
 
   it.effect("shows a group of the second level with the rest of each name, and folds it", () =>
