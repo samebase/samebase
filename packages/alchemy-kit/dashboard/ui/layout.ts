@@ -116,14 +116,14 @@ const FRAME_TITLE = 24;
 
 export type Point = { x: number; y: number };
 
-/** How far each of two lines between the same two boxes runs from the middle of the box sides. */
-const PAIR_SHIFT = 12;
+/** The most space between two lines at one side of a box, and the space they leave at its corners. */
+const LINE_GAP = 24;
+const CORNER = 8;
 
 /**
 A line between a box with a URL and a box without one starts at the box with the URL, so boxes with
-a URL come first. The arrow of a line points at the box that the other box uses. Two boxes that use
-each other get two lines, one above the other. A namespace is a dagre cluster, drawn as a frame
-around its boxes.
+a URL come first. The arrow of a line points at the box that the other box uses. A namespace is a
+dagre cluster, drawn as a frame around its boxes.
 */
 export function layoutDiagram({ boxes, lines: diagramLines }: Diagram) {
   const graph = new Graph<GraphLabel, NodeLabel, EdgeLabel>({ compound: true });
@@ -174,13 +174,10 @@ export function layoutDiagram({ boxes, lines: diagramLines }: Diagram) {
   const { x, y } = boundsOf([...placed, ...framesOf(placed)]);
   // dagre puts one box of a loop to the right of the box it uses: that line runs back, to the left.
   const left = new Map(placed.map((node) => [node.box.id, node.x]));
-  const lines = edges.map((line) => {
-    const back = (left.get(line.source) ?? 0) > (left.get(line.target) ?? 0);
-    const paired = edges.some(
-      (other) => other.source === line.target && other.target === line.source,
-    );
-    return { ...line, back, shift: paired ? (back ? PAIR_SHIFT : -PAIR_SHIFT) : 0 };
-  });
+  const lines = edges.map((line) => ({
+    ...line,
+    back: (left.get(line.source) ?? 0) > (left.get(line.target) ?? 0),
+  }));
   return drawn(
     placed.map((node) => ({ ...node, x: node.x - x, y: node.y - y })),
     lines,
@@ -194,7 +191,7 @@ type Placed = Rect & { box: DiagramBoxPayload; sized: boolean };
 
 /**
 A line from the right side of `source` to the left side of `target`, or the other way when it runs
-`back`, `shift` pixels below the middle of the sides.
+`back`.
 */
 type Line = {
   id: string;
@@ -203,8 +200,10 @@ type Line = {
   arrow: "start" | "end";
   labels: ReadonlyArray<string>;
   back: boolean;
-  shift: number;
 };
+
+/** An end of a line at a side of a box. `other` is the middle of the box at its other end. */
+type End = { line: number; box: string; at: "left" | "right"; other: number };
 
 /** A frame around the boxes of each namespace. */
 const framesOf = (placed: ReadonlyArray<Placed>) =>
@@ -238,23 +237,54 @@ const boundsOf = (extent: ReadonlyArray<Rect>): Rect => {
   };
 };
 
-/** The frames, the lines from side to side of their boxes, and the bounds of it all. */
+/**
+The frames, the lines from side to side of their boxes, and the bounds of it all. Each line has a
+point of its own on a side of a box, from the top in the order of the boxes at the other ends: an
+arrow never ends where another line starts, and two boxes that use each other get two lines, one
+above the other.
+*/
 const drawn = (placed: ReadonlyArray<Placed>, lines: ReadonlyArray<Line>) => {
   const byId = new Map(placed.map((node) => [node.box.id, node]));
-  const side = (id: string, at: "left" | "right", shift: number): Point => {
+  const middle = (id: string) => {
     const node = byId.get(id);
-    return node
-      ? { x: at === "left" ? node.x : node.x + node.width, y: node.y + node.height / 2 + shift }
-      : { x: 0, y: 0 };
+    return node === undefined ? 0 : node.y + node.height / 2;
+  };
+  const withEnds = lines.map((line, index) => {
+    const end = (box: string, at: End["at"], other: string): End => ({
+      line: index,
+      box,
+      at,
+      other: middle(other),
+    });
+    return {
+      line,
+      start: end(line.source, line.back ? "left" : "right", line.target),
+      end: end(line.target, line.back ? "right" : "left", line.source),
+    };
+  });
+  const ends = withEnds.flatMap(({ start, end }) => [start, end]);
+  const point = (end: End): Point => {
+    const node = byId.get(end.box);
+    if (node === undefined) {
+      return { x: 0, y: 0 };
+    }
+    const side = ends
+      .filter((other) => other.box === end.box && other.at === end.at)
+      .sort((a, b) => a.other - b.other || a.line - b.line);
+    const gap = Math.min(LINE_GAP, (node.height - CORNER * 2) / side.length);
+    return {
+      x: end.at === "left" ? node.x : node.x + node.width,
+      y: node.y + node.height / 2 + (side.indexOf(end) - (side.length - 1) / 2) * gap,
+    };
   };
   const frames = framesOf(placed);
   return {
     placed,
     frames,
-    lines: lines.map((line) => ({
+    lines: withEnds.map(({ line, start, end }) => ({
       ...line,
-      start: side(line.source, line.back ? "left" : "right", line.shift),
-      end: side(line.target, line.back ? "right" : "left", line.shift),
+      start: point(start),
+      end: point(end),
     })),
     ...boundsOf([...placed, ...frames]),
   };

@@ -172,7 +172,13 @@ describe("GET /api/stage", () => {
       { name: "WEBHOOK_URL", origin: "https://hooks.acme.dev" },
     ]);
     expect(site?.parts.find((part) => part.label === "Identity Broker Client")?.items).toEqual([
-      { name: null, note: "github, google", href: null, fqn: "Client", status: "creating" },
+      {
+        name: "HubClient",
+        note: "github, google",
+        href: null,
+        fqn: "HubClient",
+        status: "creating",
+      },
     ]);
   });
 

@@ -57,7 +57,7 @@ describe("what a stage shows", () => {
         // A row of a preview that is not finished says so on its item, and a URL variable of no box
         // links to its host.
         s.loaded("stage", stageOf(accountsPreviewStage()))
-          .expect(Locator.text("Identity Broker Client github, google creating"))
+          .expect(Locator.text("Identity Broker Client HubClient github, google creating"))
           .toExist()
           .expect(HtmlLocator.role("link", { name: "hooks.acme.dev" }))
           .toExist()
@@ -65,15 +65,24 @@ describe("what a stage shows", () => {
       }),
   );
 
-  it("draws a line each way between two boxes that use each other, one above the other", () => {
+  it("draws a line each way between two boxes that use each other", () => {
     const { lines } = layoutDiagram(stageOf(mailStage()).diagram);
     assert.deepStrictEqual(
-      lines.map(({ labels, arrow, back, shift }) => ({ labels, arrow, back, shift })),
+      lines.map(({ labels, arrow, back }) => ({ labels, arrow, back })),
       [
-        { labels: ["CONVEX_SITE_URL"], arrow: "end", back: true, shift: 12 },
-        { labels: ["MAIL_WORKER_URL"], arrow: "end", back: false, shift: -12 },
+        { labels: ["CONVEX_SITE_URL"], arrow: "end", back: true },
+        { labels: ["MAIL_WORKER_URL"], arrow: "end", back: false },
       ],
     );
+  });
+
+  it("gives each line a point of its own on the side of a box", () => {
+    for (const stage of [mailStage(), libraryStage()]) {
+      const points = layoutDiagram(stageOf(stage).diagram)
+        .lines.flatMap(({ start, end }) => [start, end])
+        .map(({ x, y }) => `${x},${y}`);
+      assert.strictEqual(new Set(points).size, points.length);
+    }
   });
 
   it.effect("the details list what a box uses, its variables by name, and its resources", () =>
@@ -104,7 +113,7 @@ describe("what a stage shows", () => {
       });
       s.loaded("session", { signOut: null })
         .loaded("stage", stageOf(accountsPreviewStage()))
-        .expect(Locator.text("Client creating"))
+        .expect(Locator.text("HubClient creating"))
         .toExist()
         .expect(Locator.text("Comment creating"))
         .toExist()

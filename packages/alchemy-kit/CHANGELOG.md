@@ -8,7 +8,8 @@
   More than three bindings of one kind show as their number, and the details list each one.
 - A fact shows once. A binding that names another box is only the label of the line to that box, a
   variable that holds the URL of a box is a line to it, and equal names print once.
-- Every line has a direction. Two boxes that only share a row get no line.
+- Every line has a direction, and a point of its own on the side of a box. Two boxes that only share
+  a row get no line.
 - The header of a stage shows its last run and, in amber, each row that is not finished. The number
   of resources and the numbers for each type are gone.
 - The details of a box list `Uses` and `Used by` from the lines, each binding with its detail, and

@@ -215,8 +215,8 @@ const HUB_URL = "https://auth.acme.dev";
 
 const identityClient = (status: string, redirect: string) =>
   row({
-    fqn: "Client",
-    logicalId: "Client",
+    fqn: "HubClient",
+    logicalId: "HubClient",
     resourceType: "IdentityBroker.Client",
     status,
     downstream: ["Site"],
@@ -280,7 +280,7 @@ export const accountsStage = () => [
   }),
   random("HubDevelopmentKey", ["Hub"]),
   random("HubPreviewKey", ["Hub"]),
-  random("HubProductionKey", ["Client", "Hub"]),
+  random("HubProductionKey", ["HubClient", "Hub"]),
   identityClient("updated", "https://calm-heron-512.convex.site"),
   convexProject("acme-accounts", ["Site"]),
   row({

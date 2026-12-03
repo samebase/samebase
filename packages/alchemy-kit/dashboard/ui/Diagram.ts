@@ -682,11 +682,13 @@ const DiagramContent = DiagramDef.fragment(
                   "absolute transition-opacity",
                   active !== null && box.id !== active && !near.has(box.id) && "opacity-40",
                 )
+                // The layout keeps room for the box from a guess of its texts' widths. The box is
+                // as tall as the browser draws its texts, unless its size is set.
                 .style({
                   left: `${node.x}px`,
                   top: `${node.y}px`,
                   width: `${node.width}px`,
-                  height: `${node.height}px`,
+                  height: node.sized ? `${node.height}px` : "auto",
                 })
                 // A press on a box is the box's: an event goes only to the innermost element with a
                 // handler for it, so the canvas starts no drag.
