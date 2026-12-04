@@ -42,9 +42,9 @@ const RS256 = { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" };
 
 /**
 The caller of `token` when it is an Access token for the application `audience` that is valid at
-`now`, in milliseconds, else `undefined`. The person is the token's `sub`, the id of the user, which
-a service token leaves empty. `keysOf` gives the JSON of a team's key set from its URL. Any failure
-is `undefined`.
+`now`, in milliseconds, else `undefined`. The person is the token's `sub`, the id of the user. A
+service token has none, and is no caller. `keysOf` gives the JSON of a team's key set from its URL.
+Any failure is `undefined`.
 */
 export const verifyAccessToken = (
   token: string | undefined,
@@ -66,6 +66,8 @@ export const verifyAccessToken = (
     const { iss, aud, exp, nbf, sub } = yield* decodePart(Claims, claimsPart);
     const signature = yield* Effect.fromResult(Base64Url.decode(signaturePart));
     if (
+      sub === undefined ||
+      sub === "" ||
       !TEAM_ISSUER.test(iss) ||
       !(typeof aud === "string" ? [aud] : aud).includes(audience) ||
       exp * 1000 <= now ||
@@ -95,7 +97,7 @@ export const verifyAccessToken = (
         new TextEncoder().encode(`${headerPart}.${claimsPart}`),
       );
     });
-    return valid ? { person: sub || null } : undefined;
+    return valid ? { person: sub } : undefined;
   }).pipe(Effect.orElseSucceed(() => undefined));
 
 /**

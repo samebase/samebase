@@ -80,10 +80,10 @@ export type Personal = typeof Personal.Type;
 
 /**
 `GET /api/ui-state`: the box changes of every stack, which all callers share, and the parts of the
-caller's own state, or null when the gate named no person.
+caller's own state.
 */
 export const UiStateAnswer = Schema.Struct({
   boxes: BoxChanges,
-  personal: Schema.NullOr(Personal),
+  personal: Personal,
 });
 export type UiStateAnswer = typeof UiStateAnswer.Type;

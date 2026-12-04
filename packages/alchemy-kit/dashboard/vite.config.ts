@@ -18,8 +18,7 @@ import {
 /**
 `/api/*` of the dev server, through the real dashboard, client and sanitizer, over the mock store of
 dev/mockStateStore.ts and a stage that replays a deploy: `vp dev` needs no Cloudflare account. The
-UI state is in memory, for one fixed person, until the server stops. `DASHBOARD_SIGN_OUT` gives the
-gate a sign-out address.
+UI state is in memory, for one fixed person, until the server stops.
 */
 function mockApi(): Plugin {
   const state = storeClient(
@@ -30,7 +29,7 @@ function mockApi(): Plugin {
       "acme/platform/docs": FIXTURE_STACKS["acme/web"] ?? {},
     }),
   );
-  const gate = openGate(process.env["DASHBOARD_SIGN_OUT"] || undefined, "dev");
+  const gate = openGate("/");
   const uiState = memoryUiState();
   return {
     name: "alchemy-dashboard-mock-api",

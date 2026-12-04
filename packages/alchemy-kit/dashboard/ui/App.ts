@@ -285,10 +285,10 @@ const AppModel = Schema.Struct({
   boxChanges: BoxChanges,
   stackList: StackListState,
   /**
-  The UI state on the server, once it answered: the writes go there too, and the person's parts
-  only when it is `personal`. Null keeps the state in this browser only.
+  Whether the server gave its UI state: from then on the writes go there too. Until then, and
+  after a failed read, the state stays in this browser only.
   */
-  uiStore: Schema.NullOr(Schema.Struct({ personal: Schema.Boolean })),
+  uiStateLoaded: Schema.Boolean,
   /**
   What the person changed while the server's state was still on its way, which wins over it: the
   stacks with box changes, and the parts of the person's state. Null once the server answered or
@@ -387,13 +387,13 @@ const personalOf = ({ stackList, panes, theme }: AppModel): Personal => ({
 });
 
 /**
-Writes `part` as the page holds it now, when the server keeps the person's state. One write of a
-part at a time: a change during a write waits, and the write after it takes the newest value.
+Writes `part` as the page holds it now, once the server gave its state. One write of a part at a
+time: a change during a write waits, and the write after it takes the newest value.
 */
 const putPart = (part: PartName) =>
   AppDef.update(($) => {
     const { sending, waiting } = $.model.writes;
-    if (!$.model.uiStore?.personal) {
+    if (!$.model.uiStateLoaded) {
       return $.model;
     }
     if (sending.includes(part)) {
@@ -596,7 +596,7 @@ export const AppNoDeps = AppDef.make({
       panes: { ...$.props.initialPanes, mobilePane: pane },
       boxChanges: $.props.initialBoxChanges,
       stackList: $.props.initialStackList,
-      uiStore: null,
+      uiStateLoaded: false,
       editedBeforeLoad: { stacks: [], parts: [] },
       writes: { sending: [], waiting: [] },
       phone: $.props.initialPhone,
@@ -761,7 +761,7 @@ export const AppNoDeps = AppDef.make({
         editedBeforeLoad: (edited) =>
           edited === null ? null : { ...edited, stacks: [...edited.stacks, stack] },
       }).run(SaveBoxChanges.make({ changes: boxChanges }));
-      return $.model.uiStore === null ? saved : saved.run(PutBoxChanges.make({ stack, changes }));
+      return $.model.uiStateLoaded ? saved.run(PutBoxChanges.make({ stack, changes })) : saved;
     },
     RequestedStateStackList: ($, { state }) =>
       $.combine(
@@ -798,11 +798,7 @@ export const AppNoDeps = AppDef.make({
         ...Object.entries($.model.boxChanges).filter(([stack]) => kept.has(stack)),
       ]);
       const boxes = AppDef.update(($) =>
-        $.evolve({
-          boxChanges,
-          uiStore: { personal: state.personal !== null },
-          editedBeforeLoad: null,
-        })
+        $.evolve({ boxChanges, uiStateLoaded: true, editedBeforeLoad: null })
           .run(SaveBoxChanges.make({ changes: boxChanges }))
           .run(
             ...[...kept].map((stack) =>
@@ -811,9 +807,6 @@ export const AppNoDeps = AppDef.make({
           ),
       );
       const personal = state.personal;
-      if (personal === null) {
-        return $.combine(boxes);
-      }
       const taken = (part: PartName) => !edited.parts.includes(part);
       return $.combine(
         boxes,

@@ -33,7 +33,8 @@ const sign = async (claims: Record<string, unknown>, key = team.privateKey, kid 
   return `${head}.${body}.${Base64Url.encode(new Uint8Array(signature))}`;
 };
 
-const claims = { iss: TEAM, aud: [AUD], exp: NOW / 1000 + 60, iat: NOW / 1000 - 60 };
+const noPerson = { iss: TEAM, aud: [AUD], exp: NOW / 1000 + 60, iat: NOW / 1000 - 60 };
+const claims = { ...noPerson, sub: "user-1" };
 
 /** The verdict on `token`, and the key set URLs that the check read. */
 const verdict = async (token: string | undefined) => {
@@ -49,18 +50,18 @@ const verdict = async (token: string | undefined) => {
 
 describe("verifyAccessToken", () => {
   it("accepts a token of the team for the application, with the team's keys", async () => {
-    expect(await verdict(await sign({ ...claims, sub: "user-1" }))).toEqual({
+    expect(await verdict(await sign(claims))).toEqual({
       caller: { person: "user-1" },
       urls: [`${TEAM}/cdn-cgi/access/certs`],
     });
-    expect((await verdict(await sign({ ...claims, aud: AUD, sub: "user-1" }))).caller).toEqual({
+    expect((await verdict(await sign({ ...claims, aud: AUD }))).caller).toEqual({
       person: "user-1",
     });
   });
 
-  it("names no person for a token with an empty or no sub, such as a service token's", async () => {
-    expect((await verdict(await sign({ ...claims, sub: "" }))).caller).toEqual({ person: null });
-    expect((await verdict(await sign(claims))).caller).toEqual({ person: null });
+  it("refuses a token with an empty or no sub, such as a service token's", async () => {
+    expect((await verdict(await sign({ ...noPerson, sub: "" }))).caller).toBeUndefined();
+    expect((await verdict(await sign(noPerson))).caller).toBeUndefined();
   });
 
   it("refuses no token, another audience, an expired or early token, and another issuer", async () => {

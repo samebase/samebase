@@ -1,4 +1,4 @@
-// A stand-in for the HTTP API of Alchemy's Cloudflare state store Worker (contract version 8), over
+// A stand-in for the HTTP API of Alchemy's Cloudflare state store Worker (contract version 9), over
 // the fixture stacks: the same routes, bearer token, path encoding and empty answers.
 import * as Effect from "effect/Effect";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -28,7 +28,7 @@ export const storeClient = (handler: Handler) =>
   });
 
 /** A gate that lets everyone in as `person`, with the sign-out address `signOut`. */
-export const openGate = (signOut?: string, person: string | null = null) =>
+export const openGate = (signOut?: string, person = "dev") =>
   Gate.of({ admits: () => Effect.succeed({ person }), signOut });
 
 /** A `UiState` in memory, which forgets everything when the process ends. */
@@ -39,7 +39,7 @@ export const memoryUiState = () => {
     read: (person) =>
       Effect.sync(() => ({
         boxes: Object.fromEntries(boxes),
-        personal: person === null ? null : (personal.get(person) ?? {}),
+        personal: personal.get(person) ?? {},
       })),
     setBoxes: (stack, changes) =>
       Effect.sync(() => {
@@ -56,25 +56,26 @@ export const memoryUiState = () => {
   });
 };
 
-/** The dashboard's answer to `request` over `state`, behind `gate`, with `uiState` when given. */
+/** The dashboard's answer to `request` over `state`, behind `gate`, with the UI state in `uiState`. */
 export const serveDashboard = (
   request: Request,
   state: AlchemyState["Service"],
   gate: Gate["Service"] = openGate(),
-  uiState?: UiState["Service"],
-) => {
-  const dashboard = alchemyDashboard().pipe(
-    Effect.flatMap(({ fetch }) => fetch),
-    Effect.provideService(HttpServerRequest.HttpServerRequest, HttpServerRequest.fromWeb(request)),
-    Effect.provideService(AlchemyState, state),
-    Effect.provideService(Gate, gate),
-  );
-  return Effect.runPromise(
-    uiState === undefined ? dashboard : Effect.provideService(dashboard, UiState, uiState),
-  ).then((response) => HttpServerResponse.toWeb(response));
-};
-
-const LEGACY_BOOTSTRAP_STACK = "CloudflareStateStore";
+  uiState: UiState["Service"] = memoryUiState(),
+) =>
+  alchemyDashboard()
+    .pipe(
+      Effect.flatMap(({ fetch }) => fetch),
+      Effect.provideService(
+        HttpServerRequest.HttpServerRequest,
+        HttpServerRequest.fromWeb(request),
+      ),
+      Effect.provideService(AlchemyState, state),
+      Effect.provideService(Gate, gate),
+      Effect.provideService(UiState, uiState),
+      Effect.runPromise,
+    )
+    .then((response) => HttpServerResponse.toWeb(response));
 
 const json = (value: unknown) =>
   new Response(JSON.stringify(value), { headers: { "content-type": "application/json" } });
@@ -91,7 +92,7 @@ export const mockStateStore =
   async (request: Request): Promise<Response> => {
     const { pathname } = new URL(request.url);
     if (pathname === "/version") {
-      return json({ version: 8 });
+      return json({ version: 9 });
     }
     if (request.headers.get("authorization") !== `Bearer ${MOCK_TOKEN}`) {
       return new Response("Unauthorized", { status: 401 });
@@ -105,11 +106,6 @@ export const mockStateStore =
     }
     if (stack === undefined) {
       return json(Object.keys(stacks));
-    }
-    if (stack === LEGACY_BOOTSTRAP_STACK) {
-      return new Response("This Cloudflare State Store was deployed by a newer version", {
-        status: 409,
-      });
     }
     const stages = stacks[stack] ?? {};
     if (stagesPart === "stages" && stage === undefined) {

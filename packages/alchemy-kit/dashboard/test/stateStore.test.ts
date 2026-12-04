@@ -6,11 +6,11 @@ import { stateStoreSecretName } from "../src/stateStore.ts";
 
 type Handler = (request: Request) => Promise<Response>;
 
-/** `answer` behind a store of version 8. */
+/** `answer` behind a store of version 9. */
 const versioned =
   (answer: Handler): Handler =>
   async (request) =>
-    new URL(request.url).pathname === "/version" ? Response.json({ version: 8 }) : answer(request);
+    new URL(request.url).pathname === "/version" ? Response.json({ version: 9 }) : answer(request);
 
 /** A client whose requests `answer` serves, and the requests it sent. */
 function recording(answer: Handler = mockStateStore()) {
@@ -82,13 +82,6 @@ describe("stateStoreClient", () => {
     expect(await run(client.getOutput({ stack: "a", stage: "b" }))).toBeUndefined();
   });
 
-  it("leaves out the old bootstrap stack, which a version 8 store refuses", async () => {
-    const { client } = recording();
-    const stacks = await run(client.listStacks());
-    expect(stacks).not.toContain("CloudflareStateStore");
-    expect(stacks).toContain("acme/platform/api");
-  });
-
   it("sends the token on every /state request and none on /version", async () => {
     const { client, requests } = recording();
     await run(client.getVersion());
@@ -104,19 +97,20 @@ describe("stateStoreClient", () => {
     }
   });
 
-  it("accepts store versions 7 to 9 only", async () => {
+  it("accepts store version 9 only", async () => {
     const store = (value: number) =>
       recording(async (request) =>
         new URL(request.url).pathname === "/version"
           ? Response.json({ version: value })
           : mockStateStore()(request),
       ).client;
-    expect(await run(store(7).getVersion())).toBe(7);
     expect(await run(store(9).getVersion())).toBe(9);
-    expect(await failure(store(10).getVersion())).toMatchObject({
-      operation: "getVersion",
-      status: null,
-    });
+    for (const other of [8, 10]) {
+      expect(await failure(store(other).getVersion())).toMatchObject({
+        operation: "getVersion",
+        status: null,
+      });
+    }
   });
 
   it("fails with the operation and status only", async () => {

@@ -9,7 +9,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { accessTokenGate } from "./accessJwt.ts";
-import { AlchemyState, Gate, MAX_BOX_STACKS, UiState, UiStateError } from "./services.ts";
+import { AlchemyState, Gate, UiState, UiStateError } from "./services.ts";
 import { Personal, PersonalParts, StackBoxChanges } from "./uiStateSchema.ts";
 import {
   DEFAULT_STATE_STORE_WORKER,
@@ -75,16 +75,6 @@ export const AccessGate = Layer.effect(
 );
 
 /**
-A `Gate` that lets everyone in, as no person: anyone with the dashboard's URL sees every stack, stage
-and resource name of the store, and can change the shared layout of the diagrams. Use it only for a
-dashboard that no one else can reach.
-*/
-export const PublicGate = Layer.succeed(
-  Gate,
-  Gate.of({ admits: () => Effect.succeed({ person: null }) }),
-);
-
-/**
 The address of the UI state: with the Worker's script name, the class name and the instance name
 are where the data lives. Renaming one of them starts from an empty state.
 */
@@ -115,7 +105,7 @@ export class DashboardUiStateObject extends Cloudflare.DurableObject<DashboardUi
     return Effect.sync(() => {
       const kv = state.raw.storage.kv;
       return {
-        read: (person: string | null) =>
+        read: (person: string) =>
           Effect.sync(() => {
             // From entries, so a stack named `__proto__` is an own key.
             const boxes = Object.fromEntries(
@@ -126,31 +116,20 @@ export class DashboardUiStateObject extends Cloudflare.DurableObject<DashboardUi
                   : [];
               }),
             );
-            const personal =
-              person === null
-                ? null
-                : Option.getOrElse(
-                    readPersonal(Object.fromEntries(storedParts((key) => kv.get(key), person))),
-                    () => ({}),
-                  );
+            const personal = Option.getOrElse(
+              readPersonal(Object.fromEntries(storedParts((key) => kv.get(key), person))),
+              () => ({}),
+            );
             return { boxes, personal };
           }),
-        /** False when it would add a stack past `MAX_BOX_STACKS`, and stores nothing then. */
         setBoxes: (stack: string, changes: StackBoxChanges) =>
           Effect.sync(() => {
             const key = `${BOXES_PREFIX}${stack}`;
             if (Object.keys(changes).length === 0) {
               kv.delete(key);
-              return true;
+            } else {
+              kv.put(key, changes);
             }
-            if (
-              kv.get(key) === undefined &&
-              [...kv.list({ prefix: BOXES_PREFIX, limit: MAX_BOX_STACKS })].length >= MAX_BOX_STACKS
-            ) {
-              return false;
-            }
-            kv.put(key, changes);
-            return true;
           }),
         setPersonal: (person: string, parts: Personal) =>
           Effect.sync(() => {
@@ -181,10 +160,7 @@ export const DurableObjectUiState = Layer.effect(
       );
     return UiState.of({
       read: (person) => call((object) => object.read(person)),
-      setBoxes: (stack, changes) =>
-        call((object) => object.setBoxes(stack, changes)).pipe(
-          Effect.flatMap((stored) => (stored ? Effect.void : Effect.fail(new UiStateError()))),
-        ),
+      setBoxes: (stack, changes) => call((object) => object.setBoxes(stack, changes)),
       setPersonal: (person, parts) => call((object) => object.setPersonal(person, parts)),
     });
   }),

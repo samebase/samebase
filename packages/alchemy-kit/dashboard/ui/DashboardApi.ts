@@ -149,7 +149,7 @@ export class DashboardApi extends Context.Service<
       stack: string,
       stage: string,
     ) => Effect.Effect<{ payload: StagePayload; changed: boolean }, ApiError>;
-    /** The UI state on the server. It fails with 404 when the dashboard keeps none. */
+    /** The UI state on the server. */
     readonly uiState: Effect.Effect<UiStateAnswer, ApiError>;
     readonly putBoxes: (stack: string, changes: StackBoxChanges) => Effect.Effect<void, ApiError>;
     /** Replaces one part of the person's state with `value`. */

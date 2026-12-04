@@ -44,24 +44,20 @@ Cloudflare sign-in. For another rule or login method, write your own class: see
 The Worker keeps the layout of the diagrams, shared by everyone, and each person's own state (the
 stack list, the panes and the theme) in a Durable Object of its own (`DurableObjectUiState`): each
 Worker name, such as a pull request's preview, starts with an empty one. The browser keeps a copy
-for the first paint. With `DASHBOARD_ALLOW_PUBLIC`, anyone with the URL can change the layout, and
-each person's own state stays in their browser.
+for the first paint.
 
 These variables are optional:
 
 | Variable                     | Effect                                                                       |
 | ---------------------------- | ---------------------------------------------------------------------------- |
-| `DASHBOARD_ALLOW_PUBLIC`     | `true` deploys without Cloudflare Access, for anyone with the URL            |
 | `DASHBOARD_NAME`             | The name of the Worker and of its Access application, instead of the default |
 | `DASHBOARD_DOMAIN`           | A custom domain in a zone of the account, instead of workers.dev             |
 | `ALCHEMY_STATE_STORE_WORKER` | The state store's Worker name, `alchemy-state-store` by default              |
 | `ALCHEMY_SECRETS_STORE_NAME` | The name of the Secrets Store of the store's token                           |
-| `ALCHEMY_SECRETS_STORE_ID`   | The id of that Secrets Store, instead of its name                            |
 
 Alchemy keeps the state store's token in the account's Secrets Store: it adopts the store that the
-account already has, or makes `default_secrets_store`. Set `ALCHEMY_SECRETS_STORE_NAME` or
-`ALCHEMY_SECRETS_STORE_ID` when the account had a Secrets Store with another name before Alchemy
-made its state store.
+account already has, or makes `default_secrets_store`. Set `ALCHEMY_SECRETS_STORE_NAME` when the
+account had a Secrets Store with another name before Alchemy made its state store.
 
 To remove the dashboard:
 
