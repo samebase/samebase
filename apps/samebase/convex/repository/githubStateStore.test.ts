@@ -166,7 +166,7 @@ describe("readGitHubStateStore", () => {
 
     const found = await readGitHubStateStore({
       octokit,
-      repository: "my-org/my-app",
+      repository: myApp,
       treeOnly: false,
     });
 
