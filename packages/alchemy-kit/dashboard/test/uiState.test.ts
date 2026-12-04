@@ -12,7 +12,7 @@ const ORIGIN = "https://dashboard.example";
 const state = storeClient(mockStateStore());
 
 /** A caller of the dashboard as `person`, over `uiState`. */
-const caller = (person: string | null, uiState: UiState["Service"] | undefined) => ({
+const caller = (person: string, uiState: UiState["Service"]) => ({
   get: async () => {
     const response = await serveDashboard(
       new Request(`${ORIGIN}/api/ui-state`),
@@ -75,18 +75,6 @@ describe("/api/ui-state", () => {
     expect((await ada.get()).body).toMatchObject({ boxes: {} });
   });
 
-  it("keeps nothing personal for a caller that the gate names no person", async () => {
-    const uiState = memoryUiState();
-    const anyone = caller(null, uiState);
-    expect(await anyone.put(STACK_LIST, emptyList)).toBe(409);
-    expect(await anyone.put(part("theme"), JSON.stringify("dark"))).toBe(409);
-    expect(await anyone.put("/api/ui-state/boxes?stack=web", JSON.stringify(moved))).toBe(204);
-    expect(await anyone.get()).toEqual({
-      status: 200,
-      body: { boxes: { web: moved }, personal: null },
-    });
-  });
-
   it("refuses a body of another shape, a number that is not finite or out of range, and one over 64 KiB", async () => {
     const ada = caller("ada", memoryUiState());
     const boxes = (body: string) => ada.put("/api/ui-state/boxes?stack=web", body);
@@ -125,11 +113,5 @@ describe("/api/ui-state", () => {
     );
     expect(post.status).toBe(405);
     expect((await ada.get()).body).toMatchObject({ personal: {} });
-  });
-
-  it("answers 404 when the app gives no UiState", async () => {
-    const ada = caller("ada", undefined);
-    expect((await ada.get()).status).toBe(404);
-    expect(await ada.put(STACK_LIST, emptyList)).toBe(404);
   });
 });

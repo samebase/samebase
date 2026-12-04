@@ -1,5 +1,5 @@
-// The two services that the dashboard needs: `AlchemyState` reads the stacks, and `Gate` says who
-// may read them. `UiState` is optional.
+// The three services that the dashboard needs: `AlchemyState` reads the stacks, `Gate` says who may
+// read them, and `UiState` keeps the UI state.
 import * as Context from "effect/Context";
 import * as Data from "effect/Data";
 import type * as Effect from "effect/Effect";
@@ -44,8 +44,8 @@ export class AlchemyState extends Context.Service<
   }
 >()("@samebase/alchemy-kit/dashboard/AlchemyState") {}
 
-/** A caller that the gate admits. `person` is a stable id of the signed-in person, or null. */
-export type Caller = { readonly person: string | null };
+/** A caller that the gate admits. `person` is a stable id of the signed-in person. */
+export type Caller = { readonly person: string };
 
 /**
 Who may read: `admits` gives the caller that the gate has identified and admits, and `undefined`
@@ -63,37 +63,28 @@ export class Gate extends Context.Service<
   }
 >()("@samebase/alchemy-kit/dashboard/Gate") {}
 
-/**
-The largest body of a write to the UI state, in KiB, and the most stacks with box changes: `read`
-gives all of them in one RPC answer, and 200 x 64 KiB stays far below the 32 MiB that Cloudflare
-allows one.
-*/
+/** The largest body of a write to the UI state, in KiB. */
 export const MAX_WRITE_KIB = 64;
-export const MAX_BOX_STACKS = 200;
 
 /** A failed read or write of the UI state. It holds no text of its cause. */
 export class UiStateError extends Data.TaggedError("UiStateError") {}
 
 /**
-The UI state that the dashboard keeps on the server, an optional service: without it the UI keeps
-its state in the browser only. The box changes of the diagrams are one state for every caller, and
-the parts of `Personal` (stack list, panes, theme) one state for each person.
+The UI state that the dashboard keeps on the server. The box changes of the diagrams are one state
+for every caller, and the parts of `Personal` (stack list, panes, theme) one state for each person.
 */
 export class UiState extends Context.Service<
   UiState,
   {
-    /** `personal` is null without a person, and holds the parts that the person saved. */
-    readonly read: (person: string | null) => Effect.Effect<
+    /** `personal` holds the parts that the person saved. */
+    readonly read: (person: string) => Effect.Effect<
       {
         readonly boxes: BoxChanges;
-        readonly personal: Personal | null;
+        readonly personal: Personal;
       },
       UiStateError
     >;
-    /**
-    Replaces the box changes of `stack`; an empty record removes them. It fails when it would add a
-    stack past `MAX_BOX_STACKS`.
-    */
+    /** Replaces the box changes of `stack`; an empty record removes them. */
     readonly setBoxes: (
       stack: string,
       changes: StackBoxChanges,

@@ -1,7 +1,7 @@
-// The dashboard as an Effect that an app's own Worker completes with two layers: an `AlchemyState`
-// that reads the stacks, and a `Gate` that says who may read them. A third, `UiState`, is optional:
-// it keeps the UI state on the server. `./cloudflare` has all three for Cloudflare:
-// `CloudflareStateStore`, `AccessGate` or `PublicGate`, and `DurableObjectUiState`.
+// The dashboard as an Effect that an app's own Worker completes with three layers: an `AlchemyState`
+// that reads the stacks, a `Gate` that says who may read them, and a `UiState` that keeps the UI
+// state. `./cloudflare` has all three for Cloudflare: `CloudflareStateStore`, `AccessGate` and
+// `DurableObjectUiState`.
 import * as Effect from "effect/Effect";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -27,7 +27,7 @@ export const alchemyDashboard = () =>
   Effect.gen(function* () {
     const state = yield* AlchemyState;
     const gate = yield* Gate;
-    const uiState = Option.getOrUndefined(yield* Effect.serviceOption(UiState));
+    const uiState = yield* UiState;
     return {
       fetch: Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;

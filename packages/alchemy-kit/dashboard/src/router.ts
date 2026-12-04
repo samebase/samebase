@@ -76,16 +76,6 @@ function stageOf(url: URL) {
   return typeof stack !== "string" ? stack : typeof stage !== "string" ? stage : { stack, stage };
 }
 
-/** A query parameter as a non-negative integer, `fallback` when it is missing, or null. */
-function count(url: URL, name: string, fallback?: number) {
-  const value = url.searchParams.get(name);
-  if (value === null || value === "") {
-    return fallback ?? null;
-  }
-  const number = Number(value);
-  return /^\d+$/.test(value) && Number.isSafeInteger(number) ? number : null;
-}
-
 /**
 The answer to a `/api/*` request from the state that `state` reads. A failed read answers 502 with
 its operation and status, and any other failure 500: no answer carries a token, a store body or an
@@ -178,17 +168,12 @@ export const apiResponse = (
         }
         const { stack, stage } = named;
         const after = url.searchParams.get("after");
-        const limit = count(url, "limit", MAX_ROWS_PER_REQUEST);
         if (after === null || after === "") {
           return badRequest("The query parameter after is missing");
         }
-        if (limit === null) {
-          return badRequest("The query parameter limit is a non-negative integer");
-        }
-        const batchLimit = Math.min(Math.max(limit, 1), MAX_ROWS_PER_REQUEST);
         const fqns = yield* resources(stack, stage);
         const remaining = fqns.filter((fqn) => fqn > after);
-        const page = remaining.slice(0, batchLimit);
+        const page = remaining.slice(0, MAX_ROWS_PER_REQUEST);
         const records = (yield* rows(stack, stage, page)).map(rowRecord);
         const lastFqn = page.at(-1);
         return yield* stageJson(

@@ -32,16 +32,10 @@ export const stateStoreSecretName = (stateStoreWorker: string) =>
     : `AlchemyStateStoreToken_${stateStoreWorker.replace(/[^A-Za-z0-9_]/g, "_")}`;
 
 /**
-The versions of the store's contract that this client reads: the store answers `/version` with one.
-Version 9, of Alchemy 2.0.0-beta.88, has the routes of version 8.
+The version of the store's contract that this client reads: the store answers `/version` with one.
+Alchemy 2.0.0-beta.88, which deploys the dashboard, first brings the store to version 9.
 */
-const SUPPORTED_VERSIONS: ReadonlySet<number> = new Set([7, 8, 9]);
-
-/**
-The stack that older Alchemy versions deployed the store with. A version 8 store refuses every
-request for it with 409, so it is no stack of the dashboard.
-*/
-const LEGACY_BOOTSTRAP_STACK = "CloudflareStateStore";
+const SUPPORTED_VERSION = 9;
 
 const ORIGIN = "https://state-store.internal";
 
@@ -127,15 +121,12 @@ export function stateStoreClient({
     getVersion: () =>
       read("getVersion", "/version", false).pipe(
         Effect.flatMap((value) =>
-          isVersion(value) && SUPPORTED_VERSIONS.has(value.version)
+          isVersion(value) && value.version === SUPPORTED_VERSION
             ? Effect.succeed(value.version)
             : Effect.fail(failed("getVersion")),
         ),
       ),
-    listStacks: () =>
-      readList("listStacks", "/state/stacks").pipe(
-        Effect.map((stacks) => stacks.filter((stack) => stack !== LEGACY_BOOTSTRAP_STACK)),
-      ),
+    listStacks: () => readList("listStacks", "/state/stacks"),
     listStages: (stack) =>
       statePath("listStages", stack).pipe(
         Effect.flatMap((path) => readList("listStages", `${path}/stages`)),

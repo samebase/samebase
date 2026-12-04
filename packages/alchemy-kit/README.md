@@ -70,14 +70,12 @@ own Cloudflare account: the address goes straight to the Cloudflare sign-in. The
 
 These variables of the shell that deploys are optional:
 
-| Variable                     | Effect                                                            | Default                                                         |
-| ---------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------- |
-| `DASHBOARD_NAME`             | The name of the Worker and of its Access application              | `alchemy-dashboard` at `prod`, else `alchemy-dashboard-<stage>` |
-| `DASHBOARD_DOMAIN`           | A custom domain in a zone of the account                          | workers.dev                                                     |
-| `DASHBOARD_ALLOW_PUBLIC`     | `true` deploys without Cloudflare Access, for anyone with the URL | `false`                                                         |
-| `ALCHEMY_STATE_STORE_WORKER` | The Worker name of the state store                                | `alchemy-state-store`                                           |
-| `ALCHEMY_SECRETS_STORE_NAME` | The name of the Secrets Store with the store's token              | `default_secrets_store`                                         |
-| `ALCHEMY_SECRETS_STORE_ID`   | The id of that Secrets Store, instead of its name                 |                                                                 |
+| Variable                     | Effect                                               | Default                                                         |
+| ---------------------------- | ---------------------------------------------------- | --------------------------------------------------------------- |
+| `DASHBOARD_NAME`             | The name of the Worker and of its Access application | `alchemy-dashboard` at `prod`, else `alchemy-dashboard-<stage>` |
+| `DASHBOARD_DOMAIN`           | A custom domain in a zone of the account             | workers.dev                                                     |
+| `ALCHEMY_STATE_STORE_WORKER` | The Worker name of the state store                   | `alchemy-state-store`                                           |
+| `ALCHEMY_SECRETS_STORE_NAME` | The name of the Secrets Store with the store's token | `default_secrets_store`                                         |
 
 [samebase/alchemy-dashboard](https://github.com/samebase/alchemy-dashboard) is a small repository
 with a dashboard stack and a deploy on each push.
@@ -85,10 +83,9 @@ with a dashboard stack and a deploy on each push.
 ### Build the Worker yourself
 
 For other needs, such as another Access rule, write the Worker class yourself.
-`@samebase/alchemy-kit/dashboard` gives an Effect, `alchemyDashboard()`, which needs two services:
-`AlchemyState`, which reads the stacks, and `Gate`, which says who may read them. A third,
-`UiState`, is optional: it keeps the UI state on the server (see
-[UI state](#the-dashboards-ui-state)). Your class completes it with layers from
+`@samebase/alchemy-kit/dashboard` gives an Effect, `alchemyDashboard()`, which needs three services:
+`AlchemyState`, which reads the stacks, `Gate`, which says who may read them, and `UiState`, which
+keeps the [UI state](#the-dashboards-ui-state). Your class completes it with layers from
 `@samebase/alchemy-kit/dashboard/cloudflare`, and your stack yields it:
 
 ```ts
@@ -135,11 +132,8 @@ The predefined Worker is such a class: its source is
   application's audience, the expiry), so in the seconds after a first deploy, before the Access
   application is in front of the Worker, `/api/*` answers 403 and no data. Cloudflare does not give
   `ctx.access` to a Worker with static assets, so the gate does not use it. The person of a caller
-  is the token's `sub`; a service token has none. Its sign-out is the Access logout on the
-  dashboard's host, `/cdn-cgi/access/logout`, which ends the Access session.
-- `PublicGate`: lets everyone in, as no person. Anyone with the URL sees every stack, stage and
-  resource name of the store, and can change the shared layout of the diagrams. Use it only without
-  `access`.
+  is the token's `sub`; a service token has none, and is refused. Its sign-out is the Access logout
+  on the dashboard's host, `/cdn-cgi/access/logout`, which ends the Access session.
 - `DurableObjectUiState`: `UiState` in a SQLite Durable Object, `DashboardUiStateObject`, that the
   Worker hosts. The Worker's name, the class name `DashboardUiState` and the instance name
   `ui-state` are the address of the data: a new name of one of them starts from an empty state, and
@@ -169,20 +163,18 @@ Access on a Worker refuses WebSocket connections; the dashboard uses none.
 
 ### The dashboard's UI state
 
-With a `UiState`, the server keeps the UI state, and its answer replaces the browser's copy on each
-load:
+The server keeps the UI state, and its answer replaces the browser's copy on each load:
 
 - The moved and resized boxes of the diagrams are one state for everyone. The last write of a stack
   wins; other people's changes show on the next load.
-- Each person that the gate names has their own state, in parts that are written one at a time: the
-  stack list (its folded groups and open stacks), the desktop panes (the list open or closed, and
-  the widths), the pane that a phone shows, and the theme. A phone's pane and a desktop's widths do
-  not overwrite each other. Without a person, these stay in the browser.
+- Each person has their own state, in parts that are written one at a time: the stack list (its
+  folded groups and open stacks), the desktop panes (the list open or closed, and the widths), the
+  pane that a phone shows, and the theme. A phone's pane and a desktop's widths do not overwrite
+  each other.
 
 The browser keeps a copy of all of it in its local storage and draws from it at once, so the first
 paint shows the last state; what the person changes before the server answers wins and is written.
-The details open on the stage when the address names no box (`?box=`). Without a `UiState`, the
-dashboard keeps all of it in the browser only.
+The details open on the stage when the address names no box (`?box=`).
 
 ### The dashboard's API
 
@@ -199,15 +191,12 @@ parameters. The schemas of the answers are in `dashboard/src/schema.ts` and
 - `/api/stage?stack=<stack>&stage=<stage>`: for a stage of at most 20 resources, `complete: true`
   with the stage's diagram, a summary of each resource, the origins of the URLs of the stage output
   and the run record. For a larger stage, `complete: false` with its first 20 rows and `nextAfter`.
-- `/api/stage/rows?stack=<stack>&stage=<stage>&after=<fqn>&limit=<limit>`: the rows strictly after
-  `after`, at most 20, and `nextAfter`, null after the last row.
-- `/api/ui-state`: `{ boxes, personal }`, with the parts that the caller's person saved, or
-  `personal: null` when the gate names none; `404` when the app gives no `UiState`.
+- `/api/stage/rows?stack=<stack>&stage=<stage>&after=<fqn>`: the rows strictly after `after`, at
+  most 20, and `nextAfter`, null after the last row.
+- `/api/ui-state`: `{ boxes, personal }`, with the parts that the caller's person saved.
 - `PUT /api/ui-state/boxes?stack=<stack>`: replaces the box changes of the stack; `{}` removes them.
-  The store keeps the box changes of at most 200 stacks, and refuses a new stack after that with
-  `502`.
-- `PUT /api/ui-state/personal/<part>`: replaces one part of the caller's person's state, or `409`
-  when the gate names none: `stackList` (`{ foldedGroups, openStacks }`), `desktopPanes`
+- `PUT /api/ui-state/personal/<part>`: replaces one part of the caller's person's state: `stackList`
+  (`{ foldedGroups, openStacks }`), `desktopPanes`
   (`{ leftDesktopOpen, leftDesktopWidthPx, rightDesktopWidthPx }`, widths from 160 to 10000),
   `mobilePane` (`"left"`, `"main"` or `"right"`) or `theme` (`"dark"` or `"light"`).
 
@@ -228,8 +217,7 @@ pnpm --filter @samebase/alchemy-kit run dashboard:dev
 
 The dev server serves the UI and the API over a mock store with sample stacks, through the same
 dashboard Effect, client and sanitizer as the Worker. It needs no Cloudflare account. It keeps the
-UI state in memory, for one person, until it stops. Set `DASHBOARD_SIGN_OUT` to an address to show
-the sign-out button.
+UI state in memory, for one person, until it stops.
 
 The UI in `dashboard/ui/` is built with [Effect UI](https://github.com/Effect-TS/ui), which is not
 on npm yet. It is pinned to one snapshot build of

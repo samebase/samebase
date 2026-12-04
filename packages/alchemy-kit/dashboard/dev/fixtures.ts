@@ -808,7 +808,7 @@ export const replayStage = (): FixtureStage => ({
   },
 });
 
-/** The stacks of the mock store, by stack, then stage. `CloudflareStateStore` is the old bootstrap stack. */
+/** The stacks of the mock store, by stack, then stage. */
 export const FIXTURE_STACKS: Readonly<Record<string, Readonly<Record<string, FixtureStage>>>> = {
   "acme/platform/api": {
     prod: {
@@ -886,5 +886,4 @@ export const FIXTURE_STACKS: Readonly<Record<string, Readonly<Record<string, Fix
     },
   },
   empty: { dev: { rows: [] } },
-  CloudflareStateStore: { default: { rows: [] } },
 };

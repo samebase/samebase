@@ -1,23 +1,19 @@
 import * as Effect from "effect/Effect";
-import * as HttpServerRequest from "effect/http/HttpServerRequest";
-import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as Schema from "effect/Schema";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { FIXTURE_SECRETS, fleetStage } from "../dev/fixtures.ts";
 import { MOCK_TOKEN, mockStateStore, serveDashboard, storeClient } from "../dev/mockStateStore.ts";
-import { PublicGate } from "../src/cloudflare.ts";
-import { alchemyDashboard } from "../src/index.ts";
 import { assembleStagePayload, parseWithoutSecretValues, rowRecord } from "../src/sanitize.ts";
 import { StageAnswer, StageRows } from "../src/schema.ts";
 import { AlchemyState, Gate } from "../src/services.ts";
 
 type Handler = (request: Request) => Promise<Response>;
 
-/** `answer` behind a store of version 8, as each request first checks it. */
+/** `answer` behind a store of version 9, as each request first checks it. */
 const versioned =
   (answer: Handler): Handler =>
   async (request) =>
-    new URL(request.url).pathname === "/version" ? Response.json({ version: 8 }) : answer(request);
+    new URL(request.url).pathname === "/version" ? Response.json({ version: 9 }) : answer(request);
 
 const request = (path: string, method = "GET") =>
   new Request(`https://dashboard.example${path}`, { method });
@@ -43,42 +39,10 @@ describe("alchemyDashboard", () => {
       () => Effect.succeed(undefined),
       () => Effect.die(new Error("gate down")),
     ]) {
-      const response = await Effect.runPromise(
-        alchemyDashboard().pipe(
-          Effect.flatMap(({ fetch }) => fetch),
-          Effect.provideService(
-            HttpServerRequest.HttpServerRequest,
-            HttpServerRequest.fromWeb(request("/api/stacks")),
-          ),
-          Effect.provideService(AlchemyState, state),
-          Effect.provideService(Gate, Gate.of({ admits })),
-        ),
-      ).then((answer) => HttpServerResponse.toWeb(answer));
+      const response = await serveDashboard(request("/api/stacks"), state, Gate.of({ admits }));
       expect(response.status).toBe(403);
       expect(response.headers.get("cache-control")).toBe("no-store");
     }
-    expect(reads).toEqual([]);
-  });
-
-  it("answers /api/session with no sign-out behind PublicGate, without a read of the store", async () => {
-    const reads: string[] = [];
-    const state = storeClient(async (sent) => {
-      reads.push(sent.url);
-      return mockStateStore()(sent);
-    });
-    const gate = await Effect.runPromise(
-      Effect.provide(
-        Effect.gen(function* () {
-          return yield* Gate;
-        }),
-        PublicGate,
-      ),
-    );
-    const response = await serveDashboard(request("/api/session"), state, gate);
-    expect({ status: response.status, body: await response.json() }).toEqual({
-      status: 200,
-      body: { signOut: null },
-    });
     expect(reads).toEqual([]);
   });
 
@@ -137,7 +101,7 @@ describe("the dashboard API", () => {
   it("answers health with the store version, or 503 when the store is down or too new", async () => {
     expect(await call("/api/health")).toMatchObject({
       status: 200,
-      body: { ok: true, stateStoreVersion: 8 },
+      body: { ok: true, stateStoreVersion: 9 },
     });
     const down = await call("/api/health", async () => {
       throw new TypeError("down");
@@ -241,18 +205,14 @@ describe("the dashboard API", () => {
     });
   });
 
-  it("answers 400 for missing after or invalid limit, and clamps valid limit", async () => {
+  it("answers 400 for missing after, and the 20 rows after it", async () => {
     const rows = (query: string) => call(`/api/stage/rows?stack=acme%2Ffleet&stage=prod&${query}`);
-    for (const query of ["", "after=", "after=Cache+00&limit=-2", "after=Cache+00&limit=1.5"]) {
+    for (const query of ["", "after="]) {
       expect(await rows(query)).toMatchObject({ status: 400 });
     }
-    expect(await rows("after=Cache+00&limit=500")).toMatchObject({
+    expect(await rows("after=Cache+00")).toMatchObject({
       status: 200,
       body: { after: "Cache 00", nextAfter: "Cache 20" },
-    });
-    expect(await rows("after=Cache+00&limit=0")).toMatchObject({
-      status: 200,
-      body: { nextAfter: "Cache 01" },
     });
     expect(await rows("after=Worker+28")).toMatchObject({
       status: 200,

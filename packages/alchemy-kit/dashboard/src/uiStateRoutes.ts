@@ -1,4 +1,4 @@
-// The routes of the UI state that the app's `UiState` keeps: `GET /api/ui-state`, and the writes
+// The routes of the UI state that `UiState` keeps: `GET /api/ui-state`, and the writes
 // `PUT /api/ui-state/boxes?stack=<stack>` and `PUT /api/ui-state/personal/<part>`.
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
@@ -60,19 +60,16 @@ const noContent = () =>
   HttpServerResponse.empty({ status: 204, headers: { "cache-control": "no-store" } });
 
 /**
-The answer to a request under `/api/ui-state` from `uiState`, the app's layer, or 404 when the app
-gave none. `person` is the one that the gate named. A failure answers with a fixed text.
+The answer to a request under `/api/ui-state` from `uiState`. `person` is the one that the gate
+named. A failure answers with a fixed text.
 */
 export const uiStateResponse = (
   request: HttpServerRequest.HttpServerRequest,
   url: URL,
-  uiState: UiState["Service"] | undefined,
-  person: string | null,
+  uiState: UiState["Service"],
+  person: string,
 ) =>
   Effect.gen(function* () {
-    if (uiState === undefined) {
-      return json({ error: "Not found" }, 404);
-    }
     switch (url.pathname) {
       case "/api/ui-state": {
         if (request.method !== "GET") {
@@ -104,9 +101,6 @@ export const uiStateResponse = (
         const refused = refusedWrite(request, url);
         if (refused !== undefined) {
           return refused;
-        }
-        if (person === null) {
-          return json({ error: "The gate names no person to keep this for" }, 409);
         }
         const body = yield* readBody(request, Schema.Unknown);
         if (HttpServerResponse.isHttpServerResponse(body)) {

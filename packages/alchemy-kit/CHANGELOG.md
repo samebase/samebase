@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.15.0
+
+The dashboard loses the parts that no deploy needs.
+
+- Breaking: a dashboard is always behind its gate. `PublicGate` and the variable
+  `DASHBOARD_ALLOW_PUBLIC` are gone.
+- Breaking: a caller is always a person. `Caller.person` is a string, and `AccessGate` refuses a
+  token with no `sub`, such as a service token's. `PUT /api/ui-state/personal/<part>` no longer
+  answers `409`, and `personal` of `/api/ui-state` is never null.
+- Breaking: `alchemyDashboard()` needs `UiState`, which was optional. `/api/ui-state` no longer
+  answers `404`.
+- Breaking: the variable `ALCHEMY_SECRETS_STORE_ID` is gone. `ALCHEMY_SECRETS_STORE_NAME` names the
+  Secrets Store.
+- `/api/stage/rows` takes no `limit`, which the page never sent.
+- The store of the UI state has no limit of 200 stacks with box changes.
+- The dashboard reads a state store of version 9 only. Alchemy 2.0.0-beta.88, which deploys the
+  dashboard, brings the store to that version first and removes the old stack
+  `CloudflareStateStore`, which the list of stacks no longer filters out.
+- The dev server always shows the sign-out button. Its variable `DASHBOARD_SIGN_OUT` is gone.
+
 ## 0.14.0
 
 - The dashboard reads again by itself while its tab is visible. It reads the lists of stacks and
