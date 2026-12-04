@@ -1,10 +1,16 @@
-// The dashboard API as queries. None goes stale by age: like the store, the page changes only when
-// someone asks, by opening a stage, with Refresh, or while the stage is live.
+// The dashboard API as queries. The store tells no one of a change, so the page asks again: the
+// lists of stacks and stages every 10 s while the page is visible, and the open stage as App.ts says.
 import { Query } from "@effect/ui";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Schema from "effect/Schema";
 import { Health, Session, StagePayload, Stacks, Stages } from "../src/schema.ts";
 import { ApiError, DashboardApi } from "./DashboardApi.ts";
+
+/** The answer of a query, which stays while a later read is under way or failed. */
+export const answerOf = <A, E>(result: AsyncResult.AsyncResult<A, E>) =>
+  Option.getOrNull(AsyncResult.value(result));
 
 export class GetHealth extends Query.Service<GetHealth>()("dashboard/GetHealth", {
   success: Health,
@@ -36,6 +42,7 @@ export class GetStacks extends Query.Service<GetStacks>()("dashboard/GetStacks",
   success: Stacks,
   error: ApiError,
   staleTime: "Infinity",
+  refetchInterval: "10 seconds",
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -50,6 +57,7 @@ export class GetStages extends Query.Service<GetStages>()("dashboard/GetStages",
   success: Stages,
   error: ApiError,
   staleTime: "Infinity",
+  refetchInterval: "10 seconds",
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {

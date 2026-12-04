@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.14.0
+
+- The dashboard reads again by itself while its tab is visible. It reads the lists of stacks and
+  stages every 10 seconds, so a new stack or stage shows without Refresh. It reads the open stage
+  every 2 seconds for a minute after each change, and every 10 seconds otherwise. A tab that shows
+  again reads at once.
+- The Live button is gone, and so is `live=true` in the address.
+- A read that fails keeps the lists and the diagram that the page shows.
+- An answer after the first one keeps the pan and zoom of the diagram, also after Refresh.
+
 ## 0.13.1
 
 - The list of stacks of the dashboard has no filter field. Its top bar holds Refresh, the theme
