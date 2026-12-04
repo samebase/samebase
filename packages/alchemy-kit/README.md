@@ -29,9 +29,8 @@ every resource shows by name, as a box or in the boxes it belongs to, with its a
 and status, and a line from each box to the boxes it uses.
 
 The page reads again by itself while its tab is visible: the lists of stacks and stages every 10
-seconds, and the open stage every 2 seconds while it changes and every 10 seconds otherwise. The
-Refresh button in the header of a stage shows how long ago the stage was read. A read of a stage is
-one request to the store for each of its rows.
+seconds, and the open stage every 2 seconds while it changes and every 10 seconds otherwise. A read
+of a stage is one request to the store for each of its rows.
 
 The dashboard reads the store through a service binding to the store's Worker, with the store's
 bearer token from the account's Secrets Store. Alchemy state holds secrets in clear text, so the

@@ -6,9 +6,7 @@
   stages every 10 seconds, so a new stack or stage shows without Refresh. It reads the open stage
   every 2 seconds for a minute after each change, and every 10 seconds otherwise. A tab that shows
   again reads at once.
-- The Live button is gone, and so is `live=true` in the address. In its place, the header of a stage
-  has a Refresh button that shows how long ago the stage was read, such as `3 seconds ago`. The time
-  keeps counting while reads fail.
+- The Live button is gone, and so is `live=true` in the address.
 - A read that fails keeps the lists and the diagram that the page shows.
 - An answer after the first one keeps the pan and zoom of the diagram, also after Refresh.
 

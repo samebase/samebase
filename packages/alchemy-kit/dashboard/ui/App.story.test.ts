@@ -331,36 +331,28 @@ describe("App", () => {
         s.subscription("stage:10000", AppMessage.TickedStage()).expectExact(CheckStage);
         assert.deepStrictEqual(s.pending[0]?.command.args, fleet);
         assert.deepStrictEqual(readKeys(s), []);
-        // An answer that changed the stage starts the 2 s reads, and is the time of the last read.
-        s.resolve(
-          CheckStage,
-          AppMessage.SucceededCheckStage({ stage: creating, changed: true, at: 1000 }),
-        );
+        // An answer that changed the stage starts the 2 s reads.
+        s.resolve(CheckStage, AppMessage.SucceededCheckStage({ stage: creating, changed: true }));
         assert.deepStrictEqual(readKeys(s), ["stage:2000"]);
-        assert.strictEqual(s.model.readAt, 1000);
 
         // A minute of answers without a change, and the reads are 10 s apart again.
         for (let read = 1; read <= 30; read++) {
           assert.deepStrictEqual(readKeys(s), ["stage:2000"]);
           s.subscription("stage:2000", AppMessage.TickedStage()).resolve(
             CheckStage,
-            AppMessage.SucceededCheckStage({ stage: creating, changed: false, at: 1000 + read }),
+            AppMessage.SucceededCheckStage({ stage: creating, changed: false }),
           );
         }
         assert.deepStrictEqual(readKeys(s), ["stage:10000"]);
-        assert.strictEqual(s.model.readAt, 1030);
 
         // A hidden page reads nothing. A page that shows again reads at once.
         s.subscription("@effect/ui/html/visibility", visibility(false));
         assert.deepStrictEqual(readKeys(s), []);
         s.subscription("@effect/ui/html/visibility", visibility(true))
           .expectExact(CheckStage)
-          .resolve(
-            CheckStage,
-            AppMessage.SucceededCheckStage({ stage: settled, changed: true, at: 2000 }),
-          );
+          .resolve(CheckStage, AppMessage.SucceededCheckStage({ stage: settled, changed: true }));
 
-        // A failed read waits longer, up to 30 s, and keeps the time; an answer ends the wait.
+        // A failed read waits longer, up to 30 s; an answer ends the wait.
         for (const wait of [2000, 4000, 8000, 16000, 30000]) {
           s.subscription(`stage:${wait}`, AppMessage.TickedStage()).resolve(
             CheckStage,
@@ -368,10 +360,9 @@ describe("App", () => {
           );
         }
         assert.deepStrictEqual(readKeys(s), ["stage:30000"]);
-        assert.strictEqual(s.model.readAt, 2000);
         s.subscription("stage:30000", AppMessage.TickedStage()).resolve(
           CheckStage,
-          AppMessage.SucceededCheckStage({ stage: settled, changed: false, at: 3000 }),
+          AppMessage.SucceededCheckStage({ stage: settled, changed: false }),
         );
         assert.deepStrictEqual(readKeys(s), ["stage:2000"]);
       }),
@@ -387,7 +378,7 @@ describe("App", () => {
         .subscription("stage:10000", AppMessage.TickedStage())
         .resolve(
           CheckStage,
-          AppMessage.SucceededCheckStage({ stage: stageOf(fleetStage(1)), changed: true, at: 0 }),
+          AppMessage.SucceededCheckStage({ stage: stageOf(fleetStage(1)), changed: true }),
         )
         // The runtime writes the answer into the query: the whole stage, without Worker 01.
         .loaded("stage", stageOf(fleetStage(1)))

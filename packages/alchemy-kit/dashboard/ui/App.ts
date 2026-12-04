@@ -6,7 +6,6 @@
 // when the dashboard keeps a UI state, on the server.
 import { Command, Component, Mount, Router, Subscription, UiSchema } from "@effect/ui";
 import { Html, HtmlCommand, HtmlHead, HtmlSubscription } from "@effect/ui/html";
-import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -63,12 +62,10 @@ export const AppMessage = UiSchema.TaggedEnum({
   RequestedRefreshStackList: {},
   RequestedThemeStackList: { dark: Schema.Boolean },
   RequestedStacksSummaryBar: {},
-  RequestedRefreshSummaryBar: {},
   LoadedStage: {},
   ChangedVisibility: { visible: Schema.Boolean },
   TickedStage: {},
-  /** `at` is the time of the answer. */
-  SucceededCheckStage: { stage: StagePayload, changed: Schema.Boolean, at: Schema.Number },
+  SucceededCheckStage: { stage: StagePayload, changed: Schema.Boolean },
   /** `stage` is the one that the page shows, which stays. */
   FailedCheckStage: { stage: Schema.NullOr(StagePayload) },
   ChangedViewport: { phone: Schema.Boolean },
@@ -233,9 +230,8 @@ export class CheckStage extends Command.Service<CheckStage>()("dashboard/CheckSt
       const api = yield* DashboardApi;
       return (selection) =>
         api.stage(selection.stack, selection.stage).pipe(
-          Effect.zip(Clock.currentTimeMillis),
-          Effect.map(([{ payload, changed }, at]) =>
-            AppMessage.SucceededCheckStage({ stage: payload, changed, at }),
+          Effect.map(({ payload, changed }) =>
+            AppMessage.SucceededCheckStage({ stage: payload, changed }),
           ),
           Effect.catchTag("ApiError", () =>
             Effect.map(GetStage.peek(selection), (shown) =>
@@ -319,8 +315,6 @@ const AppModel = Schema.Struct({
     /** The answers in a row that changed nothing. */
     quiet: Schema.Number,
   }),
-  /** The time of the last answer for the open stage. */
-  readAt: Schema.NullOr(Schema.Number),
   hidden: Schema.Boolean,
   /** The stage was opened or refreshed: a row in progress in its next answer starts the 2 s reads. */
   awaitingStage: Schema.Boolean,
@@ -348,12 +342,6 @@ const AppDef = Html.component({
         AsyncResult.isSuccess(result) && !result.waiting ? AppMessage.LoadedStage() : undefined,
     },
   },
-});
-
-/** Refresh, of the list of stacks or of the stage header. */
-const refreshed = AppDef.update(($) => {
-  const selection = stageOf($.model.route);
-  return $.evolve({ awaitingStage: selection !== null }).run(Refresh.make({ selection }));
 });
 
 /** Reads the open stage now, unless a read is under way. */
@@ -615,7 +603,6 @@ export const AppNoDeps = AppDef.make({
       width: 0,
       resizing: null,
       reads: { reading: false, failures: 0, quiet: QUIET_READS },
-      readAt: null,
       hidden: false,
       awaitingStage: true,
     };
@@ -655,7 +642,6 @@ export const AppNoDeps = AppDef.make({
         : $.combine(routed, pane, ($) =>
             $.evolve({
               awaitingStage: true,
-              readAt: null,
               reads: (reads) => ({ ...reads, failures: 0, quiet: QUIET_READS }),
             }),
           ).run(ReloadStage.make(after));
@@ -674,8 +660,10 @@ export const AppNoDeps = AppDef.make({
           ? $.model
           : $.combine(closed),
     RequestedCloseInspector: ($) => $.combine(closed),
-    RequestedRefreshStackList: ($) => $.combine(refreshed),
-    RequestedRefreshSummaryBar: ($) => $.combine(refreshed),
+    RequestedRefreshStackList: ($) => {
+      const selection = stageOf($.model.route);
+      return $.evolve({ awaitingStage: selection !== null }).run(Refresh.make({ selection }));
+    },
     // An answer that opens the stage starts the 2 s reads for a row in progress. An answer holds the
     // whole stage, so a box of the address that it does not have is gone: the address drops it.
     LoadedStage: ($) => {
@@ -691,7 +679,6 @@ export const AppNoDeps = AppDef.make({
         ($) =>
           $.evolve({
             awaitingStage: false,
-            readAt: stage.timestamp,
             reads: (reads) => (busy ? { ...reads, quiet: 0 } : reads),
           }),
         selected === null || diagram.boxes.some((box) => box.id === selected)
@@ -711,9 +698,8 @@ export const AppNoDeps = AppDef.make({
         visible && $.model.hidden ? stageRead : ($) => $.model,
       ),
     TickedStage: ($) => $.combine(stageRead),
-    SucceededCheckStage: ($, { changed, at }) =>
+    SucceededCheckStage: ($, { changed }) =>
       $.evolve({
-        readAt: at,
         reads: ({ quiet }) => ({ reading: false, failures: 0, quiet: changed ? 0 : quiet + 1 }),
       }),
     FailedCheckStage: ($) =>
@@ -944,12 +930,9 @@ export const AppNoDeps = AppDef.make({
                       props: {
                         stack: selection.stack,
                         stage: selection.stage,
-                        readAt: model.readAt,
-                        reading: model.awaitingStage,
                         stacksButton: !model.phone && !model.panes.leftDesktopOpen,
                       },
                       onEmit: {
-                        RequestedRefresh: () => AppMessage.RequestedRefreshSummaryBar(),
                         RequestedStacks: () => AppMessage.RequestedStacksSummaryBar(),
                       },
                     }),
