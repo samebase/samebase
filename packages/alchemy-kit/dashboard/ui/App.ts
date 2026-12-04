@@ -63,6 +63,7 @@ export const AppMessage = UiSchema.TaggedEnum({
   RequestedRefreshStackList: {},
   RequestedThemeStackList: { dark: Schema.Boolean },
   RequestedStacksSummaryBar: {},
+  RequestedRefreshSummaryBar: {},
   LoadedStage: {},
   ChangedVisibility: { visible: Schema.Boolean },
   TickedStage: {},
@@ -347,6 +348,12 @@ const AppDef = Html.component({
         AsyncResult.isSuccess(result) && !result.waiting ? AppMessage.LoadedStage() : undefined,
     },
   },
+});
+
+/** Refresh, of the list of stacks or of the stage header. */
+const refreshed = AppDef.update(($) => {
+  const selection = stageOf($.model.route);
+  return $.evolve({ awaitingStage: selection !== null }).run(Refresh.make({ selection }));
 });
 
 /** Reads the open stage now, unless a read is under way. */
@@ -667,10 +674,8 @@ export const AppNoDeps = AppDef.make({
           ? $.model
           : $.combine(closed),
     RequestedCloseInspector: ($) => $.combine(closed),
-    RequestedRefreshStackList: ($) => {
-      const selection = stageOf($.model.route);
-      return $.evolve({ awaitingStage: selection !== null }).run(Refresh.make({ selection }));
-    },
+    RequestedRefreshStackList: ($) => $.combine(refreshed),
+    RequestedRefreshSummaryBar: ($) => $.combine(refreshed),
     // An answer that opens the stage starts the 2 s reads for a row in progress. An answer holds the
     // whole stage, so a box of the address that it does not have is gone: the address drops it.
     LoadedStage: ($) => {
@@ -940,9 +945,11 @@ export const AppNoDeps = AppDef.make({
                         stack: selection.stack,
                         stage: selection.stage,
                         readAt: model.readAt,
+                        reading: model.awaitingStage,
                         stacksButton: !model.phone && !model.panes.leftDesktopOpen,
                       },
                       onEmit: {
+                        RequestedRefresh: () => AppMessage.RequestedRefreshSummaryBar(),
                         RequestedStacks: () => AppMessage.RequestedStacksSummaryBar(),
                       },
                     }),

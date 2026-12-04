@@ -208,7 +208,7 @@ describe("App as a Play", () => {
           Effect.andThen(TestClock.adjust(duration), TestHost.settle);
 
         yield* play.expect(HtmlLocator.role("link", { name: "prod" })).toExist();
-        yield* play.expect(Locator.text("Last read", { exact: false })).toExist();
+        yield* play.expect(HtmlLocator.role("button", { name: "Refresh, read now" })).toExist();
         assert.deepStrictEqual(reads("/api/stage"), ["/api/stage 200"]);
 
         // A quiet stage is read every 10 s, and so are the lists; an unchanged stage answers 304.

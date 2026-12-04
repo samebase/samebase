@@ -109,6 +109,7 @@ describe("what a stage shows", () => {
       const s = yield* HtmlScene.make(SummaryBarNoDeps, {
         ...stageProps,
         readAt: null,
+        reading: false,
         stacksButton: false,
       });
       s.loaded("stage", stageOf(accountsPreviewStage()))
