@@ -96,37 +96,19 @@ trustPolicyExclude:
   - "@samebase/*"
 audit:
   ignore:
-    # TODO(2026-10-17): Remove once braces publishes a fix. No patched release
-    # exists yet (latest is 3.0.3). braces only reaches build and dev tooling
-    # through chokidar and micromatch, not shipped Worker code.
-    - GHSA-vfj7-8cjw-p6xm
-    # TODO(2026-11-11): Remove once deepmerge publishes a fix. No patched release
-    # exists yet (latest is 4.3.1). deepmerge only reaches the shadcn CLI, a
-    # devDependency of apps/samebase, not shipped Worker code.
-    - GHSA-gcqx-w48m-w2h4
-    # TODO(2026-11-14): Remove once nothing resolves minimatch below 11.0.1, the first fixed release.
-    # Minimatch 11 removes makeRe() and changes Minimatch.set, which breaks glob 7, so an override is
-    # not safe. The flaw needs a crafted pattern and optimizationLevel 2 or higher. Our call in
-    # apps/samebase/src/repository/editor/simpleView.ts and the packages that resolve minimatch use
-    # the default, 1. The glob copy bundled in vite-plus uses 2, but only on patterns from this
-    # repository's own config, and anyone who can edit those can already run code here.
+    # TODO(2026-12-10): Remove once nothing resolves minimatch below 11.0.1, the first fixed release.
+    # The only 10.x copy left is in @typescript-eslint/typescript-estree 8.58, which
+    # @convex-dev/eslint-plugin pins (~8.58.0) and Oxlint loads for lint only. Minimatch 11 removes
+    # makeRe() and changes Minimatch.set, so an override is not safe. The flaw needs a crafted
+    # pattern and optimizationLevel 2 or higher; typescript-estree uses the default, 1, and only on
+    # allowDefaultProject patterns from this repository's config. The glob copy bundled in vite-plus
+    # uses 2, but only on patterns from this repository's own config, and anyone who can edit those
+    # can already run code here.
     - GHSA-g3hv-75wg-m249
-    # TODO(2026-12-01): Remove once nothing resolves minimatch below 11.0.8, the first fixed release.
+    # TODO(2026-12-10): Remove once nothing resolves minimatch below 11.0.8, the first fixed release.
     # No 10.x release has the fix, and an override to 11 is not safe (see above). The flaw is in
-    # minimatch.escape() only. Our call in apps/samebase/src/repository/editor/simpleView.ts and the
-    # packages that resolve minimatch (ESLint 8, typescript-estree, ts-morph, glob 7) do not call it.
+    # minimatch.escape() only, which typescript-estree does not call.
     - GHSA-c859-jr93-m5j4
-    # TODO(2026-11-17): Remove once picomatch publishes a fix. No patched release exists yet (latest
-    # is 4.0.7). The flaw needs a crafted glob pattern. picomatch only reaches the Alchemy CLI and
-    # build tooling (tinyglobby, fdir, unplugin, the TanStack Start plugin), which match patterns from
-    # this repository's own code and config, not shipped Worker code.
-    - GHSA-fc5q-39xc-vjpf
-    # TODO(2026-12-10): Remove once nothing resolves glob below 14.0.6, the first fixed release.
-    # glob 7.2.3 comes only from ESLint 8's cache (file-entry-cache > flat-cache > rimraf 3), and
-    # ESLint is only a peer of the plugins Oxlint loads. An override to 14 is not safe: rimraf 3
-    # uses the callback API that glob 9 removed. The flaw needs glob's `ignore` option, and
-    # flat-cache only removes its own cache file through rimraf, with no ignore patterns.
-    - GHSA-c6wh-w8c3-cv3g
 overrides:
   "@babel/core": 7.29.7
   "@hono/node-server": 2.1.6
@@ -134,7 +116,6 @@ overrides:
   "@protobufjs/utf8": 1.1.2
   "ajv@6": 6.15.0
   "ajv@8": 8.20.0
-  "brace-expansion@1": 5.0.12
   "brace-expansion@2": 5.0.12
   "brace-expansion@5": 5.0.12
   body-parser: 2.4.0
@@ -151,7 +132,6 @@ overrides:
   js-yaml: 5.4.3
   lodash: 4.18.1
   mailparser: 3.9.38
-  "minimatch@3": 10.2.6
   nanoid: 6.0.2
   "picomatch@2": 4.0.7
   "picomatch@4.0.3": 4.0.7
