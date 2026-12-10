@@ -109,7 +109,7 @@ export function createPolarClient(timeoutMs = POLAR_API_TIMEOUT_MS): Polar {
 
   const httpClient = new HTTPClient();
   httpClient.addHook("beforeRequest", (request) => {
-    request.headers.set("Polar-Version", "2026-04");
+    request.headers.set("Polar-Version", "2026-10");
   });
 
   return new Polar({

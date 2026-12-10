@@ -46,8 +46,8 @@ describe("Polar API version", () => {
         };
       }),
     ).toEqual([
-      { origin, method: "GET", authorization: "Bearer polar-test-token", version: "2026-04" },
-      { origin, method: "POST", authorization: "Bearer polar-test-token", version: "2026-04" },
+      { origin, method: "GET", authorization: "Bearer polar-test-token", version: "2026-10" },
+      { origin, method: "POST", authorization: "Bearer polar-test-token", version: "2026-10" },
     ]);
   });
 });
