@@ -121,6 +121,12 @@ audit:
     # build tooling (tinyglobby, fdir, unplugin, the TanStack Start plugin), which match patterns from
     # this repository's own code and config, not shipped Worker code.
     - GHSA-fc5q-39xc-vjpf
+    # TODO(2026-12-10): Remove once nothing resolves glob below 14.0.6, the first fixed release.
+    # glob 7.2.3 comes only from ESLint 8's cache (file-entry-cache > flat-cache > rimraf 3), and
+    # ESLint is only a peer of the plugins Oxlint loads. An override to 14 is not safe: rimraf 3
+    # uses the callback API that glob 9 removed. The flaw needs glob's `ignore` option, and
+    # flat-cache only removes its own cache file through rimraf, with no ignore patterns.
+    - GHSA-c6wh-w8c3-cv3g
 overrides:
   "@babel/core": 7.29.7
   "@hono/node-server": 2.1.6
