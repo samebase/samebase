@@ -134,7 +134,7 @@ overrides:
   body-parser: 2.4.0
   browserslist: 4.29.3
   # GHSA-g5c8-w9fp-h5vm also affects the copy pinned by the mail component.
-  convex-helpers: 0.1.128
+  convex-helpers: 0.1.132
   cross-spawn: 7.1.2
   dompurify: 3.5.0
   esbuild: 0.28.2
