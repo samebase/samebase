@@ -94,23 +94,13 @@ trustPolicyExclude:
   # Our own releases, as in minimumReleaseAgeExclude. pnpm ranks trusted publishing, which they
   # use now, below the staged approval of earlier releases.
   - "@samebase/*"
-audit:
-  ignore:
-    # TODO(2026-12-10): Remove once nothing resolves minimatch below 11.0.1, the first fixed release.
-    # The only 10.x copy left is in @typescript-eslint/typescript-estree 8.58, which
-    # @convex-dev/eslint-plugin pins (~8.58.0) and Oxlint loads for lint only. Minimatch 11 removes
-    # makeRe() and changes Minimatch.set, so an override is not safe. The flaw needs a crafted
-    # pattern and optimizationLevel 2 or higher; typescript-estree uses the default, 1, and only on
-    # allowDefaultProject patterns from this repository's config. The glob copy bundled in vite-plus
-    # uses 2, but only on patterns from this repository's own config, and anyone who can edit those
-    # can already run code here.
-    - GHSA-g3hv-75wg-m249
-    # TODO(2026-12-10): Remove once nothing resolves minimatch below 11.0.8, the first fixed release.
-    # No 10.x release has the fix, and an override to 11 is not safe (see above). The flaw is in
-    # minimatch.escape() only, which typescript-estree does not call.
-    - GHSA-c859-jr93-m5j4
 overrides:
   "@babel/core": 7.29.7
+  # @convex-dev/eslint-plugin pins ~8.58.0, whose typescript-estree uses minimatch 10
+  # (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4). 8.74 uses minimatch 11.
+  "@convex-dev/eslint-plugin>@typescript-eslint/parser": 8.74.0
+  "@convex-dev/eslint-plugin>@typescript-eslint/types": 8.74.0
+  "@convex-dev/eslint-plugin>@typescript-eslint/utils": 8.74.0
   "@hono/node-server": 2.1.6
   "@modelcontextprotocol/sdk": 1.32.1
   "@protobufjs/utf8": 1.1.2
