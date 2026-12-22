@@ -444,6 +444,28 @@ describe("state", () => {
     expect(result.second).not.toBe(result.first);
   });
 
+  it("reads an existing plain output without rewriting it on a point read or under the lock", async () => {
+    const github = fakeGitHub();
+    const file = "owner/name/prod/__stack_output__.json";
+    const output = { url: "https://example.test" };
+    const text = JSON.stringify(output);
+    const result = await Effect.runPromise(
+      Effect.gen(function* () {
+        yield* makeGitHubObjects({ repository: "o/r" }).pipe(
+          Effect.flatMap((objects) => objects.write(file, text)),
+          Effect.scoped,
+        );
+        const point = yield* inProcess((b) => b.getOutput(PROD));
+        const locked = yield* inProcess((b) =>
+          b.list(PROD).pipe(Effect.andThen(b.getOutput(PROD))),
+        );
+        return { point, locked };
+      }).pipe(Effect.provide(github.layer)),
+    );
+    expect(result).toEqual({ point: output, locked: output });
+    expect(github.file(STATE, file)).toBe(text);
+  });
+
   it("seals a secret in Alchemy's sealed format, and a point read opens it", async () => {
     const github = fakeGitHub();
     const result = await Effect.runPromise(
@@ -459,6 +481,23 @@ describe("state", () => {
     expect(result.file).toContain('"cloud": "https://example.test"');
     expect(github.file(STATE, "__alchemy_store__.json")).toBe('{"format":1}');
     expect(encodeState(result.row)).toEqual(encodeState(ROW));
+  });
+
+  it("refuses decrypt-only mode before a secret can enter Git history", async () => {
+    const github = fakeGitHub();
+    const disabled = passphraseEncryption({
+      passphrase: Redacted.make("test-passphrase"),
+      disable: true,
+    });
+    await expect(
+      Effect.runPromise(
+        inProcess((store) => store.setOutput({ ...PROD, value: OUTPUT }), disabled).pipe(
+          Effect.provide(github.layer),
+        ),
+      ),
+    ).rejects.toThrow("GitHub state store requires encryption");
+    expect(github.commits(STATE)).toBe(0);
+    expect(github.commits(LOCK)).toBe(0);
   });
 
   it("fails a read with a wrong passphrase, with and without the lease", async () => {
@@ -479,9 +518,9 @@ describe("state", () => {
     expect(result.locked).toContain("wrong passphrase");
   });
 
-  it("refuses a record with a secret that kit 0.3 or older sealed, and leaves it as it is", async () => {
+  it("refuses a record with a secret that the old kit sealed, and leaves it as it is", async () => {
     const github = fakeGitHub();
-    // How kit 0.3 wrote ROW: its deployKey sealed under a key of 32 zero bytes.
+    // How kit 0.15 wrote ROW: its deployKey sealed under a key of 32 zero bytes.
     const record = JSON.stringify(
       {
         ...ROW,
@@ -509,7 +548,7 @@ describe("state", () => {
         return { point: point.message, locked: locked.message };
       }).pipe(Effect.provide(github.layer)),
     );
-    const refusal = `${PROD_FILE} holds secrets that @samebase/alchemy-kit 0.3 or older sealed. Destroy the stage with that version, then deploy again.`;
+    const refusal = `${PROD_FILE} holds secrets that @samebase/alchemy-kit sealed before 0.16.0. Keep using the previous kit version and ALCHEMY_GITHUB_STATE_KEY for this stage.`;
     expect(result.point).toContain(refusal);
     expect(result.locked).toContain(refusal);
     expect(github.file(STATE, PROD_FILE)).toBe(record);

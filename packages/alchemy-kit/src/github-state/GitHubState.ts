@@ -147,7 +147,7 @@ const applyBatch = (base: Head | undefined, batch: ReadonlyArray<Pending>) => {
 const fail = (message: string) => new StateStoreError({ message });
 
 /**
- * A secret that @samebase/alchemy-kit 0.3 or older sealed: `{"__redacted__": {"__sealed__": "v1..."}}`.
+ * A secret that @samebase/alchemy-kit sealed before 0.16.0: `{"__redacted__": {"__sealed__": "v1..."}}`.
  * Alchemy's codec would read the inner object as the secret's value.
  */
 const KIT_SECRET = /"__redacted__"\s*:\s*\{\s*"__sealed__"/;
@@ -527,7 +527,15 @@ export const state = (
       >();
       const make = Effect.gen(function* () {
         // One codec for BucketState and the point reads, so a stage mints one data key.
-        const codec = makeSealingCodec(yield* StateEncryption);
+        const encryption = yield* StateEncryption;
+        if (encryption.decryptOnly) {
+          return yield* Effect.fail(
+            fail(
+              "GitHub state store requires encryption. Decrypt-only mode writes secrets to Git history.",
+            ),
+          );
+        }
+        const codec = makeSealingCodec(encryption);
         const objects = yield* makeGitHubObjects(options);
         const checked: BucketObjects = {
           ...objects,
@@ -537,7 +545,7 @@ export const state = (
                 (object) => object === undefined || !KIT_SECRET.test(object.text),
                 () =>
                   fail(
-                    `GitHub state store: ${objectKey} holds secrets that @samebase/alchemy-kit 0.3 or older sealed. Destroy the stage with that version, then deploy again.`,
+                    `GitHub state store: ${objectKey} holds secrets that @samebase/alchemy-kit sealed before 0.16.0. Keep using the previous kit version and ALCHEMY_GITHUB_STATE_KEY for this stage.`,
                   ),
               ),
             ),

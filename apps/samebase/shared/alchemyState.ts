@@ -34,7 +34,7 @@ export const ALCHEMY_REDACTED_MARKER = "__redacted__";
 A state file that Alchemy's state encryption sealed starts with an `alchemy:sealed:1:<by>:<wrapped
 key>` line, then the JSON of the state, in which each secret is `{ "__sealed__": <ciphertext> }`.
 
-@see https://github.com/alchemy-run/alchemy/blob/44fd6d06fb28929e843553b228b7734aadd00908/packages/alchemy/src/State/StateEncryption.ts#L32-L52
+@see https://github.com/alchemy-run/alchemy/blob/v2.0.0-beta.88/packages/alchemy/src/State/StateEncryption.ts#L32-L52
 */
 const ALCHEMY_SEALED_PREFIX = "alchemy:sealed:1:";
 const ALCHEMY_SEALED_MARKER = "__sealed__";

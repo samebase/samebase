@@ -234,21 +234,35 @@ package holds the built UI in `dist/dashboard-ui`, so a stack that installs it n
 </picture>
 
 Alchemy keeps a record of each resource that it deployed. This store keeps that record on a branch
-of the repository that the stack deploys from. The state needs no cloud account and no server: the
-repository and its `GITHUB_TOKEN` are enough.
+of the repository that the stack deploys from. GitHub Actions uses its own `GITHUB_TOKEN` to write
+the branch. Alchemy uses a separate passphrase to encrypt secrets before it writes them.
 
-- **One JSON file for each resource.** You read the state on github.com, and each deploy is a commit
-  that names what it changed.
+- **One file for each resource.** You read the state on github.com, and each deploy is a commit that
+  names what it changed.
 - **Sealed secrets.** Alchemy's state encryption seals each secret with AES-256-GCM before it leaves
   the run. The passphrase is a repository secret.
 - **One deploy of a stage at a time.** A second deploy of the same stage fails at once.
+
+### Upgrade from versions before 0.16.0
+
+Check the state branch before you update a repository. Look for `__sealed__` inside `__redacted__`
+in resource files and stack outputs, including preview stages.
+
+- **No old secrets in the stage.** Keep the existing branch and stack name. Configure
+  `passphraseEncryption()` and set `ALCHEMY_STATE_PASSPHRASE` for deploy and destroy jobs as shown
+  below. Plain records still work.
+- **Secrets in the old format.** Keep the previous kit version, stack configuration and
+  `ALCHEMY_GITHUB_STATE_KEY` for that stage. The new store refuses these records. Changing the
+  variable name does not convert them. Do not delete the state or destroy resources to upgrade.
+
+Update all writers for a stage together. Earlier kit versions cannot read the new encrypted files.
 
 ### Quick start
 
 **1. Install.**
 
 ```sh
-pnpm add -D @samebase/alchemy-kit alchemy@2.0.0-beta.88 effect
+pnpm add -D @samebase/alchemy-kit alchemy@2.0.0-beta.88 effect@4.2.0
 ```
 
 **2. Give the store to your stack**, in `alchemy.run.ts`. The store needs a state encryption:
@@ -312,6 +326,8 @@ Alchemy's state encryption seals the secrets
 ([alchemy-run/alchemy#3167](https://github.com/alchemy-run/alchemy/pull/3167)). Each deploy of the
 repository uses the same passphrase.
 
+- The store rejects decrypt-only mode (`disable: true`) because it would commit secrets in plain
+  text.
 - Without the passphrase, the store stops before it reads or writes anything.
 - With a different passphrase, the store stops at the first file with a secret.
 - If you lose the passphrase, you cannot open the secrets on the branch.
@@ -380,8 +396,6 @@ of the same stage opens.
 - A ruleset that requires pull requests on all branches, or a tool that deletes stale branches,
   breaks the store. Keep both branches out of such rules.
 - There is no passphrase rotation. A new passphrase cannot open the secrets that the old one sealed.
-- The store refuses a file with secrets that `@samebase/alchemy-kit` 0.3 or older sealed. Destroy
-  the stage with that version, then deploy again.
 
 ## Run record
 

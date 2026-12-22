@@ -3,6 +3,14 @@
 What changed in Samebase, newest first. Each `v` number is the Samebase version that shipped the
 change. If a change needs action from you, the entry says so.
 
+## 2026-12-22
+
+- **v2480: GitHub state uses Alchemy encryption.** Samebase can display the new records without the
+  passphrase. If you use the GitHub store, check the
+  [upgrade instructions](https://github.com/samebase/samebase/tree/main/packages/alchemy-kit#upgrade-from-versions-before-0160)
+  before installing kit 0.16.0. Keep your previous version and key for stages with old encrypted
+  records. Apps that use the Convex or Cloudflare store need no changes.
+
 ## 2026-12-01
 
 - **v2450: The record of a deploy has a neutral name.** A deploy writes who ran it (repository,
