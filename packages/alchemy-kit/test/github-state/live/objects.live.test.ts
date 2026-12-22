@@ -3,14 +3,19 @@
 // contents write on that repository, and deletes the branch and its -lock branch at the end.
 // `pnpm run test:live` runs it; CI does not.
 import { randomBytes } from "node:crypto";
+import { encodeState, State, type StateService } from "alchemy/State";
 import type { BucketObjects } from "alchemy/State/BucketState";
+import { passphraseEncryption } from "alchemy/State/PassphraseEncryption";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as Layer from "effect/Layer";
+import * as Redacted from "effect/Redacted";
 import * as Schema from "effect/Schema";
 import { afterAll, describe, expect, test } from "vitest";
-import { makeGitHubObjects } from "../../../src/github-state/GitHubState.ts";
+import { makeGitHubObjects, state } from "../../../src/github-state/GitHubState.ts";
 
 const repository = process.env["ALCHEMY_GITHUB_TEST_REPOSITORY"];
 if (!repository) throw new Error("Set ALCHEMY_GITHUB_TEST_REPOSITORY to owner/name.");
@@ -198,6 +203,33 @@ describe(`GitHub BucketObjects on ${branch}`, { timeout: 120_000 }, () => {
       }),
     );
     expect(results.filter((r) => r !== undefined)).toHaveLength(1);
+  });
+
+  test("encrypts a preview output, opens it in a fresh process and removes the stage", async () => {
+    const stage = { stack: "test/app", stage: "pr-1" };
+    const path = "test/app/pr-1/__stack_output__.json";
+    const secret = randomBytes(16).toString("hex");
+    const passphrase = Redacted.make(randomBytes(32).toString("base64"));
+    const withStore = <A, E>(use: (store: StateService) => Effect.Effect<A, E>) =>
+      Effect.runPromise(
+        Effect.gen(function* () {
+          return yield* use(yield* yield* State);
+        }).pipe(
+          Effect.provide(state(options).pipe(Layer.provide(passphraseEncryption({ passphrase })))),
+          Effect.scoped,
+          Effect.provide(FetchHttpClient.layer),
+          Effect.provide(SecureRandom.layerWebCrypto),
+        ),
+      );
+    const value = { token: Redacted.make(secret) };
+    await withStore((store) => store.setOutput({ ...stage, value }));
+    const file = await run((objects) => objects.read(path));
+    expect(file?.text).toMatch(/^alchemy:sealed:1:passphrase:/);
+    expect(file?.text).not.toContain(secret);
+    const opened = await withStore((store) => store.getOutput(stage));
+    expect(encodeState(opened)).toEqual(encodeState(value));
+    await withStore((store) => store.deleteStack(stage));
+    expect(await run((objects) => objects.read(path))).toBeUndefined();
   });
 
   test("a lease goes to the -lock branch only", async () => {

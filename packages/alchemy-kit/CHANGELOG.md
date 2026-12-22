@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.16.0
+
+- **Breaking change for the GitHub state store.** Supply Alchemy's `StateEncryption` layer to
+  `GitHubState.state()`. The `key` option and `ALCHEMY_GITHUB_STATE_KEY` are no longer used. For
+  passphrase encryption, set `ALCHEMY_STATE_PASSPHRASE` in deploy and destroy jobs.
+- Plain records still work. Stages with secrets sealed by the old kit must stay on their previous
+  version and key. See the [upgrade instructions](./README.md#upgrade-from-versions-before-0160).
+
 ## 0.15.0
 
 The dashboard loses the parts that no deploy needs.
