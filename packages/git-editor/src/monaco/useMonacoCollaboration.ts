@@ -1,3 +1,4 @@
+import { isEditorTextTooLarge, TEXT_SIZE_ERROR } from "../fileContent.js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useConvex, useQuery_experimental } from "convex/react";
 import type { OnMount } from "@monaco-editor/react";
@@ -103,6 +104,10 @@ export function useMonacoCollaboration({
       const state = cmStateRef.current;
       const pending = sendableUpdates(state);
       if (!isMountedRef.current || pushingRef.current || !pending.length) return;
+      if (isEditorTextTooLarge(state.doc)) {
+        setSyncError("Changes not saved. " + TEXT_SIZE_ERROR);
+        return;
+      }
 
       pushingRef.current = true;
       const currentVersion = getSyncedVersion(state);

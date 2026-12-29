@@ -337,7 +337,6 @@ function pantryWorkspace(now: number): RepositoryWorkspaceSelected {
   const accessKeys = ROLE_ACCESS_GRANTS.role_member;
 
   return {
-    access: { state: "ready", accessKeys },
     alchemyState: { state: "loaded", observation: stacks, refreshFailed: false, reload: () => {} },
     githubRepositoryUrl: "https://github.com/acme/pantry",
     productionCards: buildAlchemyStackCards({

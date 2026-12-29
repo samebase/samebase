@@ -192,8 +192,6 @@ export function RepositoryOverviewPage({
   stackView,
   workspace,
 }: RepositoryOverviewPageProps) {
-  const filesReadEnabled =
-    workspace.access.state === "ready" && workspace.access.accessKeys.includes("access_files_read");
   const provisioningLabel =
     workspace.repository.sourceSetup.status === "running"
       ? workspace.repository.hasConnectedGitHubRepository
@@ -241,17 +239,12 @@ export function RepositoryOverviewPage({
         {showRepositoryContent ? (
           <>
             <RepositorySetupStackStatus repository={workspace.repository} />
-            <DefaultBranchSection
-              filesReadEnabled={filesReadEnabled}
-              stackView={stackView}
-              workspace={workspace}
-            />
+            <DefaultBranchSection stackView={stackView} workspace={workspace} />
           </>
         ) : null}
         {developerToolsVisible ? <RepositoryWorkspaceDataInspector workspace={workspace} /> : null}
         {showRepositoryContent ? (
           <PullRequestsSection
-            filesReadEnabled={filesReadEnabled}
             pullRequests={workspace.pullRequests}
             repository={workspace.repository}
             stackView={stackView.view}

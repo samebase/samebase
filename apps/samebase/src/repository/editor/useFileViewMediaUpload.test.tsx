@@ -17,12 +17,7 @@ function MediaUploadProbe() {
   const mediaUpload = useFileViewMediaUpload({
     branch: "main",
     buildRepositoryFileUrl: (path) => `/repo/octo/repo/fs/main/${path}`,
-    deletePendingUploadBlob: vi.fn(async () => null),
-    generateUploadUrl: vi.fn(async () => ({
-      uploadUrl: "/upload",
-    })),
     navigateByHref: vi.fn(),
-    githubRepositoryFullName: "octo/repo",
     selectedFile: "README.md",
     stageUploadedMedia: vi.fn(async () => null),
     repositoryId: fakeRepositoryId(),
@@ -108,5 +103,14 @@ describe("useFileViewMediaUpload", () => {
       "Only image uploads are supported right now.",
     );
     expect(dispatchBeforeUnload()).toBe(false);
+
+    setInputFile(input, new File([new Uint8Array(1_000_001)], "large.png", { type: "image/png" }));
+    act(() => {
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(rootElement.querySelector('[data-testid="pending-file"]')?.textContent).toBe("");
+    expect(rootElement.querySelector('[data-testid="error-message"]')?.textContent).toContain(
+      "1 MB",
+    );
   });
 });

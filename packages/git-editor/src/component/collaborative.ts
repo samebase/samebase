@@ -1,3 +1,4 @@
+import { checkEditorText } from "../fileContent.js";
 import {
   buildStaleBaseVersionErrorMessage,
   STALE_BASE_VERSION_ERROR_CODE,
@@ -83,6 +84,7 @@ export const pushUpdates = mutation({
         timestamp,
       });
     }
+    checkEditorText(content);
     await ctx.db.patch(staging._id, {
       content,
       version: currentVersion,
@@ -128,6 +130,7 @@ export const pushContentUpdate = mutation({
       throw error;
     }
     if (staging.content === args.newContent) return null;
+    checkEditorText(args.newContent);
     const oldDoc = createCollaborativeText(staging.content);
     const changes = ChangeSet.of(
       { from: 0, to: oldDoc.length, insert: createCollaborativeText(args.newContent) },

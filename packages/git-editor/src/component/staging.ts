@@ -1,3 +1,4 @@
+import { checkEditorText, checkMediaSize } from "../fileContent.js";
 import { v } from "convex/values";
 import { api, internal } from "./_generated/api.js";
 // oxlint-disable-next-line samebase/no-raw-public-convex-function-builders -- Component entrypoints are internal to the host; host wrappers enforce access.
@@ -196,6 +197,8 @@ export const saveToStaging = mutation({
       )
       .unique();
     if (existingPath) throw new Error("A staged file already uses this path");
+    checkEditorText(args.content);
+    checkEditorText(args.initialContent);
     const stagingId = await ctx.db.insert("stagedFiles", {
       repositoryId: args.repositoryId,
       filePath: args.initialFilePath,
@@ -248,6 +251,7 @@ export const createFileInStaging = mutation({
     if (byPath) throw new Error("A staged file already uses this path");
     if (tree.some((entry) => entry.type === "blob" && entry.path === args.filePath))
       throw new Error("File already exists in repository");
+    checkEditorText(args.content);
     await ctx.db.insert("stagedFiles", {
       repositoryId: args.repositoryId,
       filePath: args.filePath,
@@ -303,6 +307,7 @@ export const markFileForDeletion = mutation({
         .first();
       const binaryBlob = blob && typeof blob.text !== "string" ? blob : null;
       const initialContent = blob?.text ?? "";
+      checkEditorText(initialContent);
       await ctx.db.insert("stagedFiles", {
         repositoryId: args.repositoryId,
         filePath: args.filePath,
@@ -437,6 +442,7 @@ export const initializeBinaryFile = mutation({
       )
       .unique();
     if (existingPath) throw new Error("A staged file already uses this path");
+    checkMediaSize(args.size);
     const stagingId = await ctx.db.insert("stagedFiles", {
       repositoryId: args.repositoryId,
       branch: args.branch,
@@ -475,8 +481,10 @@ export const saveBinaryUploadToStaging = mutation({
   returns: stagedFile,
   handler: async (ctx, args) => {
     const tree = await requireBranchTree(ctx, args.repositoryId, args.branch);
-    const parentCommitSha =
-      tree.find((entry) => entry.type === "blob" && entry.path === args.filePath)?.sha ?? null;
+    checkMediaSize(args.size);
+    const target = tree.find((entry) => entry.type === "blob" && entry.path === args.filePath);
+    if (target) checkMediaSize(target.size);
+    const parentCommitSha = target?.sha ?? null;
     const byPath = await ctx.db
       .query("stagedFiles")
       .withIndex("by_repository_and_branch_and_path", (q) =>
@@ -747,6 +755,7 @@ export const reconcileStagingWithTree = mutation({
         await scheduleFileCleanup(ctx, file, cutoff);
       } else {
         if (file.fileDeleted && instruction.parentCommitSha !== null) continue;
+        if (instruction.initialContent !== undefined) checkEditorText(instruction.initialContent);
         await ctx.db.patch(
           file._id,
           instruction.initialContent === undefined

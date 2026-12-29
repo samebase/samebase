@@ -141,6 +141,10 @@ test("shows an old app with no stack on desktop", async ({ page }) => {
     fixture.getByRole("link", { name: "Open samebase/samebase on GitHub" }),
   ).toHaveAttribute("href", "https://github.com/samebase/samebase");
   await expect(fixture.getByRole("button", { name: "Disconnect" })).toBeEnabled();
+  await expect(fixture.getByRole("link", { name: "Open Files in Samebase" })).toHaveAttribute(
+    "href",
+    "/repo/samebase/samebase/fs/main",
+  );
   await expect(
     fixture.getByRole("link", { name: "#1260 Show the exact preview for each pull request" }),
   ).toHaveAttribute("href", "https://github.com/samebase/samebase/pull/1260");

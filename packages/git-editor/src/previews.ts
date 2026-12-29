@@ -601,7 +601,7 @@ export async function buildRemoteComparePreviewFile(args: {
   file: GitHubCompareFileCandidate;
   baseShaByPath: Map<string, string>;
   headShaByPath: Map<string, string>;
-  getBlobBufferBySha: (sha: string) => Promise<Uint8Array>;
+  getBlobBufferBySha: (sha: string) => Promise<Uint8Array | null>;
   includePatch: boolean;
 }): Promise<CommitPreviewFile | null> {
   const metadataFile = buildRemoteComparePreviewFileFromMetadata(args.file);

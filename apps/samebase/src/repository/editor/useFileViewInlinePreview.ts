@@ -1,3 +1,4 @@
+import { isEditorTextTooLarge, TEXT_SIZE_ERROR } from "@samebase/git-editor/fileContent";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ProsemarkMergeEditorOptions } from "@/components/ProsemarkMergeEditor";
 import { getReviewSplitDiffHighlights } from "@/repository/editor/reviewSplitDiff";
@@ -116,6 +117,11 @@ export function useFileViewInlinePreview({
         trackStartState?: boolean;
       },
     ) => {
+      if (isEditorTextTooLarge(nextSave.content)) {
+        setInlinePreviewFailedSave(nextSave);
+        setInlinePreviewSaveError(TEXT_SIZE_ERROR);
+        return;
+      }
       if (options?.trackStartState !== false) {
         setInlinePreviewInFlightSave(nextSave);
       }

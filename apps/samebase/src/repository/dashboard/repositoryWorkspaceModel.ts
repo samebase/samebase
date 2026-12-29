@@ -1,6 +1,5 @@
 import type { api } from "../../../convex/_generated/api";
 import type { UserRepositoryResult } from "../../../convex/repository/contracts/getUserRepositories";
-import type { AccessKey } from "../../../shared/accessModel";
 import type { RepositoryPullRequestsState } from "@/repository/dashboard/useRepositoryPullRequests";
 import type { RepositorySidebarSummariesState } from "@/repository/dashboard/useRepositorySidebarSummaries";
 import type { RepositoryStackCard } from "./repositoryEnvironmentRoots";
@@ -15,12 +14,7 @@ export type RepositoryOrganization =
 export type RepositoryOrganizationTreeSettings =
   (typeof api.repository.organizationTree.getRepositoryOrganizationTreeSettings)["_returnType"];
 
-export type RepositoryWorkspaceAccessState =
-  | { state: "loading" }
-  | { state: "ready"; accessKeys: readonly AccessKey[] };
-
 export type RepositoryWorkspaceSelected = {
-  access: RepositoryWorkspaceAccessState;
   /** The read of the team store, which says why `productionCards` is empty. */
   alchemyState: RepositoryAlchemyState;
   githubRepositoryUrl: string;

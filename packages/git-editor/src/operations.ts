@@ -1,7 +1,16 @@
-import { type Infer } from "convex/values";
+import { ConvexError, type Infer } from "convex/values";
 import type { Octokit } from "@octokit/rest";
 import { notEmpty, isRecord } from "@samebase/dependent/main";
-import { guessMime, INLINE_TEXT_MAX, isTextBuffer, withRetry } from "./fileContent.js";
+import {
+  TEXT_SIZE_ERROR,
+  checkTextSize,
+  checkMediaSize,
+  checkEditorText,
+  guessMime,
+  INLINE_TEXT_MAX,
+  isTextBuffer,
+  withRetry,
+} from "./fileContent.js";
 import { loadBlob, uploadBlob } from "./storage.js";
 import { getRepositoryMediaKind } from "./repositoryMedia.js";
 import { rebaseStagedContent } from "./stagingRebase.js";
@@ -297,44 +306,7 @@ export function shouldAdvanceBinaryPullParentCommit(args: {
 }): boolean {
   return args.fileDeleted !== true && args.stagedBlobSha === args.upstreamSha;
 }
-/** Repository files and uploads share binary staging and storage references. */
-async function stageRepositoryBinaryBlobForEditing<
-  RepositoryId extends string,
-  UserId extends string,
->(
-  workspace: GitEditor<RepositoryId, UserId>,
-  args: {
-    originalFilePath: string;
-    targetBranch: string;
-    filePath: string;
-    fileSha: string;
-    storageId: string | null | undefined;
-    mime: string | null | undefined;
-    size: number;
-    missingStorageError: string;
-  },
-): Promise<EditableFileState> {
-  if (getRepositoryMediaKind(args.filePath) === null) {
-    throw new Error("File content is stored in storage-backed binary form.");
-  }
-  if (typeof args.storageId !== "string") {
-    throw new Error(args.missingStorageError);
-  }
 
-  const { ctx, host, repository, userId } = workspace;
-  const stagedFile = await ctx.runMutation(host.initializeBinaryFile, {
-    repositoryId: repository.repositoryId,
-    filePath: args.originalFilePath,
-    branch: args.targetBranch,
-    storageId: args.storageId,
-    mime: args.mime ?? guessMime(args.filePath),
-    size: args.size,
-    blobSha: args.fileSha,
-    userId,
-  });
-
-  return readEditableFileState(stagedFile);
-}
 async function cleanupTemporaryDraftBranch<RepositoryId extends string, UserId extends string>(
   workspace: GitEditor<RepositoryId, UserId>,
   args: {
@@ -380,149 +352,109 @@ export async function openFile<RepositoryId extends string, UserId extends strin
       repo: repository.githubRepositoryName,
     }));
 
-  // Check if there's staged content for this file
   const staging = await ctx.runQuery(component.staging.getByOriginalPath, {
     repositoryId: repository.repositoryId,
     originalFilePath: args.originalFilePath,
     branch: targetBranch,
   });
 
-  // TODO: Maybe also check the github, if it has updates
   if (staging) {
-    // Return staged content
-    return {
-      content: staging.content,
-      parentCommitSha: staging.parentCommitSha,
-      lastEditTime: staging.lastEditTime,
-      branch: staging.branch,
-      version: staging.version,
-    };
+    checkEditorText(staging.content);
+    return readEditableFileState(staging);
   }
 
-  try {
-    const file = await octokit.rest.repos.getContent({
-      owner: repository.githubOwnerLogin,
-      repo: repository.githubRepositoryName,
-      path: args.originalFilePath,
-      ref: targetBranch,
-    });
+  const file = await octokit.rest.repos.getContent({
+    owner: repository.githubOwnerLogin,
+    repo: repository.githubRepositoryName,
+    path: args.originalFilePath,
+    ref: targetBranch,
+  });
 
-    if (Array.isArray(file.data)) {
-      throw new Error("Path is a directory");
-    }
+  if (Array.isArray(file.data)) {
+    throw new Error("Path is a directory");
+  }
 
-    if (file.data.type !== "file") {
-      throw new Error("Path is not a file");
-    }
+  if (file.data.type !== "file") {
+    throw new Error("Path is not a file");
+  }
 
-    const filePath = file.data.path;
-    const fileSha = file.data.sha;
-    if (typeof fileSha !== "string" || fileSha.length === 0) {
-      throw new Error("File SHA is missing");
-    }
+  const filePath = file.data.path;
+  const isMedia = getRepositoryMediaKind(filePath) !== null;
+  const checkSize = isMedia ? checkMediaSize : checkTextSize;
+  checkSize(file.data.size);
+  const fileSha = file.data.sha;
+  if (typeof fileSha !== "string" || fileSha.length === 0) {
+    throw new Error("File SHA is missing");
+  }
 
-    const cachedBlob = await ctx.runQuery(component.blobs.getBySha, {
-      sha: fileSha,
-    });
-
-    if (cachedBlob) {
-      if (typeof cachedBlob.text !== "string") {
-        return stageRepositoryBinaryBlobForEditing(workspace, {
-          originalFilePath: args.originalFilePath,
-          targetBranch,
-          filePath,
-          fileSha,
-          storageId: cachedBlob.storageId,
-          mime: cachedBlob.mime,
-          size: file.data.size,
-          missingStorageError: "Cached binary blob is missing storage data.",
-        });
-      }
-
-      const stagedFile = await ctx.runMutation(host.saveToStaging, {
-        branch: targetBranch,
-        repositoryId: repository.repositoryId,
-        initialFilePath: args.originalFilePath,
-        content: cachedBlob.text,
-        initialContent: cachedBlob.text,
-        parentCommitSha: fileSha,
-        userId,
-      });
-
-      return readEditableFileState(stagedFile);
-    }
-
+  let blob = await ctx.runQuery(component.blobs.getBySha, { sha: fileSha });
+  if (!blob) {
     const blobResponse = await octokit.rest.git.getBlob({
       owner: repository.githubOwnerLogin,
       repo: repository.githubRepositoryName,
       file_sha: fileSha,
     });
     const buffer = Buffer.from(blobResponse.data.content, "base64");
+    checkSize(buffer.byteLength);
     const ext = filePath.split(".").pop()?.toLowerCase() ?? "";
-    const isText = isTextBuffer(new Uint8Array(buffer));
+    const isText = isTextBuffer(buffer);
     let mime = guessMime(filePath);
     if (mime === "application/octet-stream" && isText) {
       mime = "text/plain; charset=utf-8";
     }
 
-    const blobContent =
-      isText && file.data.size < INLINE_TEXT_MAX
-        ? { text: buffer.toString("utf-8"), storageId: undefined }
-        : {
-            text: undefined,
-            storageId: await withRetry(() =>
-              uploadBlob(ctx, component, new Blob([buffer], { type: mime })),
-            ),
-          };
-    const savedBlob = await ctx.runMutation(host.saveFileBlob, {
+    const text = isText ? buffer.toString("utf-8") : undefined;
+    if (text !== undefined) checkEditorText(text);
+    const storageId = isText
+      ? undefined
+      : await withRetry(() => uploadBlob(ctx, component, new Blob([buffer], { type: mime })));
+    blob = await ctx.runMutation(host.saveFileBlob, {
       repositoryId: repository.repositoryId,
       sha: fileSha,
       size: file.data.size,
       mime,
-      text: blobContent.text,
-      storageId: blobContent.storageId,
+      text,
+      storageId,
       ext,
     });
 
-    if (!savedBlob) {
-      throw new Error("Repository is unavailable.");
-    }
-
-    if (typeof savedBlob.text !== "string") {
-      return stageRepositoryBinaryBlobForEditing(workspace, {
-        originalFilePath: args.originalFilePath,
-        targetBranch,
-        filePath,
-        fileSha,
-        storageId: savedBlob.storageId,
-        mime,
-        size: file.data.size,
-        missingStorageError: "Saved binary blob is missing storage data.",
-      });
-    }
-
-    const stagedFile = await ctx.runMutation(host.saveToStaging, {
-      branch: targetBranch,
-      repositoryId: repository.repositoryId,
-      initialFilePath: args.originalFilePath,
-      content: savedBlob.text,
-      initialContent: savedBlob.text,
-      parentCommitSha: fileSha,
-      userId,
-    });
-
-    return readEditableFileState(stagedFile);
-  } catch (error) {
-    console.error("error", error);
-    throw error;
+    if (!blob) throw new Error("Repository is unavailable.");
   }
+
+  const scope = {
+    repositoryId: repository.repositoryId,
+    branch: targetBranch,
+    userId,
+  };
+  if (typeof blob.text === "string") {
+    const stagedFile = await ctx.runMutation(host.saveToStaging, {
+      ...scope,
+      initialFilePath: args.originalFilePath,
+      content: blob.text,
+      initialContent: blob.text,
+      parentCommitSha: fileSha,
+    });
+    return readEditableFileState(stagedFile);
+  }
+
+  if (!isMedia) throw new Error("File content is stored in storage-backed binary form.");
+  if (!blob.storageId) throw new Error("Binary blob is missing storage data.");
+  const stagedFile = await ctx.runMutation(host.initializeBinaryFile, {
+    ...scope,
+    filePath: args.originalFilePath,
+    storageId: blob.storageId,
+    mime: blob.mime ?? guessMime(filePath),
+    size: file.data.size,
+    blobSha: fileSha,
+  });
+  return readEditableFileState(stagedFile);
 }
 
 export async function stageUploadedMedia<RepositoryId extends string, UserId extends string>(
   workspace: GitEditor<RepositoryId, UserId>,
   args: {
     filePath: string;
-    storageId: string;
+    bytes: ArrayBuffer;
     branch?: string;
     replaceExisting: boolean;
   },
@@ -530,6 +462,7 @@ export async function stageUploadedMedia<RepositoryId extends string, UserId ext
   const { ctx, host, repository, userId, octokit } = workspace;
   if (getRepositoryMediaKind(args.filePath) !== "image")
     throw new Error("Only image uploads are supported right now.");
+  checkMediaSize(args.bytes.byteLength);
   const targetBranch =
     args.branch ??
     (await getRepositoryDefaultBranch({
@@ -538,24 +471,31 @@ export async function stageUploadedMedia<RepositoryId extends string, UserId ext
       repo: repository.githubRepositoryName,
     }));
 
-  const uploadedBlob = await loadBlob(ctx, workspace.component, args.storageId);
-  if (!uploadedBlob) {
-    throw new Error("Uploaded media is no longer available.");
-  }
-
-  const uploadedBuffer = Buffer.from(await uploadedBlob.arrayBuffer());
-  const stagedBlobSha = computeGitBlobShaFromBuffer(uploadedBuffer);
-  const stagedFile = await ctx.runMutation(host.saveBinaryUploadToStaging, {
-    repositoryId: repository.repositoryId,
-    filePath: args.filePath,
-    branch: targetBranch,
-    storageId: args.storageId,
-    mime: uploadedBlob.type || guessMime(args.filePath),
-    size: uploadedBlob.size,
-    stagedBlobSha,
-    replaceExisting: args.replaceExisting,
-    userId,
-  });
+  const mime = guessMime(args.filePath);
+  const stagedBlobSha = computeGitBlobShaFromBuffer(Buffer.from(args.bytes));
+  const storageId = await uploadBlob(
+    ctx,
+    workspace.component,
+    new Blob([args.bytes], { type: mime }),
+  );
+  const stagedFile = await ctx
+    .runMutation(host.saveBinaryUploadToStaging, {
+      repositoryId: repository.repositoryId,
+      filePath: args.filePath,
+      branch: targetBranch,
+      storageId,
+      mime,
+      size: args.bytes.byteLength,
+      stagedBlobSha,
+      replaceExisting: args.replaceExisting,
+      userId,
+    })
+    .catch(async (error) => {
+      await ctx.runMutation(workspace.component.storage.releaseUnreferenced, {
+        storageIds: [storageId],
+      });
+      throw error;
+    });
 
   return {
     filePath: stagedFile.filePath,
@@ -813,8 +753,9 @@ export async function pullFromGitHub<RepositoryId extends string, UserId extends
   });
 
   // null is a branch deleted on GitHub, such as a merged pull request branch.
-  const treeMapByBranch = new Map<string, Promise<Map<string, string> | null>>();
-  const getTreeMapForBranch = (branch: string): Promise<Map<string, string> | null> => {
+  type BranchTree = Awaited<ReturnType<typeof getBranchTreeMap>>;
+  const treeMapByBranch = new Map<string, Promise<BranchTree | null>>();
+  const getTreeMapForBranch = (branch: string) => {
     const existing = treeMapByBranch.get(branch);
     if (existing) {
       return existing;
@@ -869,7 +810,7 @@ export async function pullFromGitHub<RepositoryId extends string, UserId extends
     }
 
     const pathInTree = staged.initialFilePath;
-    const newSha = branchTreeMap.get(pathInTree);
+    const newSha = branchTreeMap.shaByPath.get(pathInTree);
     const fileExistsOnGitHub = newSha !== undefined;
 
     if (!fileExistsOnGitHub) {
@@ -902,6 +843,7 @@ export async function pullFromGitHub<RepositoryId extends string, UserId extends
       if (staged.fileDeleted) {
         continue;
       }
+      checkTextSize(branchTreeMap.sizeBySha.get(newSha));
       blobFetchQueue.push({
         stagingId: staged._id,
         sha: newSha,
@@ -925,6 +867,7 @@ export async function pullFromGitHub<RepositoryId extends string, UserId extends
       });
       const buffer = Buffer.from(blob.data.content, "base64");
       const newContent = buffer.toString("utf-8");
+      checkEditorText(newContent);
       let shouldAdvanceParentCommit = true;
       const rebaseResult = rebaseStagedContent({
         baseContent: item.initialContent,
@@ -990,14 +933,8 @@ export async function pullFromGitHub<RepositoryId extends string, UserId extends
         console.warn(`Skipping stale staging rebase for ${item.branch}:${item.filePath}`);
         continue;
       }
-      console.error(`Failed to fetch blob ${item.sha}:`, error);
-      // Still update the parentCommitSha even if we can't get content
-      instructions.push({
-        action: "update",
-        stagingId: item.stagingId,
-        branch: item.branch,
-        parentCommitSha: item.sha,
-      });
+      // A failed rebase must keep the original base for the next pull or push.
+      throw error;
     }
   }
 
@@ -1079,7 +1016,7 @@ export async function batchReadFiles<RepositoryId extends string, UserId extends
     if (!entry) continue; // file not in tree, skip
 
     // Skip files that are too large
-    if (entry.size !== undefined && entry.size > MAX_FILE_SIZE) continue;
+    if (entry.size === undefined || entry.size > MAX_FILE_SIZE) continue;
 
     // 1. Try blob cache
     const cached = await ctx.runQuery(component.blobs.getBySha, {
@@ -1106,23 +1043,21 @@ export async function batchReadFiles<RepositoryId extends string, UserId extends
       const buffer = Buffer.from(blob.data.content, "base64");
 
       // Skip binary files
-      if (!isTextBuffer(new Uint8Array(buffer))) continue;
+      if (buffer.byteLength > MAX_FILE_SIZE || !isTextBuffer(new Uint8Array(buffer))) continue;
 
       const text = buffer.toString("utf-8");
 
       // Cache in blob store for future reads
-      if (buffer.byteLength <= INLINE_TEXT_MAX) {
-        const ext = miss.path.split(".").pop()?.toLowerCase() ?? "";
-        await ctx.runMutation(host.saveFileBlob, {
-          repositoryId: repository.repositoryId,
-          sha: miss.sha,
-          size: buffer.byteLength,
-          text,
-          storageId: undefined,
-          ext,
-          mime: "text/plain; charset=utf-8",
-        });
-      }
+      const ext = miss.path.split(".").pop()?.toLowerCase() ?? "";
+      await ctx.runMutation(host.saveFileBlob, {
+        repositoryId: repository.repositoryId,
+        sha: miss.sha,
+        size: buffer.byteLength,
+        text,
+        storageId: undefined,
+        ext,
+        mime: "text/plain; charset=utf-8",
+      });
 
       results.push({ path: miss.path, content: text });
     } catch (error) {
@@ -1238,20 +1173,22 @@ export async function getBranchComparePreview<RepositoryId extends string, UserI
         ? baseCommitSha
         : baseBranch;
 
-  const baseShaByPath = await getTreeMapForRef({
+  const { shaByPath: baseShaByPath, sizeBySha: baseSizes } = await getTreeMapForRef({
     octokit,
     owner: repository.githubOwnerLogin,
     repo: repository.githubRepositoryName,
     ref: toGitTreeRef(mergeBaseSha),
   });
-  const headShaByPath = await getTreeMapForRef({
+  const { shaByPath: headShaByPath, sizeBySha: headSizes } = await getTreeMapForRef({
     octokit,
     owner: repository.githubOwnerLogin,
     repo: repository.githubRepositoryName,
     ref: toGitTreeRef(branch),
   });
   const blobBufferBySha = new Map<string, Promise<Uint8Array>>();
-  const getBlobBufferBySha = (sha: string): Promise<Uint8Array> => {
+  const getBlobBufferBySha = async (sha: string): Promise<Uint8Array | null> => {
+    const size = headSizes.get(sha) ?? baseSizes.get(sha);
+    if (size === undefined || size > INLINE_TEXT_MAX) return null;
     const existing = blobBufferBySha.get(sha);
     if (existing) {
       return existing;
@@ -1277,6 +1214,7 @@ export async function getBranchComparePreview<RepositoryId extends string, UserI
   };
   const getBlobTextBySha = async (sha: string): Promise<string> => {
     const buffer = await getBlobBufferBySha(sha);
+    if (!buffer) throw new ConvexError(TEXT_SIZE_ERROR);
     return new TextDecoder("utf-8", { fatal: false }).decode(buffer);
   };
   const remoteFileCandidates = currentPullRequest
@@ -1366,7 +1304,7 @@ export async function restoreComparedDeletedFileToStaging<
       : baseCommitSha.length > 0
         ? baseCommitSha
         : baseBranch;
-  const baseShaByPath = await getTreeMapForRef({
+  const { shaByPath: baseShaByPath, sizeBySha } = await getTreeMapForRef({
     octokit,
     owner: repository.githubOwnerLogin,
     repo: repository.githubRepositoryName,
@@ -1381,20 +1319,17 @@ export async function restoreComparedDeletedFileToStaging<
     throw new Error("Deleted compare file is not available from the PR base.");
   }
 
+  checkTextSize(sizeBySha.get(baseSha));
   const blobResponse = await octokit.rest.git.getBlob({
     owner: repository.githubOwnerLogin,
     repo: repository.githubRepositoryName,
     file_sha: baseSha,
   });
-  const buffer = new Uint8Array(
-    Buffer.from(blobResponse.data.content.replace(/\n/g, ""), "base64"),
-  );
+  const buffer = Buffer.from(blobResponse.data.content, "base64");
   if (!canHydrateInlineDiffText(basePath, buffer)) {
     throw new Error("Only text compare files can be restored into staging right now.");
   }
-  const content = Buffer.from(blobResponse.data.content.replace(/\n/g, ""), "base64").toString(
-    "utf-8",
-  );
+  const content = buffer.toString("utf-8");
 
   await ctx.runMutation(host.createFileInStagingForOperation, {
     repositoryId: repository.repositoryId,

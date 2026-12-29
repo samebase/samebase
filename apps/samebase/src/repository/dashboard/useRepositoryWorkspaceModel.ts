@@ -140,12 +140,6 @@ export function useRepositoryWorkspaceModel(
         state: "selected",
         workspace: {
           alchemyState,
-          access: viewerAccess
-            ? {
-                state: "ready",
-                accessKeys: viewerAccess.accessKeys,
-              }
-            : { state: "loading" },
           githubRepositoryUrl: `https://github.com/${accessibleSelectedRepository.githubOwnerLogin}/${accessibleSelectedRepository.githubRepositoryName}`,
           productionCards,
           pullRequests,

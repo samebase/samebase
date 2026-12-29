@@ -671,13 +671,6 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
       >;
     };
     storage: {
-      deletePendingUpload: FunctionReference<
-        "mutation",
-        "internal",
-        { storageId: string },
-        null,
-        Name
-      >;
       generateUploadUrl: FunctionReference<
         "mutation",
         "internal",

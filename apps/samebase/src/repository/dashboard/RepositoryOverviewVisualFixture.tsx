@@ -786,7 +786,6 @@ function buildFixtureWorkspace({
 }) {
   const workspace = {
     alchemyState,
-    access: { state: "ready", accessKeys: ROLE_ACCESS_GRANTS.role_member },
     githubRepositoryUrl,
     productionCards:
       repository.defaultBranch &&

@@ -3,6 +3,12 @@
 What changed in Samebase, newest first. Each `v` number is the Samebase version that shipped the
 change. If a change needs action from you, the entry says so.
 
+## 2026-12-29
+
+- **v2481: Members can edit repository files.** Open Files in a connected repository to edit text,
+  review changes, and push to GitHub. The editor accepts text files up to 450 KB and images up to 1
+  MB.
+
 ## 2026-12-22
 
 - **v2480: GitHub state uses Alchemy encryption.** Samebase can display the new records without the

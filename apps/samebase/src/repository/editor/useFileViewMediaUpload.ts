@@ -1,10 +1,7 @@
 import { useCallback, useRef, useState, type ChangeEvent, type DragEvent } from "react";
-import { api } from "../../../convex/_generated/api";
+import type { api } from "../../../convex/_generated/api";
 import { isRenderableRepositoryMediaPath } from "@samebase/git-editor/repositoryMedia";
-import {
-  readUploadStorageId,
-  uploadMediaWithCleanup,
-} from "@/repository/editor/mediaUploadWorkflow";
+import { MAX_REPOSITORY_MEDIA_BYTES, MEDIA_SIZE_ERROR } from "@samebase/git-editor/fileContent";
 import {
   getDefaultUploadFolderPath,
   normalizeFolderPath,
@@ -12,46 +9,22 @@ import {
 } from "./fileViewShared";
 import { usePageLeaveGuard } from "@/lib/pageLeaveGuard";
 
-type RepositoryId = NonNullable<
-  (typeof api.repository.records.getRepositoryByRepository)["_returnType"]
->["repositoryId"];
-
-type GenerateUploadUrl = (args: { repositoryId: RepositoryId }) => Promise<{
-  uploadUrl: string;
-}>;
-type StageUploadedMedia = (args: {
-  githubRepositoryFullName: string;
-  repositoryId: RepositoryId;
-  filePath: string;
-  storageId: string;
-  branch: string;
-  replaceExisting: boolean;
-}) => Promise<unknown>;
-type DeletePendingUploadBlob = (args: {
-  repositoryId: RepositoryId;
-  storageId: string;
-}) => Promise<unknown>;
+type UploadArgs = (typeof api.fileStagingActions.stageUploadedMedia)["_args"];
 
 export function useFileViewMediaUpload({
   branch,
   buildRepositoryFileUrl,
-  deletePendingUploadBlob,
-  generateUploadUrl,
   navigateByHref,
-  githubRepositoryFullName,
   selectedFile,
   stageUploadedMedia,
   repositoryId,
 }: {
   branch: string;
   buildRepositoryFileUrl: (path: string) => string;
-  deletePendingUploadBlob: DeletePendingUploadBlob;
-  generateUploadUrl: GenerateUploadUrl;
   navigateByHref: (href: string, options?: { replace?: boolean }) => void;
-  githubRepositoryFullName: string;
   selectedFile: string;
-  stageUploadedMedia: StageUploadedMedia;
-  repositoryId: RepositoryId;
+  stageUploadedMedia: (args: UploadArgs) => Promise<unknown>;
+  repositoryId: UploadArgs["repositoryId"];
 }) {
   const mediaUploadInputRef = useRef<HTMLInputElement>(null);
   const pendingMediaUploadFolderPathRef = useRef("");
@@ -76,6 +49,11 @@ export function useFileViewMediaUpload({
       return;
     }
 
+    if (file.size > MAX_REPOSITORY_MEDIA_BYTES) {
+      setPendingMediaUpload(null);
+      setMediaUploadError(MEDIA_SIZE_ERROR);
+      return;
+    }
     setMediaUploadError(null);
     setPendingMediaUpload({
       file,
@@ -114,44 +92,17 @@ export function useFileViewMediaUpload({
       setIsUploadingMedia(true);
       setMediaUploadError(null);
 
-      void uploadMediaWithCleanup({
-        requestUploadUrl: () => generateUploadUrl({ repositoryId }),
-        uploadFile: async (uploadUrl) => {
-          const response = await fetch(uploadUrl, {
-            method: "POST",
-            headers: {
-              "Content-Type": pendingMediaUpload.file.type || "application/octet-stream",
-            },
-            body: pendingMediaUpload.file,
-          });
-          if (!response.ok) {
-            throw new Error("Failed to upload image.");
-          }
-          return readUploadStorageId(await response.json());
-        },
-        stageUploadedMedia: async (storageId) => {
-          await stageUploadedMedia({
-            githubRepositoryFullName,
+      void pendingMediaUpload.file
+        .arrayBuffer()
+        .then((bytes) =>
+          stageUploadedMedia({
             repositoryId,
             filePath: targetPath,
-            storageId,
+            bytes,
             branch,
             replaceExisting,
-          });
-        },
-        deleteUploadedMedia: async (storageId) => {
-          await deletePendingUploadBlob({
-            repositoryId,
-            storageId,
-          });
-        },
-        onCleanupError: (cleanupError, storageId) => {
-          console.warn("Failed to clean up uploaded media blob", {
-            storageId,
-            cleanupError,
-          });
-        },
-      })
+          }),
+        )
         .then(() => {
           setPendingMediaUpload(null);
           navigateByHref(buildRepositoryFileUrl(targetPath));
@@ -170,11 +121,8 @@ export function useFileViewMediaUpload({
     [
       branch,
       buildRepositoryFileUrl,
-      deletePendingUploadBlob,
-      generateUploadUrl,
       navigateByHref,
       pendingMediaUpload,
-      githubRepositoryFullName,
       stageUploadedMedia,
       repositoryId,
     ],

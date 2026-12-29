@@ -180,7 +180,7 @@ describe("readRouteUrlPathSuggestions", () => {
     expect(suggestions).toContain("/logo/raster");
     expect(suggestions).toContain("/logo/svg");
     expect(suggestions).toContain("/repo/$owner/$repository");
-    expect(suggestions).not.toContain("/repo/$");
+    expect(suggestions).toContain("/repo/$");
     expect(suggestions).not.toContain("/indexDB");
     expect(suggestions).not.toContain("/localStorage");
     expect(suggestions).not.toContain("/oauth/mcp/consent");

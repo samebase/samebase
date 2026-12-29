@@ -692,10 +692,8 @@ Preserve rows:
 The registry must be fail-closed. If a new repository-scoped table is added later, the table owner
 must either add it to this cleanup registry or explicitly mark it preserved with a retention reason.
 
-The `observations_repositoryFiles_blobs.by_repository` index is also required for sibling cleanup
-outside the deletion Workflow. `fileStaging.deletePendingUploadBlob` must use the same
-repository-scoped blob index when checking whether an uploaded storage object is protected by
-staging.
+The Git editor component checks both staged files and cached blobs by storage ID before releasing a
+failed upload or deleting repository bytes. Only the server can release an upload.
 
 ## Deletion Gate Requirements
 

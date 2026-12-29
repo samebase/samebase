@@ -1,3 +1,4 @@
+import { isEditorTextTooLarge, TEXT_SIZE_ERROR } from "../fileContent.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useConvex, useQuery_experimental, type ConvexReactClient } from "convex/react";
 import { ChangeSet } from "@codemirror/state";
@@ -82,6 +83,10 @@ function peerExtension({
         if (this.isDestroyed()) return;
         const updates = sendableUpdates(this.view.state);
         if (this.pushing || !updates.length) return;
+        if (isEditorTextTooLarge(this.view.state.doc)) {
+          setSyncError("Changes not saved. " + TEXT_SIZE_ERROR);
+          return;
+        }
 
         this.pushing = true;
         const version = getSyncedVersion(this.view.state);

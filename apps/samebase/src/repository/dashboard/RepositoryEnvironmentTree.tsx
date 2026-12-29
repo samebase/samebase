@@ -500,25 +500,20 @@ renders in the first frame and only this part waits for that query.
 */
 function DefaultBranchCommit({
   branch,
-  filesHref,
   pullRequests,
 }: {
-  branch: { name: string } | undefined;
-  filesHref: string | null;
+  branch?: { name: string; filesHref: string };
   pullRequests: RepositoryPullRequestsState;
 }) {
-  const filesLink = filesHref ? (
+  const filesLink = branch ? (
     <Link
       aria-label="Open Files in Samebase"
       className="inline-flex h-10 w-10 shrink-0 items-center justify-center text-muted-foreground hover:text-foreground @4xl:h-8 @4xl:w-8"
       title="Open Files in Samebase"
-      to={filesHref}
+      to={branch.filesHref}
     >
       <Pencil aria-hidden="true" className="h-4 w-4" />
     </Link>
-  ) : null;
-  const branchLabel = branch ? (
-    <span className="max-lines-3 text-xs leading-5 text-muted-foreground">{branch.name}</span>
   ) : null;
   if (
     !branch ||
@@ -529,9 +524,11 @@ function DefaultBranchCommit({
   ) {
     return (
       <>
-        {branchLabel ? (
+        {branch ? (
           <div className="flex min-w-0 items-center justify-between gap-2">
-            {branchLabel}
+            <span className="max-lines-3 text-xs leading-5 text-muted-foreground">
+              {branch.name}
+            </span>
             {filesLink}
           </div>
         ) : null}
@@ -600,21 +597,18 @@ function DefaultBranchCommit({
 }
 
 export function DefaultBranchSection({
-  filesReadEnabled,
   stackView,
   workspace,
 }: {
-  filesReadEnabled: boolean;
   stackView: RepositoryStackViewControl;
   workspace: RepositoryWorkspaceSelected;
 }) {
   const pullRequests = workspace.pullRequests;
   const defaultBranch = workspace.repository.defaultBranch?.trim();
-  const branch = defaultBranch ? { name: defaultBranch } : undefined;
-  if (!branch) {
+  if (!defaultBranch) {
     return (
       <section className="pb-5">
-        <DefaultBranchCommit branch={branch} filesHref={null} pullRequests={pullRequests} />
+        <DefaultBranchCommit pullRequests={pullRequests} />
       </section>
     );
   }
@@ -622,13 +616,13 @@ export function DefaultBranchSection({
   const filesHref = buildRepositoryFileRoute({
     owner: workspace.repository.githubOwnerLogin,
     repoName: workspace.repository.githubRepositoryName,
-    branch: branch.name,
+    branch: defaultBranch,
   });
   const storeNotice = readStoreNotice(workspace);
 
   return (
     <section
-      aria-label={`Default branch ${branch.name}`}
+      aria-label={`Default branch ${defaultBranch}`}
       aria-busy={
         pullRequests.state === "current" || pullRequests.state === "stale"
           ? pullRequests.refreshing
@@ -637,8 +631,7 @@ export function DefaultBranchSection({
       className="pb-5"
     >
       <DefaultBranchCommit
-        branch={branch}
-        filesHref={filesReadEnabled ? filesHref : null}
+        branch={{ name: defaultBranch, filesHref }}
         pullRequests={pullRequests}
       />
       {workspace.alchemyState.state === "loading" ? (

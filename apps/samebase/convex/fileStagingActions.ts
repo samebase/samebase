@@ -116,35 +116,15 @@ export const renameFileInStaging = action({
 export const getFileForEditing = action({
   access: "access_files_read",
   args: {
-    githubRepositoryFullName: v.string(),
+    repositoryId: v.id("repositories"),
     originalFilePath: v.string(),
     branch: v.optional(v.string()),
   },
   handler: async (ctx, args): Promise<EditableFileState> => {
-    return await ctx.runAction(internal.fileStagingActions.getFileForEditingInternal, {
-      githubRepositoryFullName: args.githubRepositoryFullName,
-      originalFilePath: args.originalFilePath,
-      branch: args.branch,
+    const workspace = await getWorkspace(ctx, {
+      repositoryId: args.repositoryId,
       userId: ctx.viewer.userId,
     });
-  },
-});
-
-export const getFileForEditingInternal = internalAction({
-  args: {
-    githubRepositoryFullName: v.string(),
-    originalFilePath: v.string(),
-    branch: v.optional(v.string()),
-    userId: v.id("users"),
-  },
-  handler: async (ctx, args): Promise<EditableFileState> => {
-    const userId = args.userId;
-    const repository = await ctx.runQuery(internal.repository.records.getByRepositoryFullName, {
-      githubRepositoryFullName: args.githubRepositoryFullName,
-      userId,
-    });
-    if (!repository) throw new Error("Repository not found");
-    const workspace = await getWorkspace(ctx, { repositoryId: repository.repositoryId, userId });
     return await workspaceOperations.openFile(workspace, {
       originalFilePath: args.originalFilePath,
       branch: args.branch,
@@ -161,30 +141,21 @@ export const getFileForEditingInternal = internalAction({
 export const stageUploadedMedia = action({
   access: "access_files_write",
   args: {
-    githubRepositoryFullName: string(),
     repositoryId: v.id("repositories"),
     filePath: string(),
-    storageId: string(),
+    bytes: v.bytes(),
     branch: optional(string()),
     replaceExisting: boolean(),
   },
   returns: stagedMediaUploadResult,
   handler: async (ctx, args): Promise<StagedMediaUploadResult> => {
-    const userId = ctx.viewer.userId;
-    const repository = await ctx.runQuery(internal.repository.records.getByRepositoryFullName, {
-      githubRepositoryFullName: args.githubRepositoryFullName,
-      userId,
-    });
-    if (!repository) throw new Error("Repository not found");
-    const workspace = await getWorkspace(ctx, { repositoryId: repository.repositoryId, userId });
-    if (repository.repositoryId !== args.repositoryId) throw new Error("Repository not found");
-    await ctx.runMutation(internal.fileStaging.assertWriteAccess, {
-      repositoryId: args.repositoryId,
-      userId,
-    });
+    const { repositoryId } = args;
+    const { userId } = ctx.viewer;
+    const workspace = await getWorkspace(ctx, { repositoryId, userId });
+    await ctx.runMutation(internal.fileStaging.assertWriteAccess, { repositoryId, userId });
     return await workspaceOperations.stageUploadedMedia(workspace, {
       filePath: args.filePath,
-      storageId: args.storageId,
+      bytes: args.bytes,
       branch: args.branch,
       replaceExisting: args.replaceExisting,
     });

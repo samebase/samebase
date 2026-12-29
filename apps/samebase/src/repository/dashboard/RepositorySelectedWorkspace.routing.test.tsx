@@ -103,7 +103,6 @@ function makeWorkspace(repository: UserRepositoryResult): RepositoryWorkspaceSel
       refreshFailed: false,
       reload: () => {},
     },
-    access: { state: "ready", accessKeys: [] },
     githubRepositoryUrl: `https://github.com/${repository.githubRepositoryFullName}`,
     productionCards: [],
     pullRequests: { state: "not_requested" },
