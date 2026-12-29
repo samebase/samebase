@@ -1,3 +1,4 @@
+import { checkMediaSize } from "../fileContent.js";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel.js";
 // oxlint-disable-next-line samebase/no-raw-public-convex-function-builders -- Component entrypoints are internal to the host; host wrappers enforce access.
@@ -33,17 +34,11 @@ export const generateUploadUrl = mutation({
 export const getUrl = query({
   args: { storageId: v.id("_storage") },
   returns: v.union(v.string(), v.null()),
-  handler: async (ctx, args) => await ctx.storage.getUrl(args.storageId),
-});
-
-export const deletePendingUpload = mutation({
-  args: { storageId: v.id("_storage") },
-  returns: v.null(),
   handler: async (ctx, args) => {
-    if (await hasStorageReference(ctx, args.storageId))
-      throw new Error("Cannot delete a blob that is already attached to staging.");
-    await ctx.storage.delete(args.storageId);
-    return null;
+    const metadata = await ctx.db.system.get("_storage", args.storageId);
+    if (!metadata) return null;
+    checkMediaSize(metadata.size);
+    return await ctx.storage.getUrl(args.storageId);
   },
 });
 

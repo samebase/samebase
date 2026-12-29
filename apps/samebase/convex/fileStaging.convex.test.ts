@@ -62,6 +62,7 @@ function createFakeGitHub(files: Map<string, Map<string, string>>) {
       path,
       mode: "100644",
       type: "blob",
+      size: Buffer.byteLength(content),
       sha: gitBlobSha(content),
     })),
   });
@@ -127,8 +128,7 @@ async function seedConnectedRepository(t: ConvexTest) {
   const userId = await t.run(async (ctx) => {
     return await ctx.db.insert("users", {
       state: "active",
-      // File writes are staff access.
-      email: "nicu@samebase.com",
+      email: "member@example.test",
       isApproved: true,
       termsVersion: "2026-08-12",
       termsAcceptedAt: 1,
@@ -321,7 +321,15 @@ describe("binary file opening", () => {
         treeData: {
           sha: "cached-tree",
           truncated: false,
-          tree: [{ path: "image.png", type: "blob", mode: "100644", sha: "stale-blob" }],
+          tree: [
+            {
+              path: "image.png",
+              type: "blob",
+              mode: "100644",
+              sha: "stale-blob",
+              size: baseContent.length,
+            },
+          ],
         },
       });
       await t.mutation(internal.gitOperations.saveFileBlob, {
@@ -508,6 +516,34 @@ describe("commitAllStaged", () => {
 });
 
 describe("pullFromGitHubInternal", () => {
+  it("keeps local edits and their base when the upstream file grows beyond the limit", async () => {
+    const t = makeConvexTest();
+    const { organizationId, repositoryId, userId } = await seedConnectedRepository(t);
+    const github = createFakeGitHub(
+      new Map([["main", new Map([["notes.md", "x".repeat(450_001)]])]]),
+    );
+    githubMocks.resolveGitHubAppAccess.mockResolvedValue({
+      organizationId,
+      githubOwnerLogin: "staging",
+      octokit: github,
+    });
+    await insertStagedFile(t, {
+      repositoryId,
+      userId,
+      branch: "main",
+      filePath: "notes.md",
+      initialContent: "base",
+      content: "edited",
+    });
+    await expect(
+      t.action(internal.fileStagingActions.pullFromGitHubInternal, { repositoryId, userId }),
+    ).rejects.toThrow("450 KB");
+    expect(github.rest.git.getBlob).not.toHaveBeenCalled();
+    expect(await readStagedFiles(t, repositoryId)).toMatchObject([
+      { content: "edited", initialContent: "base", parentCommitSha: gitBlobSha("base") },
+    ]);
+  });
+
   it("keeps edits staged on a branch deleted on GitHub and pulls the other branches", async () => {
     const t = makeConvexTest();
     const { organizationId, repositoryId, userId } = await seedConnectedRepository(t);
@@ -677,75 +713,178 @@ describe("reconcileStagingWithTree", () => {
   });
 });
 
-describe("deletePendingUploadBlob", () => {
-  it("deletes only blobs that no repository references", async () => {
+describe("member file access", () => {
+  it("accepts 450 KB of UTF-8 text and preserves the last version after oversized edits", async () => {
     const t = makeConvexTest();
-    const { organizationId, repositoryId, userId } = await seedConnectedRepository(t);
-    const { repositoryId: otherRepositoryId } = await t.mutation(
-      internal.repository.records.createInitializingExistingRepositoryForUser,
-      {
-        organizationId,
-        userId,
-        githubRepositoryDatabaseId: "9002",
-        githubOwnerLogin: "staging",
-        githubRepositoryName: "other",
-      },
-    );
-    const [pendingStorageId, otherStorageId] = await runInGitEditor(t, async (ctx) => {
-      return await Promise.all([
-        ctx.storage.store(new Blob(["pending"])),
-        ctx.storage.store(new Blob(["other"])),
-      ]);
-    });
+    const { repositoryId, userId } = await seedConnectedRepository(t);
+    const viewer = t.withIdentity({ subject: userId });
+    const branch = "main";
+    const filePath = "notes.md";
     await t.mutation(components.gitEditor.branches.upsert, {
-      repositoryId: otherRepositoryId,
-      branch: "main",
+      repositoryId,
+      branch,
       commitSHA: "head",
       treeData: { sha: "tree", truncated: false, tree: [] },
     });
-    await t.mutation(components.gitEditor.staging.saveBinaryUploadToStaging, {
-      repositoryId: otherRepositoryId,
-      branch: "main",
-      filePath: "image.png",
-      storageId: otherStorageId,
-      mime: "image/png",
-      size: 5,
-      stagedBlobSha: "other-blob-sha",
-      userId,
-      replaceExisting: false,
-    });
-    const asUser = t.withIdentity({
-      subject: userId,
-      tokenIdentifier: `test:${userId}`,
-    });
+    const content = "é".repeat(225_000);
+    const args = { repositoryId, branch, filePath, content };
+    await expect(
+      viewer.mutation(api.fileStaging.createFileInStaging, { ...args, content: content + "x" }),
+    ).rejects.toThrow("450 KB");
+    await viewer.mutation(api.fileStaging.createFileInStaging, args);
+    const read = () =>
+      viewer.query(api.fileStaging.getByNewPath, { repositoryId, branch, newPath: filePath });
+    const file = await read();
+    if (!file) throw new Error("Expected staged file");
+    await expect(
+      viewer.mutation(api.fileStaging.updateStagedFileContent, {
+        repositoryId,
+        branch,
+        stagingId: file._id,
+        expectedVersion: 0,
+        content: content + "x",
+      }),
+    ).rejects.toThrow("450 KB");
+    const scope = { githubRepositoryFullName: "staging/notes", branch, filePath, version: 0 };
+    await expect(
+      viewer.mutation(api.collaborative.pushUpdates, {
+        ...scope,
+        updates: [{ clientId: "editor", changes: JSON.stringify([content.length, [0, "x"]]) }],
+      }),
+    ).rejects.toThrow("450 KB");
+    expect(await read()).toMatchObject({ content, version: 0 });
+    expect(await viewer.query(api.collaborative.pullUpdates, scope)).toEqual([]);
+  });
 
-    await asUser.mutation(api.fileStaging.deletePendingUploadBlob, {
+  it("denies access to staged files outside the member's organizations", async () => {
+    const t = makeConvexTest();
+    const { repositoryId, userId } = await seedConnectedRepository(t);
+    const branch = "main";
+    const filePath = "notes.md";
+    await insertStagedFile(t, {
       repositoryId,
-      storageId: pendingStorageId,
+      userId,
+      branch,
+      filePath,
+      initialContent: "original",
+      content: "private",
+    });
+    const outsiderId = await t.run(async (ctx) =>
+      ctx.db.insert("users", {
+        state: "active",
+        email: "other@example.test",
+        isApproved: true,
+        termsVersion: "2026-08-12",
+        termsAcceptedAt: 1,
+      }),
+    );
+    const outsider = t.withIdentity({ subject: outsiderId });
+    expect(
+      await outsider.query(api.fileStaging.getByNewPath, {
+        repositoryId,
+        branch,
+        newPath: filePath,
+      }),
+    ).toBeNull();
+    await expect(
+      outsider.mutation(api.fileStaging.createFileInStaging, {
+        repositoryId,
+        branch,
+        filePath: "other.md",
+        content: "x",
+      }),
+    ).rejects.toThrow("Unauthorized");
+  });
+
+  it("releases only the failed upload when a member stages the same image twice", async () => {
+    const t = makeConvexTest();
+    const { organizationId, repositoryId, userId } = await seedConnectedRepository(t);
+    const viewer = t.withIdentity({ subject: userId });
+    const branch = "main";
+    await t.mutation(components.gitEditor.branches.upsert, {
+      repositoryId,
+      branch,
+      commitSHA: "head",
+      treeData: { sha: "tree", truncated: false, tree: [] },
+    });
+    githubMocks.resolveGitHubAppAccess.mockResolvedValue({
+      organizationId,
+      githubOwnerLogin: "staging",
+      octokit: createFakeGitHub(new Map()),
+    });
+    const bytes = new ArrayBuffer(1_000_000);
+    const [first, second] = await runInGitEditor(t, async (ctx) =>
+      Promise.all([ctx.storage.store(new Blob([bytes])), ctx.storage.store(new Blob([bytes]))]),
+    );
+    const upload = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ storageId: first }))
+      .mockResolvedValueOnce(Response.json({ storageId: second }));
+    try {
+      const args = {
+        githubRepositoryFullName: "staging/notes",
+        repositoryId,
+        branch,
+        filePath: "cover.png",
+        replaceExisting: false,
+        bytes,
+      };
+      await viewer.action(api.fileStagingActions.stageUploadedMedia, args);
+      await expect(viewer.action(api.fileStagingActions.stageUploadedMedia, args)).rejects.toThrow(
+        "already exists",
+      );
+      expect(
+        await viewer.query(api.fileStaging.getByNewPath, {
+          repositoryId,
+          branch,
+          newPath: args.filePath,
+        }),
+      ).toMatchObject({ storageId: first, size: bytes.byteLength, kind: "binary" });
+      const stored = await runInGitEditor(t, async (ctx) =>
+        Promise.all([ctx.db.system.get("_storage", first), ctx.db.system.get("_storage", second)]),
+      );
+      expect(stored).toMatchObject([{ size: bytes.byteLength }, null]);
+    } finally {
+      upload.mockRestore();
+    }
+  });
+
+  it("rejects large GitHub files before fetching blobs and rejects large uploads before storage", async () => {
+    const t = makeConvexTest();
+    const { organizationId, repositoryId, userId } = await seedConnectedRepository(t);
+    const viewer = t.withIdentity({ subject: userId });
+    const github = createFakeGitHub(
+      new Map([["main", new Map([["cover.png", "x".repeat(1_000_001)]])]]),
+    );
+    githubMocks.resolveGitHubAppAccess.mockResolvedValue({
+      organizationId,
+      githubOwnerLogin: "staging",
+      octokit: github,
+    });
+    const scope = { githubRepositoryFullName: "staging/notes", branch: "main" };
+    github.rest.repos.getContent.mockResolvedValueOnce({
+      data: { type: "file", path: "large.txt", sha: "large", size: 1_000_000_000 },
     });
     await expect(
-      asUser.mutation(api.fileStaging.deletePendingUploadBlob, {
-        repositoryId,
-        storageId: otherStorageId,
+      viewer.action(api.fileStagingActions.getFileForEditing, {
+        ...scope,
+        originalFilePath: "large.txt",
       }),
-    ).rejects.toThrow("Cannot delete a blob that is already attached to staging.");
-
+    ).rejects.toThrow("450 KB");
     expect(
-      await runInGitEditor(t, async (ctx) => ({
-        pending: (await ctx.db.system.get(pendingStorageId)) !== null,
-        other: (await ctx.db.system.get(otherStorageId)) !== null,
-      })),
-    ).toEqual({ pending: false, other: true });
-    const rootStorageId = await t.run(async (ctx) => await ctx.storage.store(new Blob(["root"])));
+      await viewer.action(api.github.getRepositoryMediaAsset, { ...scope, filePath: "cover.png" }),
+    ).toMatchObject({ found: false, reason: "unavailable" });
+    expect(github.rest.git.getBlob).not.toHaveBeenCalled();
     await expect(
-      asUser.mutation(api.fileStaging.deletePendingUploadBlob, {
+      viewer.action(api.fileStagingActions.stageUploadedMedia, {
+        ...scope,
         repositoryId,
-        storageId: rootStorageId,
+        filePath: "new.png",
+        bytes: new ArrayBuffer(1_000_001),
+        replaceExisting: false,
       }),
-    ).rejects.toThrow();
-    expect(await t.run(async (ctx) => (await ctx.storage.get(rootStorageId))?.text() ?? null)).toBe(
-      "root",
-    );
+    ).rejects.toThrow("1 MB");
+    expect(await readStagedFiles(t, repositoryId)).toEqual([]);
   });
 });
 

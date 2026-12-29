@@ -221,6 +221,34 @@ describe("MonacoEditor", () => {
     expect(testState.mutation).toHaveBeenCalledTimes(settledPushCount);
   });
 
+  it("keeps an oversized paste out of autosave and the final flush", async () => {
+    vi.useFakeTimers();
+    testState.query.mockResolvedValue([]);
+    fakeEditor.reset("");
+    const element = document.createElement("div");
+    const root = createRoot(element);
+    await act(async () => {
+      root.render(
+        <MonacoEditor
+          firstDoc={{ version: 0, content: "" }}
+          githubRepositoryFullName="samebase/samebase"
+          branch="main"
+          filePath="src/index.ts"
+          repositoryId={fakeRepositoryId("repository-a")}
+          tree={[]}
+          treeSHA="tree-a"
+        />,
+      );
+    });
+    act(() => testState.mountEditor());
+    act(() => fakeEditor.typeAt(0, "é".repeat(225_001)));
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(isPageLeaveBlocked()).toBe(true);
+    await act(async () => root.unmount());
+    await vi.advanceTimersByTimeAsync(1500);
+    expect(testState.mutation).not.toHaveBeenCalled();
+  });
+
   it("applies remote updates that arrived before Monaco mounted", async () => {
     vi.useFakeTimers();
     const server = createCollaborativeServer("hello");

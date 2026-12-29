@@ -164,7 +164,7 @@ export const stageUploadedMedia = action({
     githubRepositoryFullName: string(),
     repositoryId: v.id("repositories"),
     filePath: string(),
-    storageId: string(),
+    bytes: v.bytes(),
     branch: optional(string()),
     replaceExisting: boolean(),
   },
@@ -184,7 +184,7 @@ export const stageUploadedMedia = action({
     });
     return await workspaceOperations.stageUploadedMedia(workspace, {
       filePath: args.filePath,
-      storageId: args.storageId,
+      bytes: args.bytes,
       branch: args.branch,
       replaceExisting: args.replaceExisting,
     });

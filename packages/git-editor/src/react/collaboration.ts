@@ -1,3 +1,4 @@
+import { isEditorTextTooLarge } from "../fileContent.js";
 import { ChangeSet, type EditorState } from "@codemirror/state";
 import { getSyncedVersion, receiveUpdates, sendableUpdates, type Update } from "@codemirror/collab";
 import type { ConvexReactClient } from "convex/react";
@@ -100,7 +101,7 @@ export async function flushCollaborativeUpdates({
       ).state;
 
       const pending = sendableUpdates(current);
-      if (!pending.length) return;
+      if (!pending.length || isEditorTextTooLarge(current.doc)) return;
 
       const { success } = await client.mutation(api.pushUpdates, {
         githubRepositoryFullName,

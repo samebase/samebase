@@ -1,4 +1,33 @@
-export const INLINE_TEXT_MAX = 900_000;
+import type { Text } from "@codemirror/state";
+import { ConvexError } from "convex/values";
+
+// A staged document holds both the original and edited UTF-8 text, plus metadata.
+export const INLINE_TEXT_MAX = 450_000;
+export const MAX_REPOSITORY_MEDIA_BYTES = 1_000_000;
+export const TEXT_SIZE_ERROR = "The editor supports text files up to 450 KB.";
+export const MEDIA_SIZE_ERROR = "The editor supports media files up to 1 MB.";
+
+export function checkTextSize(size: number | undefined) {
+  if (size === undefined || size > INLINE_TEXT_MAX) throw new ConvexError(TEXT_SIZE_ERROR);
+}
+
+export function isEditorTextTooLarge(content: string | Text) {
+  // One UTF-16 code unit encodes to at most three UTF-8 bytes.
+  return (
+    content.length > INLINE_TEXT_MAX ||
+    (content.length > INLINE_TEXT_MAX / 3 &&
+      new TextEncoder().encode(content.toString()).length > INLINE_TEXT_MAX)
+  );
+}
+
+export function checkEditorText(content: string) {
+  if (isEditorTextTooLarge(content)) throw new ConvexError(TEXT_SIZE_ERROR);
+}
+
+export function checkMediaSize(size: number | undefined) {
+  if (size === undefined || size > MAX_REPOSITORY_MEDIA_BYTES)
+    throw new ConvexError(MEDIA_SIZE_ERROR);
+}
 
 /**
  * Guess a MIME type from the file extension.
@@ -39,6 +68,8 @@ export function guessMime(filePath: string): string {
       return "image/jpeg";
     case "gif":
       return "image/gif";
+    case "avif":
+      return "image/avif";
     case "webp":
       return "image/webp";
     case "svg":

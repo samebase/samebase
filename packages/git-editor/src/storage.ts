@@ -3,7 +3,7 @@ import type { ComponentApi } from "./component/_generated/component.js";
 
 type StorageContext = Pick<GenericActionCtx<GenericDataModel>, "runQuery" | "runMutation">;
 
-/** Browser uploads and fetched Git blobs use the same component upload endpoint. */
+/** Only server operations receive the component upload URL and storage ID. */
 export async function uploadBlob(
   ctx: StorageContext,
   component: Pick<ComponentApi, "storage">,

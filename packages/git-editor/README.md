@@ -72,17 +72,15 @@ Import the editor hooks and pure model helpers directly in the frontend.
 File initialization returns an existing staged row without overwriting it. Commit acknowledgement
 checks the saved snapshot so edits made during a GitHub request remain staged.
 
-The component stores binary bytes in its own Convex File Storage. Browser uploads and bytes fetched
-from GitHub use component-generated upload URLs. When a mutation removes or replaces a binary
-reference, the component checks both staging and blob-cache references before it deletes bytes.
-Reference updates and deletion share the same transaction. Host mutations still check repository
-access and lifecycle in that transaction. Repository cleanup follows the same rule.
+Members can edit connected repositories through the host's repository access checks. Text is limited
+to 450,000 UTF-8 bytes per version because staging stores the original and edited text in one
+document. Media previews and image uploads accept up to 1,000,000 bytes.
 
-The current host's upload operations are staff-only. Cleanup checks that no staged file or cached
-blob uses the storage ID, but upload attachment and cleanup do not check who uploaded it. A caller
-who knows another upload ID can attach those bytes, or delete them while they are unreferenced. Add
-upload ownership before granting these operations to a wider set of users. This extraction does not
-add an upload registry or sweeper.
+The browser sends image bytes to the authorized staging action. Only the server requests a component
+upload URL and chooses the storage ID to attach. If staging fails, the action releases the upload.
+The component checks both staging and blob-cache references before deleting bytes. Reference updates
+and deletion share the same transaction. Host mutations check repository access and lifecycle in
+that transaction. Repository cleanup follows the same rule.
 
 ## GitHub request backoff
 
@@ -163,9 +161,9 @@ After the editor check, perform one-time cleanup:
   remaining scheduled `fileStaging:deleteCollaborativeUpdatesBatch` and
   `fileStaging:deleteCollaborativeUpdatesForFilePathBatch` calls.
 - Delete the recorded old binary bytes through a one-time root-storage cleanup after checking that
-  no current app records reference them. New component storage is a separate namespace. The new
-  `deletePendingUploadBlob` operates only on component storage and cannot clean up old root bytes.
-  Do not clear unrelated root storage.
+  no current app records reference them. New component storage is a separate namespace. The
+  component cleanup operates only on component storage and cannot clean up old root bytes. Do not
+  clear unrelated root storage.
 
 Cleanup does not move data and does not require a compatibility layer.
 

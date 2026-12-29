@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { Octokit, RestEndpointMethodTypes } from "@octokit/rest";
+import { checkEditorText, checkTextSize, checkMediaSize } from "./fileContent.js";
 import { diffLines } from "diff";
 import type { StagedFile } from "./model";
 import {
@@ -62,7 +63,7 @@ export async function getTreeMapForRef(args: {
   owner: string;
   repo: string;
   ref: string;
-}): Promise<Map<string, string>> {
+}) {
   const treeResponse = await args.octokit.rest.git.getTree({
     owner: args.owner,
     repo: args.repo,
@@ -75,13 +76,15 @@ export async function getTreeMapForRef(args: {
   }
 
   const shaByPath = new Map<string, string>();
+  const sizeBySha = new Map<string, number | undefined>();
   for (const item of treeResponse.data.tree) {
     if (item.type === "blob" && typeof item.path === "string" && typeof item.sha === "string") {
       shaByPath.set(item.path, item.sha);
+      sizeBySha.set(item.sha, item.size);
     }
   }
 
-  return shaByPath;
+  return { shaByPath, sizeBySha };
 }
 
 export async function getBranchTreeMap(args: {
@@ -89,7 +92,7 @@ export async function getBranchTreeMap(args: {
   owner: string;
   repo: string;
   branch: string;
-}): Promise<Map<string, string>> {
+}) {
   return getTreeMapForRef({
     octokit: args.octokit,
     owner: args.owner,
@@ -129,7 +132,7 @@ export async function inspectStagedFilesAgainstLatestHead<File extends StagedFil
     return { rebasedFiles: [], conflicts: [] };
   }
 
-  const shaByPath = await getBranchTreeMap({
+  const tree = await getBranchTreeMap({
     octokit: args.octokit,
     owner: args.owner,
     repo: args.repo,
@@ -140,7 +143,7 @@ export async function inspectStagedFilesAgainstLatestHead<File extends StagedFil
     owner: args.owner,
     repo: args.repo,
     stagedFiles: args.stagedFiles,
-    shaByPath,
+    tree,
   });
 }
 
@@ -149,12 +152,12 @@ async function inspectStagedFilesAgainstTree<File extends StagedFileForCommit>(a
   owner: string;
   repo: string;
   stagedFiles: File[];
-  shaByPath: Map<string, string>;
+  tree: Awaited<ReturnType<typeof getTreeMapForRef>>;
 }): Promise<{
   rebasedFiles: File[];
   conflicts: StagedFileRebaseConflict[];
 }> {
-  const { shaByPath } = args;
+  const { shaByPath, sizeBySha } = args.tree;
   const initialContentMatchesUpstreamCache = new Map<
     StagedFileForCommit,
     { upstreamSha: string; matches: boolean }
@@ -187,6 +190,7 @@ async function inspectStagedFilesAgainstTree<File extends StagedFileForCommit>(a
       return existing;
     }
 
+    checkTextSize(sizeBySha.get(sha));
     const loaded = args.octokit.rest.git
       .getBlob({
         owner: args.owner,
@@ -195,7 +199,9 @@ async function inspectStagedFilesAgainstTree<File extends StagedFileForCommit>(a
       })
       .then((response) => {
         const base64 = response.data.content.replace(/\n/g, "");
-        return Buffer.from(base64, "base64").toString("utf-8");
+        const content = Buffer.from(base64, "base64").toString("utf-8");
+        checkEditorText(content);
+        return content;
       })
       .catch((error) => {
         blobTextBySha.delete(sha);
@@ -395,6 +401,7 @@ async function inspectStagedFilesAgainstTree<File extends StagedFileForCommit>(a
       continue;
     }
 
+    checkEditorText(rebased.content);
     rebasedFiles.push({
       ...file,
       content: rebased.content,
@@ -491,7 +498,7 @@ export async function createCommitWithMultipleFiles<File extends StagedFileForCo
       });
 
       const currentTreeSha = currentCommit.tree.sha;
-      const shaByPath = await getTreeMapForRef({
+      const tree = await getTreeMapForRef({
         octokit,
         owner,
         repo,
@@ -502,7 +509,7 @@ export async function createCommitWithMultipleFiles<File extends StagedFileForCo
         owner,
         repo,
         stagedFiles: normalizedStagedFiles,
-        shaByPath,
+        tree,
       });
       if (inspection.conflicts.length > 0) {
         throw new Error(
@@ -646,6 +653,7 @@ export async function createCommitWithMultipleFiles<File extends StagedFileForCo
 
       for (const file of filesToAdd) {
         if (file.kind === "text") {
+          checkEditorText(file.content);
           treeEntries.push({
             path: file.filePath,
             mode: "100644",
@@ -694,6 +702,7 @@ export async function createCommitWithMultipleFiles<File extends StagedFileForCo
           throw new Error(`Binary file ${file.filePath} is no longer available in staged storage.`);
         }
 
+        checkMediaSize(storedBlob.size);
         const storedBuffer = Buffer.from(await storedBlob.arrayBuffer());
         const { data: createdBlob } = await octokit.rest.git.createBlob({
           owner,

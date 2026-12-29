@@ -139,6 +139,7 @@ class FakeGitHub {
         truncated: false,
         tree: [...tree].map(([treePath, sha]) => ({
           path: treePath,
+          size: Buffer.byteLength(this.blobs.get(sha) ?? ""),
           sha,
           type: "blob",
           mode: "100644",

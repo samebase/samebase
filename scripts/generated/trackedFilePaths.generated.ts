@@ -1457,8 +1457,6 @@ export const trackedFilePaths = [
   "apps/samebase/src/repository/editor/fileViewReview.ts",
   "apps/samebase/src/repository/editor/fileViewShared.test.ts",
   "apps/samebase/src/repository/editor/fileViewShared.ts",
-  "apps/samebase/src/repository/editor/mediaUploadWorkflow.test.ts",
-  "apps/samebase/src/repository/editor/mediaUploadWorkflow.ts",
   "apps/samebase/src/repository/editor/reviewSplitDiff.test.ts",
   "apps/samebase/src/repository/editor/reviewSplitDiff.ts",
   "apps/samebase/src/repository/editor/simpleView.test.ts",

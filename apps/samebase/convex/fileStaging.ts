@@ -39,34 +39,6 @@ async function assertConnectedRepositoryForStagingWrite(
   return assertConnectedRepository(repository);
 }
 
-export const generateUploadUrl = mutation({
-  access: "access_files_write",
-  args: { repositoryId: id("repositories") },
-  returns: object({ uploadUrl: string() }),
-  handler: async (ctx, args) => {
-    await assertConnectedRepositoryForStagingWrite(ctx, {
-      repositoryId: args.repositoryId,
-      userId: ctx.viewer.userId,
-    });
-    return {
-      uploadUrl: await ctx.runMutation(components.gitEditor.storage.generateUploadUrl, {}),
-    };
-  },
-});
-export const deletePendingUploadBlob = mutation({
-  access: "access_files_write",
-  args: { repositoryId: id("repositories"), storageId: string() },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    await assertConnectedRepositoryForStagingWrite(ctx, {
-      repositoryId: args.repositoryId,
-      userId: ctx.viewer.userId,
-    });
-    return await ctx.runMutation(components.gitEditor.storage.deletePendingUpload, {
-      storageId: args.storageId,
-    });
-  },
-});
 export const getByNewPath = query({
   access: "access_files_read",
   args: { ...scope, newPath: string() },

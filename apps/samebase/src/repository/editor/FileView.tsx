@@ -1,3 +1,9 @@
+import {
+  INLINE_TEXT_MAX,
+  TEXT_SIZE_ERROR,
+  isEditorTextTooLarge,
+} from "@samebase/git-editor/fileContent";
+import { ConvexError } from "convex/values";
 import { Link, useLocation, useRouter } from "@tanstack/react-router";
 import { useQuery as useTanStackQuery } from "@tanstack/react-query";
 import { useAction, useMutation, useQuery as useLiveQuery } from "convex/react";
@@ -159,7 +165,6 @@ function FileViewWrapper() {
       : "skip",
   );
   const branch = routeBranch ?? repository?.resolvedBranch;
-  const storageBackedSelectionKey = `${branch ?? "unknown"}:${selectedFile}`;
   const repositoryId = repository?.repositoryId;
   const stagedFiles = useQuery(
     api.fileStaging.listStagedFiles,
@@ -193,9 +198,10 @@ function FileViewWrapper() {
     });
   }, [repository, routeBranch, selectedFile, selectedFileExistsInTree]);
   const selectedFileIsRenderableMedia = isRenderableRepositoryMediaPath(selectedFile);
-  const [storageBackedSelection, setStorageBackedSelection] = useState<
-    Partial<Record<string, true>>
-  >({});
+  const [blockedSelection, setBlockedSelection] = useState<{ key: string; message: string } | null>(
+    null,
+  );
+  const selectionKey = JSON.stringify([repositoryId, branch, selectedFile, selectedTreeEntry?.sha]);
   const [branchHydrationFeedback, setBranchHydrationFeedback] =
     useState<FileViewBranchHydrationFeedback | null>(null);
   const branchHydrationInFlightKeyRef = useRef<string | null>(null);
@@ -221,17 +227,6 @@ function FileViewWrapper() {
     },
     [router],
   );
-
-  /**
-   * Clear `storageBackedSelection` whenever we switch to a different repository or
-   * branch. This map only exists to remember "we already tried to stage this
-   * file and got a storage-backed-file error" for the current branch.
-   */
-  useEffect(() => {
-    if (repositoryId) {
-      setStorageBackedSelection({});
-    }
-  }, [repositoryId, branch]);
 
   /**
    * Old routes could omit the branch segment. Once we know the real branch,
@@ -538,12 +533,15 @@ function FileViewWrapper() {
     stagedDeletedPaths,
   ]);
 
-  /**
-   * If the selected file exists in the repo but has no staged editing document
-   * yet, create one with `firstDocAction`. If that fails with a
-   * storage-backed-file error, remember the file key in `storageBackedSelection`
-   * so we do not retry on every render.
-   */
+  const exceedsLimit = stagedFile
+    ? isEditorTextTooLarge(stagedFile.content)
+    : selectedTreeEntry?.size !== undefined && selectedTreeEntry.size > INLINE_TEXT_MAX;
+  const fileError = exceedsLimit
+    ? TEXT_SIZE_ERROR
+    : !stagedFile && blockedSelection?.key === selectionKey
+      ? blockedSelection.message
+      : null;
+
   useEffect(() => {
     if (
       !isCompareRequested &&
@@ -553,21 +551,23 @@ function FileViewWrapper() {
       stagedFile === null &&
       selectedFileExistsInTree &&
       !selectedFileIsRenderableMedia &&
-      !storageBackedSelection[storageBackedSelectionKey]
+      !fileError
     ) {
       void firstDocAction({
         githubRepositoryFullName: `${owner}/${repoName}`,
         originalFilePath: selectedFile,
         branch,
       }).catch((error: unknown) => {
-        if (isStorageBackedFileError(error)) {
-          setStorageBackedSelection((previous) => ({
-            ...previous,
-            [storageBackedSelectionKey]: true,
-          }));
-          return;
+        if (error instanceof ConvexError && error.data === TEXT_SIZE_ERROR) {
+          setBlockedSelection({ key: selectionKey, message: TEXT_SIZE_ERROR });
+        } else if (isStorageBackedFileError(error)) {
+          setBlockedSelection({
+            key: selectionKey,
+            message: "The editor cannot open this binary file.",
+          });
+        } else {
+          console.error("Failed to stage file for editing:", error);
         }
-        console.error("Failed to stage file for editing:", error);
       });
     }
   }, [
@@ -578,8 +578,8 @@ function FileViewWrapper() {
     selectedFileExistsInTree,
     selectedFileIsRenderableMedia,
     isCompareRequested,
-    storageBackedSelection,
-    storageBackedSelectionKey,
+    fileError,
+    selectionKey,
     firstDocAction,
     owner,
     repoName,
@@ -618,6 +618,7 @@ function FileViewWrapper() {
       owner={owner}
       repoName={repoName}
       stagedFile={stagedFile ?? null}
+      fileError={fileError}
       branchHydrationState={
         branchHydrationFeedback?.key === hydrationKey ? branchHydrationFeedback.state : null
       }
@@ -726,6 +727,7 @@ function FileViewInner({
   owner,
   repoName,
   stagedFile,
+  fileError,
   branchHydrationState,
 }: {
   repository: FileViewRepository;
@@ -733,6 +735,7 @@ function FileViewInner({
   selectedFile: string;
   owner: string;
   repoName: string;
+  fileError: string | null;
   stagedFile: (typeof api.fileStaging.getByNewPath)["_returnType"];
   branchHydrationState: FileViewBranchHydrationState | null;
 }) {
@@ -876,8 +879,6 @@ function FileViewInner({
     api.fileStaging.clearAllStaging,
   );
   const [updateStagedFileContent] = useConvexMutation(api.fileStaging.updateStagedFileContent);
-  const [generateUploadUrl] = useConvexMutation(api.fileStaging.generateUploadUrl);
-  const [deletePendingUploadBlob] = useConvexMutation(api.fileStaging.deletePendingUploadBlob);
 
   const [markFileForDeletion] = useConvexMutation(api.fileStaging.markFileForDeletion);
   const [revertDeletedFileInStaging] = useConvexMutation(
@@ -1094,8 +1095,6 @@ function FileViewInner({
   } = useFileViewMediaUpload({
     branch,
     buildRepositoryFileUrl,
-    deletePendingUploadBlob,
-    generateUploadUrl,
     navigateByHref,
     githubRepositoryFullName,
     selectedFile,
@@ -2603,6 +2602,10 @@ function FileViewInner({
             branch={branch}
             contentKey={selectedMediaContentKey}
           />
+        ) : fileError && !isCompareRequested ? (
+          <p role="status" className="p-4 text-sm text-muted-foreground">
+            {fileError}
+          </p>
         ) : stagedFile && !stagedFile.fileDeleted ? (
           <CodeEditorWrapper
             key={`${branch}/${selectedFile}-${stagedFile.parentCommitSha ?? "new"}`}

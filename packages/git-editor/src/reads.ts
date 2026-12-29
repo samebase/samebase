@@ -3,7 +3,13 @@ import { v, type Infer } from "convex/values";
 import type { vGitHubTreeData } from "./model.js";
 import type { GitEditor } from "./operationsContext.js";
 import { uploadBlob } from "./storage.js";
-import { guessMime, withRetry } from "./fileContent.js";
+import {
+  checkEditorText,
+  checkTextSize,
+  MAX_REPOSITORY_MEDIA_BYTES,
+  guessMime,
+  withRetry,
+} from "./fileContent.js";
 import { getGitHubErrorStatus } from "./github.js";
 import { type RepositoryMediaKind, isSvgRepositoryMediaPath } from "./repositoryMedia.js";
 import { readStagedFileKind } from "./stagingChanges.js";
@@ -35,7 +41,6 @@ export const repositoryFileContentResult = union(
 );
 
 export type RepositoryFileContent = Infer<typeof repositoryFileContentResult>;
-const MAX_REPOSITORY_MEDIA_BYTES = 1_000_000;
 const REPOSITORY_MEDIA_TOO_LARGE_MESSAGE = "Preview unavailable for files larger than 1 MB.";
 
 export const repositoryMediaAssetResult = union(
@@ -178,28 +183,26 @@ async function resolveCachedRepositoryMediaAsset(
   return null;
 }
 
-async function getRepositoryBlobShaForBranchPath(args: {
+async function getRepositoryBlobForBranchPath(args: {
   octokit: Octokit;
   owner: string;
   repo: string;
   branch: string;
   filePath: string;
-}): Promise<string | null> {
+}) {
   const tree = await args.octokit.rest.git.getTree({
     owner: args.owner,
     repo: args.repo,
     tree_sha: toGitTreeRef(args.branch),
     recursive: "1",
   });
-  const targetFile = tree.data.tree.find(
+  return tree.data.tree.find(
     (item) =>
       item.type === "blob" &&
       item.path === args.filePath &&
       typeof item.sha === "string" &&
       item.sha.length > 0,
   );
-
-  return targetFile?.sha ?? null;
 }
 
 export async function resolveStagedRepositoryMediaAsset(args: {
@@ -305,11 +308,13 @@ export async function readRepositoryFileContent<RepositoryId extends string>(
       return { exists: false };
     }
 
+    checkTextSize(targetFile.size);
     const blobFile = await ctx.runQuery(workspace.component.blobs.getBySha, {
       sha: targetFile.sha,
     });
 
     if (blobFile && typeof blobFile.text === "string") {
+      checkEditorText(blobFile.text);
       return {
         exists: true,
         content: blobFile.text,
@@ -331,11 +336,10 @@ export async function readRepositoryFileContent<RepositoryId extends string>(
       return { exists: false };
     }
 
-    const contentBuffer = Buffer.from(file.data.content, "base64");
-    return {
-      exists: true,
-      content: contentBuffer.toString("utf-8"),
-    };
+    checkTextSize(file.data.size);
+    const content = Buffer.from(file.data.content, "base64").toString("utf-8");
+    checkEditorText(content);
+    return { exists: true, content };
   } catch (error: unknown) {
     if (
       typeof error === "object" &&
@@ -400,66 +404,38 @@ export async function readRepositoryMediaAsset<RepositoryId extends string>(
     }
   }
 
-  let targetFileSha: string | null = null;
-  if (!requestedBranch) {
-    const targetFile = repository.treeData?.tree.find(
-      (item: { path: string; type: string; sha?: string }) =>
-        item.path === args.filePath && item.type === "blob",
-    );
+  try {
+    const branchClient = requestedBranch ? await workspace.getOctokit() : null;
+    const targetFile =
+      requestedBranch && branchClient
+        ? await getRepositoryBlobForBranchPath({
+            octokit: branchClient,
+            owner: repository.githubOwnerLogin,
+            repo: repository.githubRepositoryName,
+            branch: requestedBranch,
+            filePath: args.filePath,
+          })
+        : repository.treeData?.tree.find(
+            (item) => item.path === args.filePath && item.type === "blob",
+          );
+    if (!targetFile?.sha) return { found: false, reason: "missing" };
+    if (targetFile.size === undefined || isRepositoryMediaPreviewTooLarge(targetFile.size))
+      return getRepositoryMediaTooLargeAsset();
 
-    if (!targetFile?.sha) {
-      return { found: false, reason: "missing" };
-    }
-
-    targetFileSha = targetFile.sha;
+    const targetFileSha = targetFile.sha;
     const cachedBlob = await ctx.runQuery(workspace.component.blobs.getBySha, {
       sha: targetFileSha,
     });
-    const resolvedCachedAsset = await resolveCachedRepositoryMediaAsset(
+    const cachedAsset = await resolveCachedRepositoryMediaAsset(
       { storage },
       cachedBlob,
       args.filePath,
       mediaKind,
       fileName,
     );
-    if (resolvedCachedAsset) {
-      return resolvedCachedAsset;
-    }
-  }
+    if (cachedAsset) return cachedAsset;
 
-  const octokit = await workspace.getOctokit();
-
-  try {
-    if (requestedBranch) {
-      targetFileSha = await getRepositoryBlobShaForBranchPath({
-        octokit,
-        owner: repository.githubOwnerLogin,
-        repo: repository.githubRepositoryName,
-        branch: requestedBranch,
-        filePath: args.filePath,
-      });
-      if (targetFileSha === null) {
-        return { found: false, reason: "missing" };
-      }
-      const cachedBlob = await ctx.runQuery(workspace.component.blobs.getBySha, {
-        sha: targetFileSha,
-      });
-      const resolvedCachedAsset = await resolveCachedRepositoryMediaAsset(
-        { storage },
-        cachedBlob,
-        args.filePath,
-        mediaKind,
-        fileName,
-      );
-      if (resolvedCachedAsset) {
-        return resolvedCachedAsset;
-      }
-    }
-
-    if (targetFileSha === null) {
-      return { found: false, reason: "missing" };
-    }
-
+    const octokit = branchClient ?? (await workspace.getOctokit());
     const blob = await octokit.rest.git.getBlob({
       owner: repository.githubOwnerLogin,
       repo: repository.githubRepositoryName,
@@ -476,6 +452,8 @@ export async function readRepositoryMediaAsset<RepositoryId extends string>(
     const mimeType = guessMime(args.filePath);
     const content = blob.data.content.replace(/\n/g, "");
     const buffer = Buffer.from(content, "base64");
+    if (isRepositoryMediaPreviewTooLarge(buffer.byteLength))
+      return getRepositoryMediaTooLargeAsset();
     const storageId = await withRetry(() =>
       uploadBlob(ctx, workspace.component, new Blob([buffer], { type: mimeType })),
     );
