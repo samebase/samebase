@@ -388,11 +388,10 @@ describe("binary file opening", () => {
         };
       });
 
-      await t.action(internal.fileStagingActions.getFileForEditingInternal, {
-        githubRepositoryFullName: "staging/notes",
+      await t.withIdentity({ subject: userId }).action(api.fileStagingActions.getFileForEditing, {
+        repositoryId,
         originalFilePath: "image.png",
         branch: "main",
-        userId,
       });
 
       const current = await t.query(components.gitEditor.staging.getByOriginalPath, {
@@ -714,6 +713,43 @@ describe("reconcileStagingWithTree", () => {
 });
 
 describe("member file access", () => {
+  it("renames unopened files and fetches their shared Git blob only once", async () => {
+    const t = makeConvexTest();
+    const { organizationId, repositoryId, userId } = await seedConnectedRepository(t);
+    const viewer = t.withIdentity({ subject: userId });
+    const branch = "main";
+    const files = new Map([
+      ["a.md", "notes"],
+      ["b.md", "notes"],
+    ]);
+    const github = createFakeGitHub(new Map([[branch, files]]));
+    githubMocks.resolveGitHubAppAccess.mockResolvedValue({
+      organizationId,
+      githubOwnerLogin: "staging",
+      octokit: github,
+    });
+    await t.mutation(components.gitEditor.branches.upsert, {
+      repositoryId,
+      branch,
+      commitSHA: "head",
+      treeData: (await github.rest.git.getTree({ tree_sha: branch })).data,
+    });
+
+    for (const originalPath of files.keys()) {
+      const newPath = "docs/" + originalPath;
+      await viewer.action(api.fileStagingActions.renameFileInStaging, {
+        repositoryId,
+        branch,
+        originalPath,
+        newPath,
+      });
+      expect(
+        await viewer.query(api.fileStaging.getByNewPath, { repositoryId, branch, newPath }),
+      ).toMatchObject({ initialFilePath: originalPath, content: "notes", initialContent: "notes" });
+    }
+    expect(github.rest.git.getBlob).toHaveBeenCalledTimes(1);
+  });
+
   it("accepts 450 KB of UTF-8 text and preserves the last version after oversized edits", async () => {
     const t = makeConvexTest();
     const { repositoryId, userId } = await seedConnectedRepository(t);
@@ -794,6 +830,22 @@ describe("member file access", () => {
         content: "x",
       }),
     ).rejects.toThrow("Unauthorized");
+    await expect(
+      outsider.action(api.fileStagingActions.getFileForEditing, {
+        repositoryId,
+        branch,
+        originalFilePath: filePath,
+      }),
+    ).rejects.toThrow("Repository not found");
+    await expect(
+      outsider.action(api.fileStagingActions.stageUploadedMedia, {
+        repositoryId,
+        branch,
+        filePath: "new.png",
+        bytes: new ArrayBuffer(1),
+        replaceExisting: false,
+      }),
+    ).rejects.toThrow("Repository not found");
   });
 
   it("releases only the failed upload when a member stages the same image twice", async () => {
@@ -822,7 +874,6 @@ describe("member file access", () => {
       .mockResolvedValueOnce(Response.json({ storageId: second }));
     try {
       const args = {
-        githubRepositoryFullName: "staging/notes",
         repositoryId,
         branch,
         filePath: "cover.png",
@@ -867,7 +918,8 @@ describe("member file access", () => {
     });
     await expect(
       viewer.action(api.fileStagingActions.getFileForEditing, {
-        ...scope,
+        repositoryId,
+        branch: scope.branch,
         originalFilePath: "large.txt",
       }),
     ).rejects.toThrow("450 KB");
@@ -877,7 +929,7 @@ describe("member file access", () => {
     expect(github.rest.git.getBlob).not.toHaveBeenCalled();
     await expect(
       viewer.action(api.fileStagingActions.stageUploadedMedia, {
-        ...scope,
+        branch: scope.branch,
         repositoryId,
         filePath: "new.png",
         bytes: new ArrayBuffer(1_000_001),

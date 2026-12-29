@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState, type ChangeEvent, type DragEvent } from "react";
-import { api } from "../../../convex/_generated/api";
+import type { api } from "../../../convex/_generated/api";
 import { isRenderableRepositoryMediaPath } from "@samebase/git-editor/repositoryMedia";
 import { MAX_REPOSITORY_MEDIA_BYTES, MEDIA_SIZE_ERROR } from "@samebase/git-editor/fileContent";
 import {
@@ -9,24 +9,12 @@ import {
 } from "./fileViewShared";
 import { usePageLeaveGuard } from "@/lib/pageLeaveGuard";
 
-type RepositoryId = NonNullable<
-  (typeof api.repository.records.getRepositoryByRepository)["_returnType"]
->["repositoryId"];
-
-type StageUploadedMedia = (args: {
-  githubRepositoryFullName: string;
-  repositoryId: RepositoryId;
-  filePath: string;
-  bytes: ArrayBuffer;
-  branch: string;
-  replaceExisting: boolean;
-}) => Promise<unknown>;
+type UploadArgs = (typeof api.fileStagingActions.stageUploadedMedia)["_args"];
 
 export function useFileViewMediaUpload({
   branch,
   buildRepositoryFileUrl,
   navigateByHref,
-  githubRepositoryFullName,
   selectedFile,
   stageUploadedMedia,
   repositoryId,
@@ -34,10 +22,9 @@ export function useFileViewMediaUpload({
   branch: string;
   buildRepositoryFileUrl: (path: string) => string;
   navigateByHref: (href: string, options?: { replace?: boolean }) => void;
-  githubRepositoryFullName: string;
   selectedFile: string;
-  stageUploadedMedia: StageUploadedMedia;
-  repositoryId: RepositoryId;
+  stageUploadedMedia: (args: UploadArgs) => Promise<unknown>;
+  repositoryId: UploadArgs["repositoryId"];
 }) {
   const mediaUploadInputRef = useRef<HTMLInputElement>(null);
   const pendingMediaUploadFolderPathRef = useRef("");
@@ -109,7 +96,6 @@ export function useFileViewMediaUpload({
         .arrayBuffer()
         .then((bytes) =>
           stageUploadedMedia({
-            githubRepositoryFullName,
             repositoryId,
             filePath: targetPath,
             bytes,
@@ -137,7 +123,6 @@ export function useFileViewMediaUpload({
       buildRepositoryFileUrl,
       navigateByHref,
       pendingMediaUpload,
-      githubRepositoryFullName,
       stageUploadedMedia,
       repositoryId,
     ],

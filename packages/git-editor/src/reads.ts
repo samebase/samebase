@@ -92,20 +92,9 @@ export function isRepositoryMediaPreviewTooLarge(size: number | null | undefined
   return typeof size === "number" && size > MAX_REPOSITORY_MEDIA_BYTES;
 }
 
-function getRepositoryMediaErrorMessage(error: unknown): string {
-  if (!(error instanceof Error)) {
-    return "";
-  }
-
-  return error.message;
-}
-
 function isRepositoryMediaTooLargeError(error: unknown): boolean {
-  if (getGitHubErrorStatus(error) !== 403) {
-    return false;
-  }
-
-  const message = getRepositoryMediaErrorMessage(error).toLowerCase();
+  if (!(error instanceof Error) || getGitHubErrorStatus(error) !== 403) return false;
+  const message = error.message.toLowerCase();
   return (
     message.includes("too large") ||
     message.includes("too_large") ||

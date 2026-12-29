@@ -22,7 +22,7 @@ const numberFormatter = new Intl.NumberFormat("en-US");
 
 /**
 The diff size is also the link to the pull request's changes in Samebase, so the row needs no
-separate edit button. Without file access, or for a fork, it stays plain text.
+separate edit button. Forks and deleted source repositories show plain text.
 */
 function PullRequestDiffStats({
   changesHref,
@@ -59,13 +59,11 @@ function PullRequestDiffStats({
 }
 
 function PullRequestRow({
-  filesReadEnabled,
   pullRequest,
   resource,
   repository,
   stackView,
 }: {
-  filesReadEnabled: boolean;
   pullRequest: RepositoryPullRequest;
   resource: PullRequestResourceState | undefined;
   repository: UserRepositoryResult;
@@ -73,14 +71,13 @@ function PullRequestRow({
 }) {
   const [expanded, setExpanded] = useState(false);
   const sameRepository = !pullRequest.isCrossRepository && pullRequest.headRepository !== null;
-  const changesHref =
-    filesReadEnabled && sameRepository
-      ? buildRepositoryFileRoute({
-          owner: repository.githubOwnerLogin,
-          repoName: repository.githubRepositoryName,
-          branch: pullRequest.headRefName,
-        })
-      : null;
+  const changesHref = sameRepository
+    ? buildRepositoryFileRoute({
+        owner: repository.githubOwnerLogin,
+        repoName: repository.githubRepositoryName,
+        branch: pullRequest.headRefName,
+      })
+    : null;
   const headLabel =
     pullRequest.isCrossRepository && pullRequest.headRepository
       ? `${pullRequest.headRepository.nameWithOwner}:${pullRequest.headRefName}`
@@ -172,12 +169,10 @@ function PullRequestRow({
 }
 
 export function PullRequestsSection({
-  filesReadEnabled,
   pullRequests,
   repository,
   stackView,
 }: {
-  filesReadEnabled: boolean;
   pullRequests: RepositoryPullRequestsState;
   repository: UserRepositoryResult;
   stackView: RepositoryStackView;
@@ -214,7 +209,6 @@ export function PullRequestsSection({
           <>
             {pullRequests.allPullRequests.map((pullRequest) => (
               <PullRequestRow
-                filesReadEnabled={filesReadEnabled}
                 key={pullRequest.id}
                 pullRequest={pullRequest}
                 resource={pullRequests.resourcesByPullRequestId.get(pullRequest.id)}

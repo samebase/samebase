@@ -341,10 +341,8 @@ function renderStackCards(
   container.innerHTML = renderToStaticMarkup(
     <TestRouterProvider initialEntries={[`/repo/${repository.githubRepositoryFullName}`]}>
       <DefaultBranchSection
-        filesReadEnabled={false}
         stackView={DIAGRAM}
         workspace={{
-          access: { state: "ready", accessKeys: [] },
           alchemyState: {
             state: "loaded",
             observation: stacks,
@@ -482,7 +480,6 @@ describe("Alchemy stack cards", () => {
         root.render(
           <TestRouterProvider initialEntries={["/repo/acme/app"]}>
             <DefaultBranchSection
-              filesReadEnabled={false}
               stackView={DIAGRAM}
               workspace={{
                 ...makeWorkspace(repository, {
@@ -946,7 +943,6 @@ function makeWorkspace(
   alchemyState: RepositoryAlchemyState,
 ): RepositoryWorkspaceSelected {
   return {
-    access: { state: "ready", accessKeys: [] },
     alchemyState,
     githubRepositoryUrl: `https://github.com/${repository.githubRepositoryFullName}`,
     productionCards: [],
@@ -982,7 +978,7 @@ describe("the default-branch block without a stack", () => {
       <TestRouterProvider
         initialEntries={[`/repo/${workspace.repository.githubRepositoryFullName}`]}
       >
-        <DefaultBranchSection filesReadEnabled={false} stackView={DIAGRAM} workspace={workspace} />
+        <DefaultBranchSection stackView={DIAGRAM} workspace={workspace} />
       </TestRouterProvider>,
     );
     return container;
@@ -1015,11 +1011,7 @@ describe("the default-branch block without a stack", () => {
       await act(async () => {
         root.render(
           <TestRouterProvider initialEntries={["/repo/ada/demo"]}>
-            <DefaultBranchSection
-              filesReadEnabled={false}
-              stackView={DIAGRAM}
-              workspace={workspace}
-            />
+            <DefaultBranchSection stackView={DIAGRAM} workspace={workspace} />
           </TestRouterProvider>,
         );
       });
@@ -1198,7 +1190,6 @@ describe("PullRequestsSection", () => {
           <TestRouterProvider initialEntries={["/repo/ada/demo"]}>
             <PullRequestsSection
               stackView="diagram"
-              filesReadEnabled={false}
               pullRequests={pullRequests}
               repository={makeRepositorySettingsBuilderRepository({})}
             />
@@ -1231,95 +1222,51 @@ describe("PullRequestsSection", () => {
     }
   });
 
-  it("names the base branch only when it is not the default branch", async () => {
-    const releasePullRequest = {
+  it("labels the target branch and links changes only for branches in this repository", () => {
+    const fork = {
       ...pullRequest,
       id: "pull-request:42",
       number: 42,
       baseRefName: "release",
+      isCrossRepository: true,
+      headRepository: {
+        id: "repository:dev/demo",
+        nameWithOwner: "dev/demo",
+        owner: { login: "dev" },
+      },
     } satisfies RepositoryPullRequest;
-    const pullRequests = {
-      state: "current",
-      defaultBranch: null,
-      openPullRequestCount: 2,
-      refreshing: false,
-      allPullRequests: [pullRequest, releasePullRequest],
-      resourcesByPullRequestId: new Map(),
-      loadMore: { state: "exhausted" },
-    } satisfies RepositoryPullRequestsState;
-    const rootElement = document.createElement("div");
-    document.body.append(rootElement);
-    const root = createRoot(rootElement);
+    const container = document.createElement("div");
+    container.innerHTML = renderToStaticMarkup(
+      <TestRouterProvider initialEntries={["/repo/ada/demo"]}>
+        <PullRequestsSection
+          stackView="diagram"
+          pullRequests={{
+            state: "current",
+            defaultBranch: null,
+            openPullRequestCount: 2,
+            refreshing: false,
+            allPullRequests: [pullRequest, fork],
+            resourcesByPullRequestId: new Map(),
+            loadMore: { state: "exhausted" },
+          }}
+          repository={makeRepositorySettingsBuilderRepository({
+            githubOwnerLogin: "ada",
+            githubRepositoryName: "demo",
+            defaultBranch: "main",
+          })}
+        />
+      </TestRouterProvider>,
+    );
 
-    try {
-      await act(async () => {
-        root.render(
-          <TestRouterProvider initialEntries={["/repo/ada/demo"]}>
-            <PullRequestsSection
-              stackView="diagram"
-              filesReadEnabled={false}
-              pullRequests={pullRequests}
-              repository={makeRepositorySettingsBuilderRepository({ defaultBranch: "main" })}
-            />
-          </TestRouterProvider>,
-        );
-      });
-
-      const rowText = (number: number) =>
-        rootElement.querySelector(`[data-pull-request-number="${number}"]`)?.textContent;
-      expect(rowText(41)).toContain("preview-comments");
-      expect(rowText(41)).not.toContain("→");
-      expect(rowText(42)).toContain("preview-comments → release");
-    } finally {
-      await act(async () => {
-        root.unmount();
-      });
-      rootElement.remove();
-    }
-  });
-
-  it("links the diff size to the pull request's changed files", async () => {
-    const pullRequests = {
-      state: "current",
-      defaultBranch: null,
-      openPullRequestCount: 1,
-      refreshing: false,
-      allPullRequests: [pullRequest],
-      resourcesByPullRequestId: new Map(),
-      loadMore: { state: "exhausted" },
-    } satisfies RepositoryPullRequestsState;
-    const rootElement = document.createElement("div");
-    document.body.append(rootElement);
-    const root = createRoot(rootElement);
-
-    try {
-      await act(async () => {
-        root.render(
-          <TestRouterProvider initialEntries={["/repo/ada/demo"]}>
-            <PullRequestsSection
-              stackView="diagram"
-              filesReadEnabled
-              pullRequests={pullRequests}
-              repository={makeRepositorySettingsBuilderRepository({
-                githubOwnerLogin: "ada",
-                githubRepositoryName: "demo",
-              })}
-            />
-          </TestRouterProvider>,
-        );
-      });
-
-      const changesLink = rootElement.querySelector(
-        'a[title="View this pull request\'s changes in Samebase"]',
-      );
-      expect(changesLink?.textContent).toBe("+3 −1 2 files");
-      expect(changesLink?.getAttribute("href")).toBe("/repo/ada/demo/fs/preview-comments?compare");
-    } finally {
-      await act(async () => {
-        root.unmount();
-      });
-      rootElement.remove();
-    }
+    const localRow = container.querySelector('[data-pull-request-number="41"]');
+    const forkRow = container.querySelector('[data-pull-request-number="42"]');
+    expect(localRow?.textContent).toContain("preview-comments");
+    expect(localRow?.textContent).not.toContain("→");
+    const changesLink = localRow?.querySelector('a[href$="?compare"]');
+    expect(changesLink?.textContent).toBe("+3 −1 2 files");
+    expect(changesLink?.getAttribute("href")).toBe("/repo/ada/demo/fs/preview-comments?compare");
+    expect(forkRow?.textContent).toContain("dev/demo:preview-comments → release");
+    expect(forkRow?.querySelector('a[href$="?compare"]')).toBeNull();
   });
 });
 
@@ -1673,7 +1620,6 @@ describe("RepositoryOverviewPage", () => {
               refreshFailed: false,
               reload: () => {},
             },
-            access: { state: "ready", accessKeys: [] },
             productionCards: [],
             githubRepositoryUrl: "https://github.com/ada/demo",
             pullRequests: { state: "not_requested" },
@@ -1698,7 +1644,6 @@ describe("RepositoryOverviewPage", () => {
         refreshFailed: false,
         reload: () => {},
       },
-      access: { state: "ready" as const, accessKeys: [] },
       productionCards: [],
       githubRepositoryUrl: "https://github.com/ada/plugin",
       pullRequests: { state: "not_requested" as const },

@@ -547,14 +547,14 @@ function FileViewWrapper() {
       !isCompareRequested &&
       selectedFile &&
       branch &&
-      repository &&
+      repositoryId &&
       stagedFile === null &&
       selectedFileExistsInTree &&
       !selectedFileIsRenderableMedia &&
       !fileError
     ) {
       void firstDocAction({
-        githubRepositoryFullName: `${owner}/${repoName}`,
+        repositoryId,
         originalFilePath: selectedFile,
         branch,
       }).catch((error: unknown) => {
@@ -573,7 +573,7 @@ function FileViewWrapper() {
   }, [
     selectedFile,
     branch,
-    repository,
+    repositoryId,
     stagedFile,
     selectedFileExistsInTree,
     selectedFileIsRenderableMedia,
@@ -581,8 +581,6 @@ function FileViewWrapper() {
     fileError,
     selectionKey,
     firstDocAction,
-    owner,
-    repoName,
   ]);
 
   if (isInvalidRepositoryRoute) {
@@ -1096,7 +1094,6 @@ function FileViewInner({
     branch,
     buildRepositoryFileUrl,
     navigateByHref,
-    githubRepositoryFullName,
     selectedFile,
     stageUploadedMedia,
     repositoryId: repository.repositoryId,
@@ -1312,16 +1309,7 @@ function FileViewInner({
 
   const handleFileRename = useCallback(
     async (originalPath: string, newPath: string) => {
-      if (!owner || !repoName) return;
-
       try {
-        await stageFileForEditing({
-          githubRepositoryFullName: `${owner}/${repoName}`,
-          originalFilePath: originalPath,
-          branch,
-        });
-
-        // Rename the file in staging instead of committing immediately
         await renameFileInStaging({
           repositoryId: repository.repositoryId,
           originalPath,
@@ -1335,8 +1323,6 @@ function FileViewInner({
         if (selectedFile === originalPath || stagedFile?.initialFilePath === originalPath) {
           navigateByHref(buildRepositoryFileUrl(newPath));
         }
-
-        console.log(`File ${originalPath} renamed to ${newPath} in staging`);
       } catch (error) {
         console.error("Failed to rename file:", error);
       }
@@ -1345,11 +1331,8 @@ function FileViewInner({
       branch,
       buildRepositoryFileUrl,
       navigateByHref,
-      owner,
       renameFileInStaging,
-      repoName,
       selectedFile,
-      stageFileForEditing,
       stagedFile?.initialFilePath,
       repository.repositoryId,
     ],
@@ -1358,8 +1341,6 @@ function FileViewInner({
   // Handler for deleting files from the file tree
   const handleFileDelete = useCallback(
     async (filePath: string, originalPath = filePath) => {
-      if (!owner || !repoName) return;
-
       try {
         // Get the file's SHA from the tree (null for new files)
         const fileSha =
@@ -1369,7 +1350,7 @@ function FileViewInner({
         if (fileSha) {
           try {
             await stageFileForEditing({
-              githubRepositoryFullName: `${owner}/${repoName}`,
+              repositoryId: repository.repositoryId,
               originalFilePath: originalPath,
               branch,
             });
@@ -1407,8 +1388,6 @@ function FileViewInner({
       commitReviewMode,
       markFileForDeletion,
       navigateByHref,
-      owner,
-      repoName,
       selectedFile,
       stageFileForEditing,
       repository.repositoryId,

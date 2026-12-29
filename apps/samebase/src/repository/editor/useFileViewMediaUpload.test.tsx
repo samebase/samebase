@@ -18,7 +18,6 @@ function MediaUploadProbe() {
     branch: "main",
     buildRepositoryFileUrl: (path) => `/repo/octo/repo/fs/main/${path}`,
     navigateByHref: vi.fn(),
-    githubRepositoryFullName: "octo/repo",
     selectedFile: "README.md",
     stageUploadedMedia: vi.fn(async () => null),
     repositoryId: fakeRepositoryId(),
