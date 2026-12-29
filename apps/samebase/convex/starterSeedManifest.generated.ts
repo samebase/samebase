@@ -5,7 +5,7 @@ import type { StarterTemplateManifest } from "./starterSeed";
 export const starterTemplateManifest: StarterTemplateManifest = {
   version: "samebase-base-eca24e0a8018",
   sourceRepository: "https://github.com/samebase/base.git",
-  sourceCommit: "878c9d00d974584266bc5daa9cbb3c0742d06191",
+  sourceCommit: "efac8680e20d742a50007966204cb863e413ec7f",
   contentHash: "eca24e0a801898f42e58f4cf23f62eff23b6a72502b214a0255f5fdc7f2fe926",
   commitMessage: "Initialize app from Samebase starter build v2210",
   files: {
