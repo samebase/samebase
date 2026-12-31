@@ -15,7 +15,7 @@ const expectedPublicPrerenderMetadataByPath = {
   "/": {
     title: "Samebase | Tools for shipping fast, in your own accounts",
     description:
-      "Deploy an existing app with Alchemy and a reusable GitHub Actions workflow, or start a new app with React and Convex. Track deployments in your own accounts.",
+      "A collection of tools for deploying projects with Alchemy and GitHub Actions, seeing which commit is live and adding sign-in to your sites.",
     robots: "index,follow",
   },
   "/docs": {

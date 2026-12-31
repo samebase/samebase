@@ -57,6 +57,13 @@ const LANDING_PARTS = [
     href: "https://github.com/samebase/samebase/blob/main/.github/workflows/alchemy-deploy.yml",
   },
   {
+    name: "@samebase/alchemy-kit",
+    meta: "npm · Apache-2.0",
+    description:
+      "Preview diagrams on pull requests, run records for the dashboard and encrypted state on a GitHub branch.",
+    href: LANDING_ALCHEMY_KIT_URL,
+  },
+  {
     name: "samebase/base",
     meta: "Template · MIT",
     description:
@@ -68,13 +75,6 @@ const LANDING_PARTS = [
     meta: "npm · Apache-2.0",
     description: "Convex resources for Alchemy, and an Alchemy state store in your Convex team.",
     href: "https://github.com/samebase/samebase/tree/main/packages/alchemy-convex",
-  },
-  {
-    name: "@samebase/alchemy-kit",
-    meta: "npm · Apache-2.0",
-    description:
-      "Preview diagrams on pull requests, run records for the dashboard and encrypted state on a GitHub branch.",
-    href: LANDING_ALCHEMY_KIT_URL,
   },
   {
     name: "@samebase/identity-broker",
@@ -298,8 +298,8 @@ function LandingServices() {
             <p className="font-mono text-xs text-muted-foreground">samebase.com</p>
           </div>
           <p className="mt-2.5 flex-1 text-[15px] leading-relaxed text-primary">
-            Reads Alchemy state from Convex, Cloudflare, or your repo branch and lists every stack,
-            commit, and PR preview.
+            See which commit is live and open a pull request preview. The dashboard reads the run
+            records that Alchemy Kit saves in your Alchemy state.
           </p>
           <p className="mt-4 text-sm font-semibold text-foreground">See how it looks &darr;</p>
         </a>
@@ -316,9 +316,9 @@ function LandingServices() {
             <p className="font-mono text-xs text-muted-foreground">login.samebase.com</p>
           </div>
           <p className="mt-2.5 flex-1 text-[15px] leading-relaxed text-primary">
-            Add <LandingProviderMark kind="google" label="Google" />,{" "}
-            <LandingProviderMark kind="github" label="GitHub" />, and more sign-in to any site
-            without API keys or cloud consoles. No accounts stored.
+            Let people sign in with <LandingProviderMark kind="google" label="Google" /> or{" "}
+            <LandingProviderMark kind="github" label="GitHub" /> without registering a new OAuth app
+            for each project.
           </p>
           <p className="mt-4 text-sm font-semibold text-foreground">
             Open login.samebase.com &rarr;
@@ -387,9 +387,9 @@ function LandingPreviewOverview() {
                 Tools for shipping fast, in your own accounts.
               </h1>
               <p className="mt-7 max-w-[46ch] text-lg leading-relaxed text-primary">
-                Keep your app and its framework. Use one GitHub Actions workflow to deploy with{" "}
-                <LandingExternalLink href="https://alchemy.run">Alchemy</LandingExternalLink> and
-                preview changes on pull requests.
+                I build a lot of small projects. I got tired of setting up deployments from scratch
+                and losing track of what was running where. Samebase is the collection of tools I
+                use to solve that.
               </p>
               <div className="mt-8">
                 <LandingActions />
@@ -405,15 +405,25 @@ function LandingPreviewOverview() {
           <LandingSectionIntro heading="Why I build it" />
           <div className="mt-6 space-y-4">
             <p className={LANDING_PARAGRAPH_CLASS_NAME}>
-              I'm Nicu. I like building stuff, from static pages to distributed systems. With coding
-              agents I build fast, and I got tired of recreating OAuth apps for every prototype and
-              losing track of what is deployed where.
+              I'm Nicu. Sometimes all I want to put online is a single HTML page. I still want a URL
+              I can share and a preview when I open a pull request.
             </p>
             <p className={LANDING_PARAGRAPH_CLASS_NAME}>
-              Now I use the same deployment workflow for a single HTML page and a full app. The
-              dashboard tells me which commit is live, and I can reuse the same sign-in service.
+              I use <LandingExternalLink href="https://alchemy.run">Alchemy</LandingExternalLink> to
+              deploy the page. The same{" "}
+              <LandingInlineLink to={DOCS_THE_STACK_ROUTE}>
+                GitHub Actions workflow
+              </LandingInlineLink>{" "}
+              calls Alchemy for my bigger apps too.
             </p>
-            <p className={LANDING_PARAGRAPH_CLASS_NAME}>It's in beta, like Alchemy 2.</p>
+            <p className={LANDING_PARAGRAPH_CLASS_NAME}>
+              I also use{" "}
+              <LandingExternalLink href={LANDING_ALCHEMY_KIT_URL}>Alchemy Kit</LandingExternalLink>{" "}
+              on every project so I can look up the deployed commit in the dashboard. If you only
+              want to deploy with Alchemy, you can{" "}
+              <LandingInlineLink to={DOCS_THE_STACK_ROUTE}>skip Kit</LandingInlineLink>.
+            </p>
+            <p className={LANDING_PARAGRAPH_CLASS_NAME}>Samebase and Alchemy 2 are both in beta.</p>
           </div>
         </LandingSection>
 
