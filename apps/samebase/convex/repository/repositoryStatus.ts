@@ -1,5 +1,9 @@
 import { deployedHeadCommit, readAlchemySetupStatus, stackCards } from "../../shared/alchemyState";
-import type { AlchemyStateObservation } from "../../shared/alchemyStateModel";
+import type {
+  AlchemyStateObservation,
+  AlchemyStack,
+  AlchemyStage,
+} from "../../shared/alchemyStateModel";
 import {
   getRepositoryStatusContract,
   type McpRepositoryStatus,
@@ -53,6 +57,24 @@ function readStageUrl(
   return cards.at(0)?.address ?? null;
 }
 
+// A move can leave successful runs in the old store. Select the latest run per stage
+// and keep its resources with it so the URL and commit describe the same deployment.
+function latestStages(stacks: AlchemyStack[]) {
+  type Deployment = { stack: AlchemyStack; stage: AlchemyStage };
+  const byName = new Map<string, Map<string, Deployment>>();
+  for (const stack of stacks) {
+    const stages = byName.get(stack.name) ?? new Map<string, Deployment>();
+    byName.set(stack.name, stages);
+    for (const stage of stack.stages) {
+      const previous = stages.get(stage.name);
+      if (!previous || stage.run.recordedAt > previous.stage.run.recordedAt) {
+        stages.set(stage.name, { stack, stage });
+      }
+    }
+  }
+  return byName;
+}
+
 /** Only URLs and commits leave the store read: never a resource row, an output, or a key. */
 export function buildRepositoryStacksStatus(args: {
   read: RepositoryStoreRead;
@@ -70,12 +92,12 @@ export function buildRepositoryStacksStatus(args: {
     case "found":
       return {
         state: "available",
-        stacks: read.stacks.map((stack) => {
-          const prod = stack.stages.find((stage) => stage.name === "prod");
-          const deployedCommit = prod ? deployedHeadCommit(prod.run) : null;
+        stacks: Array.from(latestStages(read.stacks), ([name, stages]) => {
+          const prod = stages.get("prod");
+          const deployedCommit = prod ? deployedHeadCommit(prod.stage.run) : null;
           return {
-            name: stack.name,
-            productionUrl: readStageUrl(read, stack, "prod"),
+            name,
+            productionUrl: prod ? readStageUrl(read, prod.stack, "prod") : null,
             deployedCommit,
             deployedCommitState:
               !deployedCommit || !headCommit
@@ -83,8 +105,8 @@ export function buildRepositoryStacksStatus(args: {
                 : deployedCommit === headCommit
                   ? ("matches_head" as const)
                   : ("behind_head" as const),
-            previews: stack.stages
-              .flatMap((stage) => {
+            previews: [...stages.values()]
+              .flatMap(({ stack, stage }) => {
                 const pullRequest = /^pr-(\d+)$/.exec(stage.name)?.[1];
                 return pullRequest === undefined
                   ? []
@@ -203,6 +225,7 @@ successful deployment is recorded, that item links to Actions without claiming t
 export function buildRepositoryAttention(args: {
   repository: RepositoryStatusRepository;
   observations: RepositoryObservations;
+  unreadableStores?: string[];
 }): RepositoryAttentionItem[] {
   const { repository, observations } = args;
   const { providerSetup } = repository;
@@ -241,6 +264,15 @@ export function buildRepositoryAttention(args: {
           setupStack: observations.setupStack,
         })
       : [];
+  if (args.unreadableStores?.length && observations.stacks.state === "available") {
+    return [
+      ...setupItems,
+      {
+        tool: null,
+        problem: `Could not read Alchemy state from ${args.unreadableStores.join(", ")}. Deployments may be missing or outdated. Check the connection and retry ${STATUS_TOOL}.`,
+      },
+    ];
+  }
   return [
     ...setupItems,
     ...(observations.setupStack?.state === "no_successful_deployment"

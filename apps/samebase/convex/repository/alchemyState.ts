@@ -358,23 +358,56 @@ export async function assertRepositoryHasNoStack(
   }
 }
 
-/**
-The stacks of a repository with the live metadata of their production deployments, so that a stack's
-address is the one that the overview shows. The result holds no secret value
-(`withoutSecretValues`), and it throws when the store cannot be read.
-*/
+/** Read the same three stores as the overview. A missing connection is not a failed read. */
 export async function readRepositoryStacks(
-  ctx: Pick<ActionCtx, "runQuery">,
+  ctx: Pick<ActionCtx, "runQuery" | "runAction" | "runMutation">,
   args: { repositoryId: Id<"repositories">; userId: Id<"users"> },
-): Promise<AlchemyStateObservation> {
-  const target = await readStoreTarget(ctx, args);
-  if (!target) {
-    return { store: "no_connection" };
+): Promise<{ read: AlchemyStateObservation | null; unreadableStores: string[] }> {
+  const [convex, cloudflare, github] = await Promise.all([
+    readStoreTarget(ctx, args)
+      .then(async (target) => ({
+        target,
+        result: target
+          ? await readAlchemyStacks({ repository: target, target })
+          : { store: "no_connection" as const },
+      }))
+      .catch(() => null),
+    readRepositoryCloudflareStacks(ctx, { ...args, stopAtNamedStack: false }).catch(() => ({
+      state: "failed" as const,
+    })),
+    readRepositoryGitHubStacks(ctx, { ...args, treeOnly: false }).catch(() => ({
+      state: "failed" as const,
+    })),
+  ]);
+  const unreadableStores: string[] = [];
+  if (!convex) unreadableStores.push("Convex");
+  if (
+    cloudflare.state === "failed" ||
+    cloudflare.state === "unsupported_version" ||
+    cloudflare.state === "reconnect"
+  ) {
+    unreadableStores.push("Cloudflare");
   }
-  const read = await readAlchemyStacks({ repository: target, target });
-  return read.store === "missing"
-    ? read
-    : { ...read, liveDeployments: await readLiveDeployments(read.stacks, target) };
+  if (github.state === "failed") unreadableStores.push("GitHub");
+
+  const stacks = [
+    ...(convex?.result.store === "found" ? convex.result.stacks : []),
+    ...(cloudflare.state === "found" ? cloudflare.stacks : []),
+    ...(github.state === "found" ? github.stacks : []),
+  ];
+  if (stacks.length === 0) {
+    if (unreadableStores.length > 0) return { read: null, unreadableStores };
+    if (
+      convex &&
+      convex.result.store !== "found" &&
+      cloudflare.state !== "found" &&
+      github.state !== "found"
+    ) {
+      return { read: convex.result, unreadableStores };
+    }
+  }
+  const liveDeployments = convex?.target ? await readLiveDeployments(stacks, convex.target) : [];
+  return { read: { store: "found", stacks, liveDeployments }, unreadableStores };
 }
 
 /**
