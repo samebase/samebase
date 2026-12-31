@@ -76,7 +76,7 @@ export async function readRepositoryStatusForUser(
   const userId = args.userId;
   const repositoryId = repository.repositoryId;
 
-  const [pullRequests, { read: store, unreadableStores }] = await Promise.all([
+  const [pullRequests, { read: store, unreadableStores, reconnectCloudflare }] = await Promise.all([
     readGitHubDefaultBranch(ctx, { userId, repositoryId })
       .then(async (defaultBranch) => ({
         state: "available" as const,
@@ -92,6 +92,7 @@ export async function readRepositoryStatusForUser(
     readRepositoryStacks(ctx, { userId, repositoryId }).catch(() => ({
       read: null,
       unreadableStores: [],
+      reconnectCloudflare: false,
     })),
   ]);
 
@@ -113,7 +114,12 @@ export async function readRepositoryStatusForUser(
   };
   return {
     ...observations,
-    attention: buildRepositoryAttention({ repository, observations, unreadableStores }),
+    attention: buildRepositoryAttention({
+      repository,
+      observations,
+      unreadableStores,
+      reconnectCloudflare,
+    }),
   };
 }
 

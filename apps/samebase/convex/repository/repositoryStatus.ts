@@ -226,6 +226,7 @@ export function buildRepositoryAttention(args: {
   repository: RepositoryStatusRepository;
   observations: RepositoryObservations;
   unreadableStores?: string[];
+  reconnectCloudflare?: boolean;
 }): RepositoryAttentionItem[] {
   const { repository, observations } = args;
   const { providerSetup } = repository;
@@ -264,12 +265,18 @@ export function buildRepositoryAttention(args: {
           setupStack: observations.setupStack,
         })
       : [];
-  if (args.unreadableStores?.length && observations.stacks.state === "available") {
+  if (
+    args.unreadableStores?.length &&
+    (observations.stacks.state === "available" || args.reconnectCloudflare)
+  ) {
+    const next = args.reconnectCloudflare
+      ? "An owner must reconnect Cloudflare on the organization's Providers page."
+      : "Check the connection.";
     return [
       ...setupItems,
       {
         tool: null,
-        problem: `Could not read Alchemy state from ${args.unreadableStores.join(", ")}. Deployments may be missing or outdated. Check the connection and retry ${STATUS_TOOL}.`,
+        problem: `Could not read Alchemy state from ${args.unreadableStores.join(", ")}. Deployments may be missing or outdated. ${next} Then retry ${STATUS_TOOL}.`,
       },
     ];
   }
