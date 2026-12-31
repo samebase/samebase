@@ -3,6 +3,12 @@
 What changed in Samebase, newest first. Each `v` number is the Samebase version that shipped the
 change. If a change needs action from you, the entry says so.
 
+## 2026-12-31
+
+- **v2483: Preview comments are optional.** To keep previews without posting a diagram, pin the
+  [reusable workflow](/docs/the-stack) to a commit that supports `stack-comment` and set it to
+  `false`. Existing callers keep their comments.
+
 ## 2026-12-29
 
 - **v2481: Members can edit repository files.** Open Files in a connected repository to edit text,

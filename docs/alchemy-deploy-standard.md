@@ -1,11 +1,13 @@
 # Alchemy deploy standard
 
-Every repository of the team deploys with [Alchemy](https://alchemy.run), and behaves the same way
-for the person who opens a pull request:
+The Samebase stack is [Alchemy](https://alchemy.run) and the
+[reusable GitHub Actions workflow](../.github/workflows/alchemy-deploy.yml). Keep the application's
+framework, backend and build command. The [public guide](https://samebase.com/docs/the-stack)
+includes an example without Alchemy Kit. Our team uses Kit for comments and run records.
 
 - A push to `main` deploys production.
-- A pull request gets its own preview.
-- The pull request has one comment with a diagram of the preview's stacks and their addresses.
+- A pull request from the same repository gets a preview for each affected app.
+- By default, one comment shows the preview stacks and their addresses.
 - Closing the pull request removes the preview.
 
 The providers and the state store are the stack's choice. A stack on Cloudflare only keeps its state
@@ -45,13 +47,17 @@ on Cloudflare. A stack with a Convex deployment can keep it in Convex.
 
 4. **The comment**: `alchemy-kit stack-comment` of `@samebase/alchemy-kit`, which the shared
    workflow runs after a preview deploy. It reads the state store that `alchemy.run.ts` configures,
-   so it works with any store. The stack's package installs `@samebase/alchemy-kit`.
+   so it works with any store. Install `@samebase/alchemy-kit` in the stack's package. To skip the
+   comment, set `with: { stack-comment: false }` and reduce `pull-requests` to `read` for the open
+   and closed checks. Preview deployment, cleanup and run records work the same way.
 5. **State in a store that every run can reach**, wrapped in `withRunRecord` of
    `@samebase/alchemy-kit/run-record`, which adds the run (PR, branch, commit, run link) to each
-   successful stage output. Prefer the store of a provider that the stack already has, so the
-   repository holds no extra token: `Cloudflare.state()` for a stack on Cloudflare, `Convex.state()`
-   of `@samebase/alchemy-convex` for a stack with a Convex deployment. Never a local `.alchemy/`
-   directory in CI, never a state artifact.
+   successful stage output. The Samebase dashboard needs this record. A project that uses neither
+   comments nor the dashboard can omit Kit and use the provider's state layer directly. Prefer the
+   store of a provider that the stack already has, so the repository holds no extra token:
+   `Cloudflare.state()` for a stack on Cloudflare, `Convex.state()` of `@samebase/alchemy-convex`
+   for a stack with a Convex deployment. Never a local `.alchemy/` directory in CI, never a state
+   artifact.
 6. **Stack name = repository full name**, `owner/name`, from `GITHUB_REPOSITORY` in Actions or the
    origin remote on a development machine, at its first deploy. A stack keeps that name for life, so
    after a rename the stack file writes the old name as a literal; the Samebase repository pages
