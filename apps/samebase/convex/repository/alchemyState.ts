@@ -362,7 +362,11 @@ export async function assertRepositoryHasNoStack(
 export async function readRepositoryStacks(
   ctx: Pick<ActionCtx, "runQuery" | "runAction" | "runMutation">,
   args: { repositoryId: Id<"repositories">; userId: Id<"users"> },
-): Promise<{ read: AlchemyStateObservation | null; unreadableStores: string[] }> {
+): Promise<{
+  read: AlchemyStateObservation | null;
+  unreadableStores: string[];
+  reconnectCloudflare: boolean;
+}> {
   const [convex, cloudflare, github] = await Promise.all([
     readStoreTarget(ctx, args)
       .then(async (target) => ({
@@ -389,6 +393,7 @@ export async function readRepositoryStacks(
     unreadableStores.push("Cloudflare");
   }
   if (github.state === "failed") unreadableStores.push("GitHub");
+  const issues = { unreadableStores, reconnectCloudflare: cloudflare.state === "reconnect" };
 
   const stacks = [
     ...(convex?.result.store === "found" ? convex.result.stacks : []),
@@ -396,18 +401,18 @@ export async function readRepositoryStacks(
     ...(github.state === "found" ? github.stacks : []),
   ];
   if (stacks.length === 0) {
-    if (unreadableStores.length > 0) return { read: null, unreadableStores };
+    if (unreadableStores.length > 0) return { read: null, ...issues };
     if (
       convex &&
       convex.result.store !== "found" &&
       cloudflare.state !== "found" &&
       github.state !== "found"
     ) {
-      return { read: convex.result, unreadableStores };
+      return { read: convex.result, ...issues };
     }
   }
   const liveDeployments = convex?.target ? await readLiveDeployments(stacks, convex.target) : [];
-  return { read: { store: "found", stacks, liveDeployments }, unreadableStores };
+  return { read: { store: "found", stacks, liveDeployments }, ...issues };
 }
 
 /**

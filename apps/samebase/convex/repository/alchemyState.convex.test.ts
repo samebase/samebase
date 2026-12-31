@@ -807,7 +807,7 @@ describe("the stack check before a GitHub repository deletion", () => {
     },
     {
       outcome: "unsupported_version",
-      urls: { [`${cloudflareStore}/version`]: () => Response.json({ version: 9 }) },
+      urls: { [`${cloudflareStore}/version`]: () => Response.json({ version: 10 }) },
       message:
         "Samebase could not read the Alchemy state store in Cloudflare, so it cannot check for a stack. Try again.",
     },
@@ -1001,15 +1001,18 @@ describe("the setup status of a repository_actions repository", () => {
       storeReply: observedAlchemyStackReply,
       teamProjects: [storeProject],
     });
-    installCloudflareFetchStub({
-      "/state/stacks": [baseAlchemy.githubRepositoryFullName],
-      [path]: ["prod"],
-      [path + "/prod/output"]: {
-        "samebase.run": { ...exampleRun, repository: baseAlchemy.githubRepositoryFullName },
-        privateOutput: "hidden",
+    installCloudflareFetchStub(
+      {
+        "/state/stacks": [baseAlchemy.githubRepositoryFullName],
+        [path]: ["prod"],
+        [path + "/prod/output"]: {
+          "samebase.run": { ...exampleRun, repository: baseAlchemy.githubRepositoryFullName },
+          privateOutput: "hidden",
+        },
+        [path + "/prod/resources"]: [],
       },
-      [path + "/prod/resources"]: [],
-    });
+      { [`${cloudflareStore}/version`]: () => Response.json({ version: 9 }) },
+    );
     const tool = await t.action(internal.toolRuntime.runtime.repositoryGetStatusTool, {
       userId: ids.userId,
       grantedScopes: ["access_dashboard"],
@@ -1032,6 +1035,25 @@ describe("the setup status of a repository_actions repository", () => {
       },
     });
     expect(JSON.stringify(tool)).not.toContain("hidden");
+
+    installCloudflareFetchStub(
+      {},
+      {
+        [`${cloudflareApi}/secrets_store/stores`]: () => new Response(null, { status: 403 }),
+      },
+    );
+    await expect(
+      t.action(internal.toolRuntime.runtime.repositoryGetStatusTool, {
+        userId: ids.userId,
+        grantedScopes: ["access_dashboard"],
+        repository: baseAlchemy.githubRepositoryFullName,
+      }),
+    ).resolves.toMatchObject({
+      structuredContent: {
+        stacks: { state: "available", stacks: [{ name: baseAlchemy.githubRepositoryFullName }] },
+        attention: [{ problem: expect.stringContaining("reconnect Cloudflare") }],
+      },
+    });
   });
 
   it("reads a GitHub state branch without a Convex or Cloudflare connection", async () => {

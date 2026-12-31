@@ -1,7 +1,7 @@
 import type { CloudflareOpContext } from "@distilled.cloud/cloudflare/Protocol";
 import * as secretsStore from "@distilled.cloud/cloudflare/secrets-store";
 import * as workers from "@distilled.cloud/cloudflare/workers";
-import { notEmpty } from "@samebase/dependent/main";
+import { isRecord, notEmpty } from "@samebase/dependent/main";
 import { validate } from "convex-helpers/validators";
 import { v } from "convex/values";
 import type { Effect } from "effect";
@@ -41,8 +41,8 @@ store with another `workerName` or a custom `domain` is not found.
 const STORE_WORKER_NAME = "alchemy-state-store";
 /** The Secrets Store secret that holds the bearer token of the default store's HTTP API. */
 const STORE_TOKEN_SECRET_NAME = "AlchemyStateStoreToken";
-/** Store versions whose read routes this reader uses. Version 8 changed no read route. */
-const SUPPORTED_STORE_VERSIONS: readonly number[] = [7, 8];
+/** Version 9 keeps the read routes and adds sealed JSON records. */
+const SUPPORTED_STORE_VERSIONS: readonly number[] = [7, 8, 9];
 /**
 The stack that older Alchemy versions deployed the store with. Store version 8 refuses every read of
 it with 409, so it is not listed.
@@ -236,7 +236,7 @@ repository answers it from the list of stack names alone.
 async function readStacks(
   storeUrl: string,
   bearer: string,
-  args: { repository: AlchemyRepository; stopAtNamedStack: boolean },
+  args: { repository: AlchemyRepository; stopAtNamedStack: boolean; version: number },
 ): Promise<Extract<CloudflareStoreRead, { state: "found" }>> {
   const { repository } = args;
   const fullName = repository.githubRepositoryFullName;
@@ -265,9 +265,23 @@ async function readStacks(
       return null;
     }
     try {
-      return JSON.stringify(parseWithoutSecretValues(text));
+      const record = parseWithoutSecretValues(text);
+      // Alchemy's JSON codec stores the wrapped key beside the fields, or wraps the
+      // whole value when it is not an object or has a field with the header's name.
+      if (args.version === 9 && isRecord(record) && "__alchemy_sealed__" in record) {
+        const { __alchemy_sealed__: header, ...body } = record;
+        if (
+          !isRecord(header) ||
+          typeof header["by"] !== "string" ||
+          typeof header["key"] !== "string"
+        ) {
+          throw new Error("Invalid sealed record");
+        }
+        return JSON.stringify("value" in header ? header["value"] : body);
+      }
+      return JSON.stringify(record);
     } catch {
-      throw new StoreReadStop("failed", `store ${path}: not JSON`);
+      throw new StoreReadStop("failed", `store ${path}: invalid state`);
     }
   };
 
@@ -359,6 +373,7 @@ export async function readCloudflareStateStore(args: {
       storeUrl,
     });
     return await readStacks(storeUrl, bearer, {
+      version: versionReply.version,
       repository: args.repository,
       stopAtNamedStack: args.stopAtNamedStack,
     });

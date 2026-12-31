@@ -170,9 +170,33 @@ describe("readCloudflareStateStore", () => {
     expect(requests).toHaveLength(2);
   });
 
-  it("names a store version it does not read", async () => {
-    fakeFetch({ urls: { [`${store}/version`]: () => Response.json({ version: 9 }) } });
+  it("reads version 9 without exposing wrapped keys or sealed values", async () => {
+    const header = { by: "test", key: "wrapped-key" };
+    const token = { __sealed__: "sealed-token" };
+    fakeFetch({
+      urls: { [`${store}/version`]: () => Response.json({ version: 9 }) },
+      store: {
+        "/state/stacks/web/stages/prod/output": {
+          __alchemy_sealed__: { ...header, value: { __deployment_run__: run, token } },
+        },
+        "/state/stacks/web/stages/prod/resources/web%2FWorker": {
+          ...workerRow,
+          __alchemy_sealed__: header,
+          attr: { workerName: "web", token },
+        },
+      },
+    });
+    const found = await read();
+    expect(found).toMatchObject({
+      state: "found",
+      stacks: [{ stages: [{ run, resources: [{ fqn: "web/Worker" }] }] }],
+    });
+    expect(JSON.stringify(found)).not.toMatch(/wrapped-key|sealed-token|__alchemy_sealed__/);
+  });
 
-    expect(await read()).toEqual({ state: "unsupported_version", version: 9 });
+  it("names a store version it does not read", async () => {
+    fakeFetch({ urls: { [`${store}/version`]: () => Response.json({ version: 10 }) } });
+
+    expect(await read()).toEqual({ state: "unsupported_version", version: 10 });
   });
 });
