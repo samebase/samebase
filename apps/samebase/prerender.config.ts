@@ -15,7 +15,7 @@ const expectedPublicPrerenderMetadataByPath = {
   "/": {
     title: "Samebase | Tools for shipping fast, in your own accounts",
     description:
-      "An Alchemy dashboard for your deployments, a zero-API-key sign-in service at login.samebase.com, and the open-source packages behind them.",
+      "Deploy an existing app with Alchemy and a reusable GitHub Actions workflow, or start a new app with React and Convex. Track deployments in your own accounts.",
     robots: "index,follow",
   },
   "/docs": {
@@ -25,7 +25,7 @@ const expectedPublicPrerenderMetadataByPath = {
   },
   "/docs/do-it-yourself": {
     title: "Do it yourself | Samebase",
-    description: "Deploy the Samebase stack in three steps, with no Samebase account.",
+    description: "Deploy the React and Convex starter in three steps without a Samebase account.",
     robots: "index,follow",
   },
   "/docs/the-big-migration": {
@@ -35,7 +35,8 @@ const expectedPublicPrerenderMetadataByPath = {
   },
   "/docs/the-stack": {
     title: "The stack | Samebase",
-    description: "What the Samebase template ships: Alchemy, Convex, TanStack Start, and Vite+.",
+    description:
+      "Deploy an existing app with Alchemy and the Samebase GitHub Actions workflow. Configure previews, comments and dashboard access.",
     robots: "index,follow",
   },
   "/changelog": {

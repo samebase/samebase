@@ -119,7 +119,7 @@ export const DOCS_INDEX_PAGE_METADATA: PageMetadata = {
 
 export const DOCS_DO_IT_YOURSELF_PAGE_METADATA: PageMetadata = {
   title: "Do it yourself | Samebase",
-  description: "Deploy the Samebase stack in three steps, with no Samebase account.",
+  description: "Deploy the React and Convex starter in three steps without a Samebase account.",
   canonicalPath: DOCS_DO_IT_YOURSELF_ROUTE,
   robots: "index,follow",
   openGraphType: "website",
@@ -135,7 +135,8 @@ export const DOCS_THE_BIG_MIGRATION_PAGE_METADATA: PageMetadata = {
 
 export const DOCS_THE_STACK_PAGE_METADATA: PageMetadata = {
   title: "The stack | Samebase",
-  description: "What the Samebase template ships: Alchemy, Convex, TanStack Start, and Vite+.",
+  description:
+    "Deploy an existing app with Alchemy and the Samebase GitHub Actions workflow. Configure previews, comments and dashboard access.",
   canonicalPath: DOCS_THE_STACK_ROUTE,
   robots: "index,follow",
   openGraphType: "website",

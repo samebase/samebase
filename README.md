@@ -14,7 +14,14 @@ I'm Nicu. I like building stuff, from static pages to distributed systems. With 
 build fast, and I got tired of recreating OAuth apps for every prototype and losing track of what is
 deployed where. Samebase is the shared base my apps run on.
 
-## Start an app
+## Deploy an existing app
+
+Keep your app, build command and backend. Define the infrastructure in Alchemy and call the
+[reusable GitHub Actions workflow](.github/workflows/alchemy-deploy.yml) from your repository. It
+deploys production and creates and removes pull request previews.
+[The stack](https://samebase.com/docs/the-stack) shows how to use it with or without Alchemy Kit.
+
+## Start a new app
 
 [samebase/base](https://github.com/samebase/base) is the starter. Add one secret and push: Alchemy
 deploys a Convex app with Google sign-in and a preview for each pull request. It needs no Samebase

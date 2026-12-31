@@ -61,9 +61,8 @@ async function readMainPaneScrollTop(page: Page) {
     .evaluate((element) => element.scrollTop);
 }
 
-/** The first "Do it yourself" link of the landing article, in the "Start an app" half. */
 function readLandingDoItYourselfLink(article: Locator) {
-  return article.getByRole("link", { exact: true, name: "Do it yourself" }).first();
+  return article.getByRole("link", { exact: true, name: "Do it yourself" });
 }
 
 /** A first visit starts with the docs sidebar closed; docs navigation tests open it. */
@@ -87,7 +86,9 @@ test("landing overview keeps its wide desktop layout", async ({ page }) => {
   });
 
   const article = page.getByTestId(LANDING_PREVIEW_ARTICLE_TEST_ID);
-  const starterLink = article.getByRole("link", { name: "Use the starter" }).first();
+  const deployLink = article.getByRole("link", { name: "Deploy an existing app" }).first();
+  await expect(deployLink).toBeInViewport();
+  const starterLink = article.getByRole("link", { name: "Start a new app" }).first();
   await expect(starterLink).toBeInViewport();
   await expect(starterLink).toHaveAttribute("href", "https://github.com/samebase/base");
 
@@ -104,6 +105,9 @@ test("landing overview keeps its wide desktop layout", async ({ page }) => {
     scale: "css",
     timeout: 30_000,
   });
+  await deployLink.click();
+  await expect(page).toHaveURL(new RegExp(`${DOCS_THE_STACK_ROUTE}$`));
+  await expect(article.getByRole("heading", { name: "Deploy an existing app" })).toBeInViewport();
 });
 
 test("landing preview FAQ answers the visitor questions", async ({ page }) => {
@@ -355,7 +359,10 @@ test.describe("mobile landing preview", () => {
     const workspace = page.locator('[data-sidebar-layout-part="viewport"]');
     const article = page.getByTestId(LANDING_PREVIEW_ARTICLE_TEST_ID);
     await expect(workspace).toHaveAttribute("data-mobile-pane", "main");
-    await expect(article.getByRole("link", { name: "Use the starter" }).first()).toBeInViewport();
+    await expect(
+      article.getByRole("link", { name: "Deploy an existing app" }).first(),
+    ).toBeInViewport();
+    await expect(article.getByRole("link", { name: "Start a new app" }).first()).toBeInViewport();
     await expect(page).toHaveScreenshot("landing-preview-hero-mobile.png", {
       animations: "disabled",
       caret: "hide",
@@ -389,12 +396,12 @@ test.describe("mobile landing preview", () => {
       }),
     ).toBeVisible();
     const lastQuestion = faq.getByRole("button", {
-      name: "Wait, so all Samebase is, is a template and a list?",
+      name: "Can I deploy a single HTML page?",
     });
     await lastQuestion.click();
     await expect(lastQuestion).toHaveAttribute("aria-expanded", "true");
     await expect(thirdQuestion).toHaveAttribute("aria-expanded", "false");
-    await expect(faq.getByText("Kinda.", { exact: true })).toBeVisible();
+    await expect(faq.getByRole("link", { name: "deployment workflow" })).toBeVisible();
     await expect(faq).toHaveScreenshot("landing-preview-faq-mobile.png", {
       animations: "disabled",
       caret: "hide",

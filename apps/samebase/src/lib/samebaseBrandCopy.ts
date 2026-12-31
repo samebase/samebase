@@ -8,7 +8,7 @@ export const SAMEBASE_BRAND_COPY = {
   homepage: {
     title: "Samebase | Tools for shipping fast, in your own accounts",
     description:
-      "An Alchemy dashboard for your deployments, a zero-API-key sign-in service at login.samebase.com, and the open-source packages behind them.",
+      "Deploy an existing app with Alchemy and a reusable GitHub Actions workflow, or start a new app with React and Convex. Track deployments in your own accounts.",
   },
   socialCard: {
     title: "samebase.com social card",
