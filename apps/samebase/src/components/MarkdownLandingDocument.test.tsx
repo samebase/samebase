@@ -69,6 +69,13 @@ describe("MarkdownLandingDocument", () => {
     return rootElement;
   }
 
+  it("keeps fenced code readable before Monaco loads", () => {
+    const source = "const html = '<p>Hello</p>';\n  console.log(html);";
+    const element = renderMarkdown(["```ts", source, "```", "", "See `html`."].join("\n"));
+    expect(element.querySelector("pre code")?.textContent).toBe(source);
+    expect(element.querySelector("p code")?.textContent).toBe("html");
+  });
+
   it("renders gif markdown as an image", () => {
     const element = renderMarkdown("![Looping demo](/demo.gif)");
 

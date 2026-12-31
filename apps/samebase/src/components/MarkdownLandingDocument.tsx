@@ -14,7 +14,18 @@ import remarkGfm from "remark-gfm";
 import { getLandingMarkdownHeadings } from "@/lib/landingMarkdownHeadings";
 import { isMarkdownVideoUrl } from "@/lib/landingMarkdownMedia";
 import { cn } from "@/lib/utils";
+import { DocsCodeBlock } from "./DocsCodeBlock";
 import { guard } from "@samebase/dependent";
+
+const codeLanguages = new Map([
+  ["language-ts", "typescript"],
+  ["language-tsx", "typescript"],
+  ["language-typescript", "typescript"],
+  ["language-yaml", "yaml"],
+  ["language-yml", "yaml"],
+  ["language-sh", "shell"],
+  ["language-bash", "shell"],
+]);
 
 const SANITIZED_VIDEO_ATTRIBUTES: string[] = [
   "ariaLabel",
@@ -442,7 +453,18 @@ function getMarkdownComponents(headingIdsByLine: ReadonlyMap<number, string>) {
     p({ children }) {
       return <p className="leading-7 text-foreground">{children}</p>;
     },
-    pre({ children }) {
+    pre({ children, node }) {
+      const code = node?.children[0];
+      if (code?.type === "element" && code.tagName === "code") {
+        const classes = code.properties["className"];
+        const text = code.children[0];
+        if (Array.isArray(classes) && code.children.length === 1 && text.type === "text") {
+          const language = classes.map((name) => codeLanguages.get(String(name))).find(Boolean);
+          const source = text.value.replace(/\n$/, "");
+          if (language && source)
+            return <DocsCodeBlock key={source} source={source} language={language} />;
+        }
+      }
       return (
         <pre className="overflow-x-auto border bg-accent p-4 text-sm leading-6">{children}</pre>
       );

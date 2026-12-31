@@ -342,8 +342,31 @@ test("landing document navigation resets pages, restores history, and aligns dir
     .toBeLessThan(81);
 });
 
+test("the static site example shows the installed Alchemy worker type", async ({ page }) => {
+  await page.goto(DOCS_THE_STACK_ROUTE, { waitUntil: "networkidle" });
+  const article = page.getByTestId(LANDING_PREVIEW_ARTICLE_TEST_ID);
+  await article
+    .getByRole("heading", { name: "Example with a static site" })
+    .evaluate((heading) => heading.scrollIntoView());
+  const example = article.locator(".monaco-editor .view-lines").first();
+  await example.getByText("Worker", { exact: true }).first().hover();
+  await expect(page.locator(".monaco-hover").first()).toContainText("WorkerProps");
+});
+
 test.describe("mobile landing preview", () => {
   test.use(landingPreviewMobileDevice);
+
+  test("the highlighted workflow keeps its indentation on touch screens", async ({ page }) => {
+    await page.goto(DOCS_THE_STACK_ROUTE, { waitUntil: "networkidle" });
+    const article = page.getByTestId(LANDING_PREVIEW_ARTICLE_TEST_ID);
+    await article
+      .getByRole("heading", { name: "Call the workflow" })
+      .evaluate((heading) => heading.scrollIntoView());
+    const workflow = article.locator("pre").filter({ hasText: "stack-comment" });
+    await expect(workflow.locator("span").first()).toBeVisible();
+    expect(await workflow.innerText()).toContain("    with:\n      stack-comment: false");
+    expect(await workflow.evaluate((block) => block.scrollWidth > block.clientWidth)).toBe(true);
+  });
 
   test("renders the mobile overview", async ({ page }) => {
     await page.setViewportSize({ height: 900, width: 390 });
@@ -498,6 +521,7 @@ test("landing do-it-yourself opens on the saved left pane", async ({ page }) => 
   await expectSidebarFiles(sidebar);
   // The pane is saved state, not a URL flag: the URL keeps its own params and gains none.
   await expect.poll(() => new URL(page.url()).search).toBe("?dark");
+  await expect(page.locator("article .monaco-editor.vs-dark").first()).toBeVisible();
   await expect(page).toHaveScreenshot("landing-markdown-preview-mobile.png", {
     animations: "disabled",
     caret: "hide",

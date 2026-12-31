@@ -19,6 +19,7 @@ import {
 import { readEnvFileValue, resolveBrowserConvexProxyTarget } from "./browserConvexProxy";
 import { resolveAppCommitNumber } from "./dev/appBuildMetadata";
 import { inlineScriptPlugin } from "./dev/inlineScriptPlugin";
+import { docsTypeHovers } from "./dev/docsTypeHovers";
 import { prerenderPages } from "./prerender.config";
 import { writePublicPrerenderWithoutModulePreloads } from "./scripts/strip-public-prerender-modulepreloads";
 import type { AppBuildConfig } from "./src/lib/appBuildConfig";
@@ -398,6 +399,10 @@ export default defineConfig(({ command }) => ({
     syncStaticLogoSvgAssetPlugin(),
     syncStaticCompactIdentitySvgAssetsPlugin(),
     serveContentDocsMarkdownPlugin(),
+    docsTypeHovers(
+      currentDir,
+      contentDocsMarkdownAssets.map(({ sourcePath }) => path.resolve(currentDir, sourcePath)),
+    ),
     tailwindcss(),
     // The server build runs in a Convex HTTP action: convex/http.ts imports dist/server/server.js
     // and gives it every request that no file answers.

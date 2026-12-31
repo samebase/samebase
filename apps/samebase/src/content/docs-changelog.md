@@ -5,6 +5,9 @@ change. If a change needs action from you, the entry says so.
 
 ## 2026-12-31
 
+- **v2483: Inspect types in code examples.** Hover over `Worker` in
+  [the static site example](/docs/the-stack#example-with-a-static-site) to see the options Alchemy
+  accepts.
 - **v2483: Preview comments are optional.** To keep previews without posting a diagram, pin the
   [reusable workflow](/docs/the-stack) to a commit that supports `stack-comment` and set it to
   `false`. Existing callers keep their comments.
