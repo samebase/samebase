@@ -17,7 +17,7 @@ export default defineConfig({
     attw: {
       profile: "esm-only",
     },
-    dts: { eager: true },
+    dts: { tsc: { eager: true } },
     entry: {
       "auto-rotation": "src/autoRotation.ts",
       "face-treatment": "src/faceTreatment.ts",
