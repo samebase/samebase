@@ -59,6 +59,22 @@ const baseAlchemy = {
   githubRepositoryFullName: "samebase/base-alchemy",
 };
 
+const apiKeyAuth = {
+  method: "api_key" as const,
+  credential: testCredential("cloudflare-api-token"),
+};
+const exampleRun = {
+  version: 1,
+  repository: "acme/app",
+  stackFile: "alchemy.run.ts",
+  branch: "main",
+  pullRequest: null,
+  headCommit: "0123456789abcdef0123456789abcdef01234567",
+  runUrl: null,
+  source: "checkout",
+  recordedAt: "2026-11-12T10:00:00.000Z",
+};
+
 type RecordedRequest = {
   authorization: string | null;
   body: unknown;
@@ -350,6 +366,23 @@ function installAlchemyStateFetchStub(args: {
       throw new Error(`Unexpected Convex request: ${url}`);
     }),
   );
+}
+
+function installCloudflareFetchStub(
+  cloudflareStoreReplies: Record<string, unknown>,
+  urls: Partial<Record<string, () => Response>> = {},
+) {
+  // Cloudflare answers first: the Convex stub reads each string body as JSON, and the preview
+  // upload sends a multipart body.
+  const convexFetch = fetch;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = input instanceof Request ? input.url : String(input);
+    return (
+      urls[url]?.() ??
+      answerCloudflareRequest(cloudflareStoreReplies, url, init) ??
+      (await convexFetch(input, init))
+    );
+  });
 }
 
 afterEach(() => {
@@ -685,22 +718,6 @@ describe("the stack check before a GitHub repository deletion", () => {
     });
   });
 
-  const apiKeyAuth = {
-    method: "api_key" as const,
-    credential: testCredential("cloudflare-api-token"),
-  };
-  const cloudflareRun = {
-    version: 1,
-    repository: "acme/app",
-    stackFile: "alchemy.run.ts",
-    branch: "main",
-    pullRequest: null,
-    headCommit: "0123456789abcdef0123456789abcdef01234567",
-    runUrl: null,
-    source: "checkout",
-    recordedAt: "2026-11-12T10:00:00.000Z",
-  };
-
   /**
   Deletes the repository, renamed acme/app, of an organization that also connected the Cloudflare
   account whose Alchemy state store answers `cloudflareStoreReplies`, `urls` replacing the answer to
@@ -738,17 +755,7 @@ describe("the stack check before a GitHub repository deletion", () => {
       storeReply: observedAlchemyStackReply,
       teamProjects: [],
     });
-    // Cloudflare answers first: the Convex stub reads each string body as JSON, and the preview
-    // upload sends a multipart body.
-    const convexFetch = fetch;
-    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = input instanceof Request ? input.url : String(input);
-      return (
-        urls[url]?.() ??
-        answerCloudflareRequest(cloudflareStoreReplies, url, init) ??
-        (await convexFetch(input, init))
-      );
-    });
+    installCloudflareFetchStub(cloudflareStoreReplies, urls);
     return await user.action(api.repository.actions.deleteRepository, {
       repositoryId: ids.repositoryId,
       removeGithubRepo: true,
@@ -760,7 +767,7 @@ describe("the stack check before a GitHub repository deletion", () => {
       requestDeletionWithCloudflare({
         "/state/stacks": ["web"],
         "/state/stacks/web/stages": ["prod"],
-        "/state/stacks/web/stages/prod/output": { "samebase.run": cloudflareRun },
+        "/state/stacks/web/stages/prod/output": { "samebase.run": exampleRun },
         "/state/stacks/web/stages/prod/resources": [],
       }),
     ).rejects.toMatchObject({ data: "Destroy your Alchemy stack first." });
@@ -824,7 +831,7 @@ describe("the stack check before a GitHub repository deletion", () => {
         "/state/stacks": ["acme/application"],
         "/state/stacks/acme%2Fapplication/stages": ["prod"],
         "/state/stacks/acme%2Fapplication/stages/prod/output": {
-          "samebase.run": { ...cloudflareRun, repository: "acme/application" },
+          "samebase.run": { ...exampleRun, repository: "acme/application" },
         },
       },
     },
@@ -974,6 +981,96 @@ describe("the setup status of a repository_actions repository", () => {
     });
   });
 
+  it("reports the newer Cloudflare deploy after a move leaves the old Convex stage behind", async () => {
+    const t = makeConvexTest();
+    const { ids } = await seedAlchemyRepository(t);
+    await t.run(async (ctx) => {
+      const credentials = await ctx.db.query("organizationProviderCredentials").unique();
+      if (!credentials) throw new Error("Expected seeded credentials.");
+      await ctx.db.patch(credentials.organizationId, {
+        cloudflareAccount: { accountId: cloudflareAccountId, accountName: "Acme" },
+      });
+      await ctx.db.patch(credentials._id, {
+        cloudflare: { connectedByUserId: ids.userId, auth: apiKeyAuth, updatedAt: 2 },
+      });
+    });
+    await sealTestCredentials(t);
+    const path = "/state/stacks/samebase%2Fbase-alchemy/stages";
+    installAlchemyStateFetchStub({
+      requests: [],
+      storeReply: observedAlchemyStackReply,
+      teamProjects: [storeProject],
+    });
+    installCloudflareFetchStub({
+      "/state/stacks": [baseAlchemy.githubRepositoryFullName],
+      [path]: ["prod"],
+      [path + "/prod/output"]: {
+        "samebase.run": { ...exampleRun, repository: baseAlchemy.githubRepositoryFullName },
+        privateOutput: "hidden",
+      },
+      [path + "/prod/resources"]: [],
+    });
+    const tool = await t.action(internal.toolRuntime.runtime.repositoryGetStatusTool, {
+      userId: ids.userId,
+      grantedScopes: ["access_dashboard"],
+      repository: baseAlchemy.githubRepositoryFullName,
+    });
+    expect(tool).toMatchObject({
+      status: "ok",
+      structuredContent: {
+        stacks: {
+          state: "available",
+          stacks: [
+            {
+              name: baseAlchemy.githubRepositoryFullName,
+              deployedCommit: exampleRun.headCommit,
+              productionUrl: null,
+            },
+          ],
+        },
+        attention: [],
+      },
+    });
+    expect(JSON.stringify(tool)).not.toContain("hidden");
+  });
+
+  it("reads a GitHub state branch without a Convex or Cloudflare connection", async () => {
+    const t = makeConvexTest();
+    const { ids, user } = await seedAlchemyRepository(t);
+    await t.run(async (ctx) => {
+      const credentials = await ctx.db.query("organizationProviderCredentials").unique();
+      if (credentials) await ctx.db.delete(credentials._id);
+    });
+    const git = "https://api.github.com/repos/samebase/base-alchemy/git";
+    const output = { path: "web/prod/__stack_output__.json", type: "blob", sha: "a".repeat(40) };
+    installAlchemyStateFetchStub({
+      requests: [],
+      storeReply: observedAlchemyStackReply,
+      teamProjects: [],
+      githubReplies: {
+        [git + "/matching-refs/heads%2Falchemy-state-store?per_page=100"]: () =>
+          Response.json(githubStateRefs),
+        [git + "/trees/" + githubStateRefs[0].object.sha + "?recursive=1"]: () =>
+          Response.json({ truncated: false, tree: [output] }),
+        [git + "/blobs/" + output.sha]: () =>
+          new Response(
+            JSON.stringify({
+              "samebase.run": { ...exampleRun, repository: baseAlchemy.githubRepositoryFullName },
+            }),
+          ),
+      },
+    });
+    await expect(
+      user.action(api.repository.getStatus, { repositoryId: ids.repositoryId }),
+    ).resolves.toMatchObject({
+      stacks: {
+        state: "available",
+        stacks: [{ name: "web", deployedCommit: exampleRun.headCommit }],
+      },
+      attention: [],
+    });
+  });
+
   it("gives repository_getStatus the stacks of a repository with no attachment and no plan", async () => {
     const t = makeConvexTest();
     const { ids, user } = await seedAlchemyRepository(t);
@@ -1079,6 +1176,26 @@ describe("the setup status of a repository_actions repository", () => {
     });
   });
 
+  it("warns about a failed state branch read without hiding Convex deployments", async () => {
+    const t = makeConvexTest();
+    const { ids, user } = await seedAlchemyRepository(t);
+    installAlchemyStateFetchStub({
+      requests: [],
+      storeReply: observedAlchemyStackReply,
+      teamProjects: [storeProject],
+      githubReplies: {
+        "https://api.github.com/repos/samebase/base-alchemy/git/matching-refs/heads%2Falchemy-state-store?per_page=100":
+          () => new Response(null, { status: 403 }),
+      },
+    });
+    await expect(
+      user.action(api.repository.getStatus, { repositoryId: ids.repositoryId }),
+    ).resolves.toMatchObject({
+      stacks: { state: "available", stacks: [{ name: baseAlchemy.githubRepositoryFullName }] },
+      attention: [{ tool: null, problem: expect.stringContaining("GitHub") }],
+    });
+  });
+
   it("reports a team without a store", async () => {
     const t = makeConvexTest();
     const { ids, user } = await seedAlchemyRepository(t);
@@ -1095,7 +1212,7 @@ describe("the setup status of a repository_actions repository", () => {
     expect(requests.some(({ url }) => url.endsWith("/create_deploy_key"))).toBe(false);
   });
 
-  it("reports a repository without a Convex connection and reads no store", async () => {
+  it("checks the GitHub branch even without a Convex connection", async () => {
     const t = makeConvexTest();
     const { ids, user } = await seedAlchemyRepository(t);
     await t.run(async (ctx) => {
@@ -1121,9 +1238,9 @@ describe("the setup status of a repository_actions repository", () => {
         repositoryId: ids.repositoryId,
       }),
     ).resolves.toEqual({ store: "no_connection" });
-    // Only the repository identity that the status reads from GitHub.
-    expect(requests.map(({ url }) => url)).toEqual([
+    expect(requests.map(({ url }) => url).sort()).toEqual([
       "https://api.github.com/repos/samebase/base-alchemy",
+      "https://api.github.com/repos/samebase/base-alchemy/git/matching-refs/heads%2Falchemy-state-store?per_page=100",
     ]);
   });
 });

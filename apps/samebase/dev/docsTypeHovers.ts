@@ -13,7 +13,9 @@ function typeHovers(root: string, documents: string[]) {
   for (const document of documents) {
     visit(fromMarkdown(readFileSync(document, "utf8")), "code", ({ lang, value }) => {
       if (lang === "ts" || lang === "tsx" || lang === "typescript") {
-        files.set(path.join(root, `example-${files.size}.${lang === "tsx" ? "tsx" : "ts"}`), value);
+        const file = path.join(root, `example-${files.size}.${lang === "tsx" ? "tsx" : "ts"}`);
+        // TypeScript requests snapshots with forward slashes even on Windows.
+        files.set(file.replaceAll("\\", "/"), value);
       }
     });
   }

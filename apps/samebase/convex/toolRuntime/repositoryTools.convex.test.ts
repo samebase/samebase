@@ -260,7 +260,11 @@ describe("repository_getStatus", () => {
       };
     });
     githubMocks.resolveGitHubAppAccess.mockResolvedValue({
-      octokit: { rest: { repos: { get: getRepository } }, graphql },
+      octokit: {
+        rest: { repos: { get: getRepository } },
+        graphql,
+        request: async () => ({ data: [] }),
+      },
       githubOwnerLogin: "scout-owner",
     });
     return { getRepository, graphql };

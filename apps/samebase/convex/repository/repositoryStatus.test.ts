@@ -203,6 +203,37 @@ describe("buildRepositoryStacksStatus", () => {
     });
   });
 
+  it("selects production and preview runs independently of store order", () => {
+    const prod = stack.stages[0];
+    const preview = { ...prod, name: "pr-12" };
+    const newer = { ...prod.run, recordedAt: "2026-12-31T12:00:00.000Z", commit: headCommitOid };
+    const convex: AlchemyStack = { ...stack, stages: [{ ...prod, run: newer }, preview] };
+    const github: AlchemyStack = {
+      ...stack,
+      store: "github",
+      stages: [prod, { ...preview, run: newer, resources: [] }],
+    };
+    for (const stacks of [
+      [convex, github],
+      [github, convex],
+    ]) {
+      expect(
+        buildRepositoryStacksStatus({ read: foundStore(stacks), headCommit: headCommitOid }),
+      ).toEqual({
+        state: "available",
+        stacks: [
+          {
+            name: stack.name,
+            productionUrl,
+            deployedCommit: headCommitOid,
+            deployedCommitState: "matches_head",
+            previews: [{ pullRequestNumber: 12, url: null, deployedCommit: headCommitOid }],
+          },
+        ],
+      });
+    }
+  });
+
   it("gives the address that the overview shows, such as a custom domain", () => {
     expect(
       buildRepositoryStacksStatus({

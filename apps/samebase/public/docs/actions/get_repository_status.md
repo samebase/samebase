@@ -4,18 +4,20 @@
 
 MCP tool `repository_getStatus` · scope `access_dashboard` · read_only
 
-Reads the repository's current state live from GitHub and from the team's Alchemy state store: the
-facts that the repository overview shows. It changes nothing.
+Reads the repository's current state from GitHub and the Alchemy stores in Convex, Cloudflare and
+the repository's alchemy-state-store branch. The Cloudflare reader uses a temporary edge preview to
+access the store. It leaves deployed Workers and stack state unchanged.
 
-- Stacks: `stacks.state` says what the store gave. `available` lists each stack of the repository
-  with its production URL, the commit of its last completed production deploy, and its previews, one
-  for each `pr-<number>` stage with its URL and deployed commit. `deployedCommitState` compares the
+- Stacks: `stacks.state` summarizes the reads. `available` lists each stack of the repository with
+  its production URL, the commit of its last completed production deploy, and its previews, one for
+  each `pr-<number>` stage with its URL and deployed commit. `deployedCommitState` compares the
   deployed commit with the default branch head: `matches_head`, `behind_head` (the latest push is
-  not deployed yet), or `unknown` when either commit cannot be read. An empty list means that the
-  store holds no stack of the repository: Samebase cannot see such an app, and it may still be
-  running. `no_store` means that the Convex team has no store yet, `no_convex_connection` that the
-  organization has no Convex connection to read it with, and `unreadable` that the read failed,
-  which says nothing about what is deployed.
+  not deployed yet), or `unknown` when either commit cannot be read. An empty list means no store
+  returned a stack. The app may still be running. `no_store` means that the Convex team has no store
+  yet, `no_convex_connection` that the organization has no Convex connection to read it with, and
+  `unreadable` that the read failed, which says nothing about what is deployed. If several stores
+  have the same stack and stage, the latest successful run supplies both the commit and URL. If a
+  store fails, results from other stores come with an attention item.
 - Repository: the default branch head commit with its checks, the open pull request count, and the
   first 6 open pull requests, most recently updated first, with their checks.
 - Setup stack, for a repository that its GitHub Actions set up (null for any other): `state` from

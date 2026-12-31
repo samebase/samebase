@@ -52,8 +52,8 @@ async function readGitHubDefaultBranch(
 }
 
 /**
-Reads what the repository overview shows: the stacks of the repository in the team's Alchemy state
-store, and the GitHub read of the pull request page. Unlike the overview, that read takes the head
+Reads what the repository overview shows: the stacks of the repository in its Alchemy state
+stores, and the GitHub read of the pull request page. Unlike the overview, that read takes the head
 of GitHub's live default branch instead of the recorded one. A read that fails becomes unavailable
 or unreadable facts, so one outage does not hide the other. Nothing here depends on an attachment
 or a creation plan: only `setupStack` needs a plan, the one of a repository_actions repository.
@@ -76,7 +76,7 @@ export async function readRepositoryStatusForUser(
   const userId = args.userId;
   const repositoryId = repository.repositoryId;
 
-  const [pullRequests, store] = await Promise.all([
+  const [pullRequests, { read: store, unreadableStores }] = await Promise.all([
     readGitHubDefaultBranch(ctx, { userId, repositoryId })
       .then(async (defaultBranch) => ({
         state: "available" as const,
@@ -89,10 +89,14 @@ export async function readRepositoryStatusForUser(
         }),
       }))
       .catch(() => ({ state: "unavailable" as const })),
-    readRepositoryStacks(ctx, { userId, repositoryId }).catch(() => null),
+    readRepositoryStacks(ctx, { userId, repositoryId }).catch(() => ({
+      read: null,
+      unreadableStores: [],
+    })),
   ]);
 
   const plan = repository.providerPlan;
+  const setupStack = plan !== null ? buildRepositorySetupStackStatus({ read: store }) : null;
   const observations: RepositoryObservations = {
     pullRequests,
     stacks: buildRepositoryStacksStatus({
@@ -102,11 +106,14 @@ export async function readRepositoryStatusForUser(
           ? (pullRequests.page.repository?.defaultBranch?.headCommitOid ?? null)
           : null,
     }),
-    setupStack: plan !== null ? buildRepositorySetupStackStatus({ read: store }) : null,
+    setupStack:
+      unreadableStores.length > 0 && setupStack?.state === "no_successful_deployment"
+        ? { state: "unavailable" }
+        : setupStack,
   };
   return {
     ...observations,
-    attention: buildRepositoryAttention({ repository, observations }),
+    attention: buildRepositoryAttention({ repository, observations, unreadableStores }),
   };
 }
 

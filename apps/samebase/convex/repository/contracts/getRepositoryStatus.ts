@@ -29,7 +29,7 @@ const vRepositoryAttentionItem = union(
 /**
 The setup status of a repository that its GitHub Actions set up; null for any other.
 
-unavailable = the team's Alchemy state store could not be read, like the other live facts here
+unavailable = the Alchemy state stores could not be read, like the other live facts here
 */
 const vRepositoryStatusSetupStack = union(
   ...vAlchemySetupStatus.members,
@@ -53,7 +53,7 @@ const vStackDeployedCommitState = union(
 );
 
 /**
-A stack of the repository in the team's Alchemy state store. The URLs are where the stack serves,
+A stack of the repository across the Alchemy state stores. The URLs are where the stack serves,
 null when it has no stage or no URL. A commit is the one of the last completed deploy of the stage,
 null before one finished. Previews are the stages `pr-<number>` in pull request order.
 */
@@ -72,9 +72,9 @@ const vRepositoryStatusStack = object({
 });
 
 /**
-What the team's Alchemy state store says about the repository.
+What the Alchemy state stores say about the repository.
 
-available = the store was read. An empty list means that it holds no stack of the repository.
+available = the stores returned stacks or a complete empty result.
 
 no_store = the Convex team has no store yet.
 
@@ -89,7 +89,7 @@ const vRepositoryStatusStacks = union(
   object({ state: literal("unreadable") }),
 );
 
-/** The dashboard result: the GitHub read of the overview and the stacks of the team's store. */
+/** The dashboard result: the GitHub read of the overview and the stacks across the stores. */
 const vRepositoryStatus = object({
   pullRequests: union(
     object({ state: literal("available"), page: vRepositoryPullRequestPage }),
@@ -158,7 +158,7 @@ export const getRepositoryStatusContract = {
     title: "Get repository status",
     name: "repository_getStatus",
     description:
-      "Read the live status of a repository: each stack in the team's Alchemy state store with its production URL, deployed commit, whether that commit is the default branch head, and its pull request preview URLs, the default branch head commit and its checks, the open pull requests (first 6) with their checks, for a repository that its GitHub Actions set up whether its first deployment finished, and attention items that say what to do about each problem. A store that cannot be read reports as unreadable, not as nothing deployed.",
+      "Read production and preview URLs and commits from Convex, Cloudflare and GitHub Alchemy state stores. Each stage uses its latest successful run. Compare production with the default branch head, see checks for that branch and the first 6 open pull requests, and check whether initial setup finished. Attention items flag incomplete reads and suggest next steps.",
     safety: "read_only",
     annotations: {
       readOnlyHint: true,
@@ -169,18 +169,20 @@ export const getRepositoryStatusContract = {
       repository: MCP_REPOSITORY_INPUT_DESCRIPTION,
     },
   } as const satisfies AppFunctionMcpMetadata,
-  doc: `Reads the repository's current state live from GitHub and from the team's Alchemy state
-store: the facts that the repository overview shows. It changes nothing.
+  doc: `Reads the repository's current state from GitHub and the Alchemy stores in Convex, Cloudflare
+and the repository's alchemy-state-store branch. The Cloudflare reader uses a temporary edge
+preview to access the store. It leaves deployed Workers and stack state unchanged.
 
-- Stacks: \`stacks.state\` says what the store gave. \`available\` lists each stack of the repository
+- Stacks: \`stacks.state\` summarizes the reads. \`available\` lists each stack of the repository
   with its production URL, the commit of its last completed production deploy, and its previews,
   one for each \`pr-<number>\` stage with its URL and deployed commit. \`deployedCommitState\`
   compares the deployed commit with the default branch head: \`matches_head\`, \`behind_head\` (the
   latest push is not deployed yet), or \`unknown\` when either commit cannot be read. An empty list
-  means that the store holds no stack of the repository: Samebase cannot see such an app, and it may
-  still be running. \`no_store\` means that the Convex team has no store yet,
+  means no store returned a stack. The app may still be running. \`no_store\` means that the Convex team has no store yet,
   \`no_convex_connection\` that the organization has no Convex connection to read it with, and
   \`unreadable\` that the read failed, which says nothing about what is deployed.
+  If several stores have the same stack and stage, the latest successful run supplies both the
+  commit and URL. If a store fails, results from other stores come with an attention item.
 - Repository: the default branch head commit with its checks, the open pull request count, and the
   first 6 open pull requests, most recently updated first, with their checks.
 - Setup stack, for a repository that its GitHub Actions set up (null for any other): \`state\` from
