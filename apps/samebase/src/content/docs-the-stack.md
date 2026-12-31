@@ -51,21 +51,31 @@ export default Alchemy.Stack(
 
 ## Call the workflow
 
-Set the repository secret `CLOUDFLARE_API_TOKEN` and variable `CLOUDFLARE_ACCOUNT_ID`. For another
-provider, pass its credentials in `ALCHEMY_ENV` instead. If your site needs a build, add your
-command under `with`, for example `build: npm run build`.
+For this example, check your account's
+[workers.dev subdomain](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/).
+Give the Cloudflare API token
+[Workers Scripts](https://developers.cloudflare.com/fundamentals/api/reference/permissions/) and
+[Secrets Store](https://developers.cloudflare.com/api/resources/secrets_store/subresources/stores/methods/create/)
+write access on that account. Alchemy uses Secrets Store to manage access to its state. Save the
+token as the repository secret `CLOUDFLARE_API_TOKEN` and the account ID as the repository variable
+`CLOUDFLARE_ACCOUNT_ID`.
+
+For another provider, pass its credentials in `ALCHEMY_ENV` instead. If your site needs a build, add
+your command under `with`, for example `build: npm run build`.
 
 ```yaml
 name: Alchemy
 on:
   push: { branches: [main] }
   pull_request: { types: [opened, synchronize, reopened, closed] }
+  workflow_dispatch: { inputs: { adopt: { type: boolean, default: false } } }
 permissions: { contents: read, pull-requests: read }
 jobs:
   alchemy:
     uses: samebase/samebase/.github/workflows/alchemy-deploy.yml@<commit>
     with:
       stack-comment: false
+      adopt: ${{ inputs.adopt == true }}
     secrets:
       ALCHEMY_ENV: |
         CLOUDFLARE_API_TOKEN=${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -74,8 +84,13 @@ jobs:
 
 Open a pull request from the same repository and check the preview URL in the deploy log. The
 workflow skips forks. Closing the pull request removes its preview. A push to the default branch
-deploys production. If you already have live resources,
-[review the adoption plan](/docs/the-big-migration) before switching deploys.
+deploys production.
+
+If you already have a live Worker,
+[review the adoption plan](/docs/the-big-migration#move-a-worker-site) before merging. Keep the
+Worker's current name, bindings and settings in the stack. Only run
+`gh workflow run alchemy.yml -f adopt=true` once you have checked the plan. This manual run deploys
+immediately. Pushes and pull requests leave adoption off.
 
 ## Add comments or dashboard access
 
