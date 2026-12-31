@@ -51,6 +51,19 @@ const LANDING_ALCHEMY_KIT_URL =
 
 const LANDING_PARTS = [
   {
+    name: "alchemy-deploy.yml",
+    meta: "Reusable GitHub Actions workflow",
+    description: "Deploy production, preview pull requests and remove previews when they close.",
+    href: "https://github.com/samebase/samebase/blob/main/.github/workflows/alchemy-deploy.yml",
+  },
+  {
+    name: "@samebase/alchemy-kit",
+    meta: "npm · Apache-2.0",
+    description:
+      "Preview diagrams on pull requests, run records for the dashboard and encrypted state on a GitHub branch.",
+    href: LANDING_ALCHEMY_KIT_URL,
+  },
+  {
     name: "samebase/base",
     meta: "Template · MIT",
     description:
@@ -62,13 +75,6 @@ const LANDING_PARTS = [
     meta: "npm · Apache-2.0",
     description: "Convex resources for Alchemy, and an Alchemy state store in your Convex team.",
     href: "https://github.com/samebase/samebase/tree/main/packages/alchemy-convex",
-  },
-  {
-    name: "@samebase/alchemy-kit",
-    meta: "npm · Apache-2.0",
-    description:
-      "Alchemy state on a branch of the repo, with sealed secrets, and the run record that Samebase reads.",
-    href: LANDING_ALCHEMY_KIT_URL,
   },
   {
     name: "@samebase/identity-broker",
@@ -108,7 +114,7 @@ const LANDING_PARTS = [
 const LANDING_FAQS = [
   {
     answer:
-      "Only for the dashboard. Samebase Login and the open-source packages need no account; for the dashboard, sign in with GitHub and pick the repos.",
+      "Only for the dashboard. You can use the workflow, the starter and Samebase Login without a Samebase account.",
     question: "Do I need an account?",
   },
   {
@@ -140,8 +146,14 @@ const LANDING_FAQS = [
     question: "Is it open source?",
   },
   {
-    answer: "Kinda.",
-    question: "Wait, so all Samebase is, is a template and a list?",
+    answer: (
+      <>
+        Yes. Keep your HTML and serve it as a static asset. The{" "}
+        <LandingInlineLink to={DOCS_THE_STACK_ROUTE}>deployment workflow</LandingInlineLink> works
+        without a frontend framework or a database.
+      </>
+    ),
+    question: "Can I deploy a single HTML page?",
   },
 ] as const;
 
@@ -183,16 +195,21 @@ function LandingCode({ children }: { children: ReactNode }) {
   );
 }
 
-function LandingStarterAction() {
+function LandingActions() {
   return (
-    <a
-      className={cn(buttonVariants(), LANDING_ACTION_CLASS_NAME)}
-      href={LANDING_STARTER_URL}
-      rel="noreferrer"
-      target="_blank"
-    >
-      Use the starter
-    </a>
+    <div className="flex flex-wrap items-center gap-3">
+      <Link className={cn(buttonVariants(), LANDING_ACTION_CLASS_NAME)} to={DOCS_THE_STACK_ROUTE}>
+        Deploy an existing app
+      </Link>
+      <a
+        className={cn(buttonVariants({ variant: "outline" }), LANDING_ACTION_CLASS_NAME)}
+        href={LANDING_STARTER_URL}
+        rel="noreferrer"
+        target="_blank"
+      >
+        Start a new app
+      </a>
+    </div>
   );
 }
 
@@ -281,8 +298,8 @@ function LandingServices() {
             <p className="font-mono text-xs text-muted-foreground">samebase.com</p>
           </div>
           <p className="mt-2.5 flex-1 text-[15px] leading-relaxed text-primary">
-            Reads Alchemy state from Convex, Cloudflare, or your repo branch and lists every stack,
-            commit, and PR preview.
+            See which commit is live and open a pull request preview. The dashboard reads the run
+            records that Alchemy Kit saves in your Alchemy state.
           </p>
           <p className="mt-4 text-sm font-semibold text-foreground">See how it looks &darr;</p>
         </a>
@@ -299,9 +316,9 @@ function LandingServices() {
             <p className="font-mono text-xs text-muted-foreground">login.samebase.com</p>
           </div>
           <p className="mt-2.5 flex-1 text-[15px] leading-relaxed text-primary">
-            Add <LandingProviderMark kind="google" label="Google" />,{" "}
-            <LandingProviderMark kind="github" label="GitHub" />, and more sign-in to any site
-            without API keys or cloud consoles. No accounts stored.
+            Let people sign in with <LandingProviderMark kind="google" label="Google" /> or{" "}
+            <LandingProviderMark kind="github" label="GitHub" /> without registering a new OAuth app
+            for each project.
           </p>
           <p className="mt-4 text-sm font-semibold text-foreground">
             Open login.samebase.com &rarr;
@@ -370,20 +387,12 @@ function LandingPreviewOverview() {
                 Tools for shipping fast, in your own accounts.
               </h1>
               <p className="mt-7 max-w-[46ch] text-lg leading-relaxed text-primary">
-                An <LandingExternalLink href="https://alchemy.run">Alchemy</LandingExternalLink>{" "}
-                dashboard for your deployments, a zero-API-key sign-in service for your sites, and
-                the open-source packages behind them.
+                I build a lot of small projects. I got tired of setting up deployments from scratch
+                and losing track of what was running where. Samebase is the collection of tools I
+                use to solve that.
               </p>
-              <div className="mt-8 flex flex-wrap items-center gap-3">
-                <LandingStarterAction />
-                <a
-                  className={cn(buttonVariants({ variant: "outline" }), LANDING_ACTION_CLASS_NAME)}
-                  href="https://github.com/samebase"
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  Source on GitHub
-                </a>
+              <div className="mt-8">
+                <LandingActions />
               </div>
             </div>
             <LandingHeroMenger placement="preview" />
@@ -396,50 +405,52 @@ function LandingPreviewOverview() {
           <LandingSectionIntro heading="Why I build it" />
           <div className="mt-6 space-y-4">
             <p className={LANDING_PARAGRAPH_CLASS_NAME}>
-              I'm Nicu. I like building stuff, from static pages to distributed systems. With coding
-              agents I build fast, and I got tired of recreating OAuth apps for every prototype and
-              losing track of what is deployed where.
+              I'm Nicu. Sometimes all I want to put online is a single HTML page. I still want a URL
+              I can share and a preview when I open a pull request.
             </p>
             <p className={LANDING_PARAGRAPH_CLASS_NAME}>
-              Samebase is the shared base my apps run on. Everything stays in your own GitHub,
-              Convex, and Cloudflare accounts, and everything here uses Alchemy, samebase.com and
-              login.samebase.com included.
+              I use <LandingExternalLink href="https://alchemy.run">Alchemy</LandingExternalLink> to
+              deploy the page. The same{" "}
+              <LandingInlineLink to={DOCS_THE_STACK_ROUTE}>
+                GitHub Actions workflow
+              </LandingInlineLink>{" "}
+              calls Alchemy for my bigger apps too.
             </p>
-            <p className={LANDING_PARAGRAPH_CLASS_NAME}>It's in beta, like Alchemy 2.</p>
+            <p className={LANDING_PARAGRAPH_CLASS_NAME}>
+              I also use{" "}
+              <LandingExternalLink href={LANDING_ALCHEMY_KIT_URL}>Alchemy Kit</LandingExternalLink>{" "}
+              on every project so I can look up the deployed commit in the dashboard. If you only
+              want to deploy with Alchemy, you can{" "}
+              <LandingInlineLink to={DOCS_THE_STACK_ROUTE}>skip Kit</LandingInlineLink>.
+            </p>
+            <p className={LANDING_PARAGRAPH_CLASS_NAME}>Samebase and Alchemy 2 are both in beta.</p>
           </div>
         </LandingSection>
 
         <LandingSection ariaLabel="What it does">
           <div className="grid gap-x-14 gap-y-10 @3xl:grid-cols-2">
-            <LandingHalf heading="See every app">
+            <LandingHalf heading="Deploy an existing app">
               <p className={LANDING_PARAGRAPH_CLASS_NAME}>
-                Connect a repo and Samebase finds its stacks, with the state in Convex, in
-                Cloudflare, or on a branch of the repo.
+                Describe your infrastructure in <LandingCode>alchemy.run.ts</LandingCode> and call
+                the{" "}
+                <LandingInlineLink to={DOCS_THE_STACK_ROUTE}>reusable workflow</LandingInlineLink>{" "}
+                from your repository. Keep your build command, frontend and backend.
               </p>
               <p className={LANDING_PARAGRAPH_CLASS_NAME}>
-                Your apps run in your own GitHub, Convex, and Cloudflare accounts, and deploy from
-                your GitHub Actions.
+                A push to your default branch deploys production. Pull requests from your repo get
+                previews that disappear when you close them.
               </p>
             </LandingHalf>
-            <LandingHalf heading="Start an app">
+            <LandingHalf heading="Start a new app">
               <p className={LANDING_PARAGRAPH_CLASS_NAME}>
                 <LandingExternalLink href={LANDING_STARTER_URL}>samebase/base</LandingExternalLink>{" "}
-                is a GitHub template. Add <LandingCode>CONVEX_ACCESS_TOKEN</LandingCode> as a secret
-                and push. Alchemy creates the Convex project and deploys it.
+                uses the same workflow. The starter includes React, Convex hosting and data, and
+                Google sign-in.
               </p>
               <p className={LANDING_PARAGRAPH_CLASS_NAME}>
-                Every PR gets its own deployment and data, with working Google sign-in.
-              </p>
-              <p className={LANDING_PARAGRAPH_CLASS_NAME}>
-                Convex is the default backend and host. Add any other Alchemy resource, like a
-                Cloudflare Worker, to <LandingCode>alchemy.run.ts</LandingCode>.
-              </p>
-              <p className={LANDING_PARAGRAPH_CLASS_NAME}>
-                New App in the dashboard does this for you.{" "}
-                <LandingInlineLink to={DOCS_THE_STACK_ROUTE}>The stack</LandingInlineLink> lists
-                what the starter ships, and{" "}
+                Choose New App in the dashboard to create the repository, or follow{" "}
                 <LandingInlineLink to={DOCS_DO_IT_YOURSELF_ROUTE}>Do it yourself</LandingInlineLink>{" "}
-                is the manual version.
+                to set it up without a Samebase account.
               </p>
             </LandingHalf>
           </div>
@@ -489,10 +500,7 @@ function LandingPreviewOverview() {
 
         <LandingSection>
           <div className="@4xl:grid @4xl:grid-cols-[minmax(0,1fr)_420px] @4xl:items-center @4xl:gap-x-14">
-            <div className="flex flex-wrap items-center gap-x-7 gap-y-4">
-              <LandingStarterAction />
-              <LandingInlineLink to={DOCS_DO_IT_YOURSELF_ROUTE}>Do it yourself</LandingInlineLink>
-            </div>
+            <LandingActions />
             <div className="mt-12 @4xl:mt-0">
               <PublicLandingLogo
                 routeSearch={LANDING_CLOSING_LOGO_ROUTE_SEARCH}

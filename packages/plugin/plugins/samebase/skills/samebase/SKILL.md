@@ -2,15 +2,20 @@
 name: samebase
 description: >-
   Use Samebase to start and monitor web apps: a GitHub repository whose GitHub Actions deploy it
-  with Alchemy. Use when the user asks to list, create, connect, open, or check a Samebase
-  repository or app, review or apply changes from the starter changelog, or submit feedback about
-  Samebase.
+  with Alchemy. Use when the user asks to adopt the Samebase stack or list, create, connect, open,
+  or check a Samebase repository or app, review or apply changes from the starter changelog, or
+  submit feedback about Samebase.
 ---
 
 # Samebase
 
 ## Route the request
 
+- For "use the Samebase stack" on an existing app or exported site, keep its framework, backend and
+  build command. Use coding tools to add Alchemy and the
+  [reusable GitHub Actions workflow](https://samebase.com/docs/the-stack.md) in its repository.
+  Connecting a repository adds it to the dashboard without changing its deployment. Reserve
+  `repository_create` for a new app that wants the React and Convex starter.
 - Samebase starts and monitors apps. Use its tools to list repositories, read a repository status,
   create or connect a repository, retry a failed setup, and open the Samebase dashboard.
 - Repair lives in Alchemy and the agent, not in Samebase. Fix a failed deployment in the repository:

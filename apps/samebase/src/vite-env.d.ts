@@ -28,3 +28,11 @@ interface ImportMetaEnv {
   readonly VITE_PUBLIC_POSTHOG_PROJECT_TOKEN?: string;
   readonly VITE_SAMEBASE_ROUTE_ENVIRONMENT?: string;
 }
+
+declare module "virtual:docs-type-hovers" {
+  const hovers: Record<
+    string,
+    { start: number; end: number; signature: string; documentation: string }[]
+  >;
+  export default hovers;
+}

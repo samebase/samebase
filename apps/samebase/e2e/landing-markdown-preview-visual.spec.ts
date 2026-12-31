@@ -61,9 +61,8 @@ async function readMainPaneScrollTop(page: Page) {
     .evaluate((element) => element.scrollTop);
 }
 
-/** The first "Do it yourself" link of the landing article, in the "Start an app" half. */
 function readLandingDoItYourselfLink(article: Locator) {
-  return article.getByRole("link", { exact: true, name: "Do it yourself" }).first();
+  return article.getByRole("link", { exact: true, name: "Do it yourself" });
 }
 
 /** A first visit starts with the docs sidebar closed; docs navigation tests open it. */
@@ -87,7 +86,9 @@ test("landing overview keeps its wide desktop layout", async ({ page }) => {
   });
 
   const article = page.getByTestId(LANDING_PREVIEW_ARTICLE_TEST_ID);
-  const starterLink = article.getByRole("link", { name: "Use the starter" }).first();
+  const deployLink = article.getByRole("link", { name: "Deploy an existing app" }).first();
+  await expect(deployLink).toBeInViewport();
+  const starterLink = article.getByRole("link", { name: "Start a new app" }).first();
   await expect(starterLink).toBeInViewport();
   await expect(starterLink).toHaveAttribute("href", "https://github.com/samebase/base");
 
@@ -104,6 +105,9 @@ test("landing overview keeps its wide desktop layout", async ({ page }) => {
     scale: "css",
     timeout: 30_000,
   });
+  await deployLink.click();
+  await expect(page).toHaveURL(new RegExp(`${DOCS_THE_STACK_ROUTE}$`));
+  await expect(article.getByRole("heading", { name: "Deploy an existing app" })).toBeInViewport();
 });
 
 test("landing preview FAQ answers the visitor questions", async ({ page }) => {
@@ -338,8 +342,31 @@ test("landing document navigation resets pages, restores history, and aligns dir
     .toBeLessThan(81);
 });
 
+test("the static site example shows the installed Alchemy worker type", async ({ page }) => {
+  await page.goto(DOCS_THE_STACK_ROUTE, { waitUntil: "networkidle" });
+  const article = page.getByTestId(LANDING_PREVIEW_ARTICLE_TEST_ID);
+  await article
+    .getByRole("heading", { name: "Example with a static site" })
+    .evaluate((heading) => heading.scrollIntoView());
+  const example = article.locator(".monaco-editor .view-lines").first();
+  await example.getByText("Worker", { exact: true }).first().hover();
+  await expect(page.locator(".monaco-hover").first()).toContainText("WorkerProps");
+});
+
 test.describe("mobile landing preview", () => {
   test.use(landingPreviewMobileDevice);
+
+  test("the highlighted workflow keeps its indentation on touch screens", async ({ page }) => {
+    await page.goto(DOCS_THE_STACK_ROUTE, { waitUntil: "networkidle" });
+    const article = page.getByTestId(LANDING_PREVIEW_ARTICLE_TEST_ID);
+    await article
+      .getByRole("heading", { name: "Call the workflow" })
+      .evaluate((heading) => heading.scrollIntoView());
+    const workflow = article.locator("pre").filter({ hasText: "stack-comment" });
+    await expect(workflow.locator("span").first()).toBeVisible();
+    expect(await workflow.innerText()).toContain("    with:\n      stack-comment: false");
+    expect(await workflow.evaluate((block) => block.scrollWidth > block.clientWidth)).toBe(true);
+  });
 
   test("renders the mobile overview", async ({ page }) => {
     await page.setViewportSize({ height: 900, width: 390 });
@@ -355,7 +382,10 @@ test.describe("mobile landing preview", () => {
     const workspace = page.locator('[data-sidebar-layout-part="viewport"]');
     const article = page.getByTestId(LANDING_PREVIEW_ARTICLE_TEST_ID);
     await expect(workspace).toHaveAttribute("data-mobile-pane", "main");
-    await expect(article.getByRole("link", { name: "Use the starter" }).first()).toBeInViewport();
+    await expect(
+      article.getByRole("link", { name: "Deploy an existing app" }).first(),
+    ).toBeInViewport();
+    await expect(article.getByRole("link", { name: "Start a new app" }).first()).toBeInViewport();
     await expect(page).toHaveScreenshot("landing-preview-hero-mobile.png", {
       animations: "disabled",
       caret: "hide",
@@ -389,12 +419,12 @@ test.describe("mobile landing preview", () => {
       }),
     ).toBeVisible();
     const lastQuestion = faq.getByRole("button", {
-      name: "Wait, so all Samebase is, is a template and a list?",
+      name: "Can I deploy a single HTML page?",
     });
     await lastQuestion.click();
     await expect(lastQuestion).toHaveAttribute("aria-expanded", "true");
     await expect(thirdQuestion).toHaveAttribute("aria-expanded", "false");
-    await expect(faq.getByText("Kinda.", { exact: true })).toBeVisible();
+    await expect(faq.getByRole("link", { name: "deployment workflow" })).toBeVisible();
     await expect(faq).toHaveScreenshot("landing-preview-faq-mobile.png", {
       animations: "disabled",
       caret: "hide",
@@ -491,6 +521,7 @@ test("landing do-it-yourself opens on the saved left pane", async ({ page }) => 
   await expectSidebarFiles(sidebar);
   // The pane is saved state, not a URL flag: the URL keeps its own params and gains none.
   await expect.poll(() => new URL(page.url()).search).toBe("?dark");
+  await expect(page.locator("article .monaco-editor.vs-dark").first()).toBeVisible();
   await expect(page).toHaveScreenshot("landing-markdown-preview-mobile.png", {
     animations: "disabled",
     caret: "hide",

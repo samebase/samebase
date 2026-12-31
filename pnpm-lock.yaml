@@ -636,6 +636,9 @@ importers:
       minimatch:
         specifier: ^11.0.25
         version: 11.0.25
+      monaco-editor:
+        specifier: ^0.57.0
+        version: 0.57.0
       next-themes:
         specifier: ^0.4.6
         version: 0.4.6(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -772,6 +775,9 @@ importers:
       libsodium-wrappers:
         specifier: 0.8.4
         version: 0.8.4
+      mdast-util-from-markdown:
+        specifier: 2.0.3
+        version: 2.0.3(supports-color@10.2.2)
       pixelmatch:
         specifier: ^8.0.0
         version: 8.0.0
@@ -787,6 +793,9 @@ importers:
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+      unist-util-visit:
+        specifier: 5.1.0
+        version: 5.1.0
       unplugin-typegpu:
         specifier: 0.12.5
         version: 0.12.5(@arethetypeswrong/core@0.18.5)(@rspack/core@1.7.11(@swc/helpers@0.5.23))(@types/node@24.19.2)(acorn@8.16.0)(esbuild@0.28.2)(jiti@2.7.0)(publint@0.3.25)(rolldown@1.2.16)(supports-color@10.2.2)(terser@5.51.4)(typegpu@0.12.7)(typescript@6.0.3)(webpack@5.105.0(esbuild@0.28.2)(lightningcss@1.33.0)(postcss@8.5.30))(yaml@2.9.1)

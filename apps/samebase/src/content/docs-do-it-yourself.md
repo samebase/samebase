@@ -1,7 +1,7 @@
 # Do it yourself
 
-The Samebase stack with no Samebase account: your GitHub repository, your Convex project, and GitHub
-Actions that deploy it with [Alchemy](https://alchemy.run).
+Start a new React and Convex app without a Samebase account. If you already have an app,
+[add the deployment workflow](/docs/the-stack) to your repository.
 
 ## 1. Copy the starter
 

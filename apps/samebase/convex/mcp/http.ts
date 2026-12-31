@@ -72,13 +72,15 @@ const MCP_SERVER_INFO = {
 // Each attention item says what to do, and each tool states its own rules in its description, so the
 // instructions keep only routing, the creation sequence, the confirmation rule, and the dashboard
 // hand-off (rfcs/125).
-const MCP_SERVER_INSTRUCTIONS = `Samebase starts apps and monitors them: a GitHub repository whose GitHub Actions deploy it with Alchemy. Repair lives in Alchemy and the coding agent: fix a deployment in the repository, not through Samebase. For other repositories, standalone provider resources, code, logs, environment variables, and domains, use GitHub, Cloudflare, or Convex tools. Name a repository by owner/name.
+const MCP_SERVER_INSTRUCTIONS = `Samebase starts and monitors apps. Use owner/name. Fix deploys in the repository. Use GitHub or provider tools for code, logs, variables, domains and standalone resources.
 
-To create a repository, call ${createRepositoryContract.mcp.name} once, then poll only ${getUserRepositoriesContract.mcp.name} until source and provider setup are ready or failed. For build, deployment, check, or pull request questions, call ${getRepositoryStatusContract.mcp.name} and follow its attention items. Ready setup, a build request, or a push does not prove that the app is live.
+For "use the Samebase stack" on an existing app or exported site, keep its framework and backend. Add Alchemy and the reusable GitHub Actions workflow with coding tools per https://samebase.com/docs/the-stack.md. Connecting a repo does not deploy it.
 
-A needs_confirmation result changed nothing: state its effect, and repeat the call with its exact acknowledgement only after the user approves.
+For a new React and Convex starter, call ${createRepositoryContract.mcp.name} once, then poll only ${getUserRepositoriesContract.mcp.name} until source and provider setup are ready or failed. For builds, deploys, checks or PRs, call ${getRepositoryStatusContract.mcp.name} and follow its attention items. Ready setup or a push does not prove a live deploy.
 
-For a request to open the Samebase dashboard, call ${createBrowserHandoffContract.mcp.name} directly. Only the dashboard can remove a repository from Samebase, accept a GitHub rename, or manage members, billing, and provider connections: say so, offer the sign-in link, and create it only after the user accepts.`;
+needs_confirmation changed nothing. State the effect and repeat with its exact acknowledgement only after approval.
+
+To open the dashboard, call ${createBrowserHandoffContract.mcp.name} directly. Only the dashboard can remove a repository from Samebase, accept a GitHub rename or manage members, billing and provider connections. Offer the link and create it only after acceptance.`;
 async function readMcpViewer(ctx: ActionCtx, userId: Id<"users">) {
   return await ctx.runQuery(internal.functions.resolveViewerForUserId, { userId });
 }

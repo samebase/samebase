@@ -1,20 +1,28 @@
 # Samebase
 
-Tools for shipping fast, in your own accounts. [samebase.com](https://samebase.com) is an
-[Alchemy](https://alchemy.run) dashboard for your deployments,
-[login.samebase.com](https://login.samebase.com) is a zero-API-key sign-in service for your sites,
-and this repository is the dashboard and the open-source packages behind them.
+Tools for shipping fast, in your own accounts.
+
+I'm Nicu. I build a lot of small projects. I got tired of setting up deployments from scratch and
+losing track of what was running where. Samebase is the collection of tools I use to solve that.
+
+I use the same [GitHub Actions workflow](.github/workflows/alchemy-deploy.yml) to deploy a single
+HTML page or a full app with [Alchemy](https://alchemy.run). [Alchemy Kit](packages/alchemy-kit)
+records which commit went live so I can look it up on [samebase.com](https://samebase.com). When a
+project needs sign-in, I use [Samebase Login](https://login.samebase.com).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/samebase/.github/main/profile/map-dark.svg">
   <img src="https://raw.githubusercontent.com/samebase/.github/main/profile/map-light.svg" alt="A push to your GitHub repository runs Alchemy in GitHub Actions. Alchemy deploys to your Convex team: production and one preview per pull request, each serving the backend and the site. The identity hub gives each deployment its own sign-in client. samebase.com reads the Alchemy state and shows what is deployed." width="100%">
 </picture>
 
-I'm Nicu. I like building stuff, from static pages to distributed systems. With coding agents I
-build fast, and I got tired of recreating OAuth apps for every prototype and losing track of what is
-deployed where. Samebase is the shared base my apps run on.
+## Deploy an existing app
 
-## Start an app
+Keep your app, build command and backend. Define the infrastructure in Alchemy and call the
+[reusable GitHub Actions workflow](.github/workflows/alchemy-deploy.yml) from your repository. It
+deploys production and creates and removes pull request previews.
+[The stack](https://samebase.com/docs/the-stack) shows how to use it with or without Alchemy Kit.
+
+## Start a new app
 
 [samebase/base](https://github.com/samebase/base) is the starter. Add one secret and push: Alchemy
 deploys a Convex app with Google sign-in and a preview for each pull request. It needs no Samebase

@@ -36,6 +36,10 @@ Two costs come with this:
 - **Alchemy 2 is in beta.** Betas break things, and the repositories of a team share one state
   store. Upgrade them together, on the same day.
 
+For a new deployment, [add the reusable workflow to your app](/docs/the-stack). The examples below
+describe my migration with Convex as the state store. A Cloudflare-only site can keep state in
+Cloudflare.
+
 ## How it works
 
 ![At setup, Samebase writes one secret, one variable and the starter into your repository. GitHub Actions deploys to your Convex project and writes state to alchemy-state-store. Samebase reads that state over OAuth.](/big-migration/how-it-works.svg)
@@ -123,7 +127,9 @@ with npm.
    );
    ```
 
-3. Add `.github/workflows/alchemy.yml`, with your default branch and your build command:
+3. This is the workflow I used for the migration. It pins an older version that takes separate
+   secrets. For a new setup, use the [current workflow](/docs/the-stack) with `ALCHEMY_ENV` and
+   include `CONVEX_ACCESS_TOKEN` if you keep state in Convex.
 
    ```yaml
    name: Alchemy
@@ -182,8 +188,8 @@ with npm.
 9. Change a file your site serves and merge it. You want `Plan: 1 to update` and your change live.
    Then remove `wrangler.jsonc`, `wrangler`, and the old deploy scripts.
 
-10. If the repository is in Samebase, check its overview. Samebase reads its stack from your team's
-    Convex state store.
+10. To show the deployment in Samebase, [add a run record](/docs/the-stack) around the state layer
+    and deploy again. Check the commit in the repository overview.
 
 ## Move a Convex app
 
