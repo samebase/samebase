@@ -79,6 +79,10 @@ minimumReleaseAgeExclude:
   # UTC.
   - "@alchemy.run/github@2.0.0-beta.88"
   - "@distilled.cloud/github@1.0.0-rc.23"
+  # Reviewed fixes for GHSA-p9q2-3w37-w9wr and GHSA-69rp-mmxg-f33g. Both releases have npm
+  # provenance from their upstream tags and no install scripts. Remove after 2027-01-01 21:30 UTC.
+  - "minimatch@11.0.25"
+  - "@isaacs/nonrecursive-glob-match@1.1.13"
 minimumReleaseAgeStrict: true
 minimumReleaseAgeIgnoreMissingTime: false
 # Blocks transitive git/tarball dependencies, including the remote GitHub
@@ -106,8 +110,8 @@ overrides:
   "@protobufjs/utf8": 1.1.2
   "ajv@6": 6.15.0
   "ajv@8": 8.20.0
-  "brace-expansion@2": 5.0.12
-  "brace-expansion@5": 5.0.12
+  "brace-expansion@2": 5.1.6
+  "brace-expansion@5": 5.1.6
   body-parser: 2.4.0
   browserslist: 4.29.3
   # GHSA-g5c8-w9fp-h5vm and GHSA-wpxp-gqx6-4p5w also affect the copy pinned by the mail component.
@@ -144,7 +148,7 @@ overrides:
   undici: 8.12.2
   valibot: 1.5.0
   vite: "catalog:"
-  ws: 8.23.0
+  ws: 8.23.4
   vitest: "catalog:"
   zod: 4.6.7
 # Every dependency lifecycle script is reviewed explicitly. `true` allows the
@@ -162,9 +166,9 @@ catalog:
   # Alchemy. The root package.json names both: a package that names neither takes the root's.
   "@cloudflare/workers-types": 5.20261128.1
   typescript: 6.0.3
-  vite: npm:@voidzero-dev/vite-plus-core@1.5.1
-  vitest: 5.1.0
-  vite-plus: 1.5.1
+  vite: npm:@voidzero-dev/vite-plus-core@8.4.5000
+  vitest: 5.1.2
+  vite-plus: 1.12.0
 peerDependencyRules:
   allowAny:
     - vite
