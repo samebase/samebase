@@ -214,9 +214,13 @@ function renderLlmsTxt(contracts: ActionContractDoc[]): string {
 
   return `# Samebase
 
-> Samebase is a dashboard for Alchemy. It reads the Alchemy state of the user's GitHub repositories
-> and shows what each one deployed. A starter template deploys a new app from GitHub Actions to a
-> Convex project in the user's team.
+> The Samebase stack is Alchemy and a reusable GitHub Actions workflow. Keep the app's framework,
+> backend and build command. The React and Convex starter is for a new app.
+
+For an existing app or an exported site, follow [The stack](https://samebase.com/docs/the-stack.md)
+in the app's repository. Connecting the repository only adds it to the dashboard. It does not
+change the deployment. Alchemy Kit provides the default preview comment and the run record the
+dashboard needs. Set \`stack-comment: false\` to skip the comment independently of the run record.
 
 Samebase can create a new app in about a minute or connect an existing GitHub repository without
 touching its providers. Repair lives in Alchemy and the coding agent, not in Samebase.
@@ -260,8 +264,8 @@ HTML pages. Action and operate docs are raw markdown only.
 - [Overview](https://samebase.com/): what Samebase is, the parts, and the FAQ
 - [The big migration](https://samebase.com/docs/the-big-migration.md): how Samebase works with
   Alchemy, and how to move a Worker or Convex app
-- [The stack](https://samebase.com/docs/the-stack.md): what the app template ships
-- [Do it yourself](https://samebase.com/docs/do-it-yourself.md): deploy the same stack in three
+- [The stack](https://samebase.com/docs/the-stack.md): deploy an existing app with Alchemy and GitHub Actions
+- [Do it yourself](https://samebase.com/docs/do-it-yourself.md): deploy the React and Convex starter in three
   steps, with no Samebase account
 - [Changelog](https://samebase.com/changelog.md): what changed in Samebase, newest first
 
